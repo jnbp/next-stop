@@ -509,5 +509,5 @@ test('the app: "In Next Stop öffnen" falls back to the store page', () => {
   assert.match(app, /S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dio\.github\.jnbp\.nextstop;end$/);
   assert.equal(route.appSearchUrl(from, to).indexOf('browser_fallback_url'), -1);
   assert.equal(route.TEXTS.de.openApp, 'In Next Stop öffnen');
-  assert.equal(route.TEXTS.de.getApp, 'Bei Google Play laden');
+  assert.equal(route.TEXTS.de.getApp, 'Bald bei Google Play');
 });
