@@ -691,7 +691,7 @@ const TEXTS = {
     destination: 'Ziel',
     start: 'Start',
     openApp: 'In Next Stop öffnen',
-    getApp: 'Bei Google Play laden',
+    getApp: 'Bald bei Google Play',
   },
   en: {
     lang: 'en',
@@ -773,7 +773,7 @@ const TEXTS = {
     destination: 'Destination',
     start: 'Start',
     openApp: 'Open in Next Stop',
-    getApp: 'Get it on Google Play',
+    getApp: 'Coming soon to Google Play',
   },
 };
 
@@ -835,7 +835,6 @@ if (typeof document !== 'undefined') {
     $('later-title').textContent = T.laterTitle;
     $('title').textContent = T.title;
     $('get-app-label').textContent = T.getApp;
-    $('get-app').href = PLAY_URL;
 
     let demo = null;
     const nowMs = () => (demo ? demo.now() : Date.now());

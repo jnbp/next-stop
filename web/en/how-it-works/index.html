@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F5F7FC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A1022" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../../assets/favicon.svg" type="image/svg+xml">
+  <!-- A static page: no scripts, nothing from other hosts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>How it works – Next Stop</title>
+  <meta name="description" content="How Next Stop works: where the data comes from, how transfers are rated, when sunny side, boarding hints and shortcut alert appear, and how the live link and route link work.">
+  <link rel="canonical" href="https://nextstop.bapo.me/en/how-it-works/">
+  <link rel="alternate" hreflang="de" href="https://nextstop.bapo.me/so-funktionierts/">
+  <link rel="alternate" hreflang="en" href="https://nextstop.bapo.me/en/how-it-works/">
+  <link rel="preload" href="../../assets/fonts/google_sans_flex_800.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="../../assets/site.css">
+  <script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="../"><img src="../../assets/favicon.svg" alt="" width="32" height="32">Next Stop</a>
+    <nav aria-label="Sections">
+      <a href="../#fahrt">Features</a>
+      <a href="./" aria-current="page">How it works</a>
+      <a href="../#offen">Open source</a>
+      <a href="../#faq">FAQ</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Language"><a href="../../so-funktionierts/" hreflang="de" lang="de">DE</a><span aria-current="page">EN</span></div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="doc-hero">
+    <div class="wrap">
+      <h1>How it works</h1>
+      <p>Next Stop has no server of its own. The app asks public services directly and keeps on the device whatever it can. Here is what happens in detail – from the data to what you see on the screen.</p>
+    </div>
+  </div>
+
+  <div class="wrap doc">
+    <details class="toc-d anim" open>
+      <summary>Contents</summary>
+      <div class="det-body">
+      <nav class="toc" aria-label="Contents">
+      <ol>
+        <li class="marker" aria-hidden="true"></li>
+        <li><a href="#sources">Where the data comes from</a></li>
+        <li><a href="#transfers">How transfers are rated</a></li>
+        <li><a href="#chart">Connections as a chart</a></li>
+        <li><a href="#hints">Hints on the way</a></li>
+        <li><a href="#links">Live link and route link</a></li>
+        <li><a href="#setup">Setup</a></li>
+        <li><a href="#motion">Small movements</a></li>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#data">Data and licences</a></li>
+      </ol>
+      </nav>
+      </div>
+    </details>
+
+    <article>
+      <!-- Sources -->
+      <section id="sources" aria-labelledby="sources-h">
+        <h2 id="sources-h">Where the data comes from</h2>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Used for</th></tr></thead>
+          <tbody>
+            <tr><td>Timetables</td><td>Transitous, VBB and BVG, public-transport-enabler</td><td>Connections, departures, trips</td></tr>
+            <tr><td>Station data</td><td>OpenStreetMap, as state packs in the app</td><td>Walkways, entrances, platforms, lifts, stop positions</td></tr>
+            <tr><td>Other services</td><td>Lift status, place search, map tiles, walking routes, weather</td><td>Warnings, search, map, routes, sunny side</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Timetables</h3>
+        <p><strong>Transitous</strong> – open data for all of Germany, long-distance trains included – is the backbone. For Berlin and Brandenburg the VBB and BVG servers are also asked. In the settings you set the order; if a source fails, the app asks the next one.</p>
+        <h3>Station data from OpenStreetMap</h3>
+        <p>For all 16 federal states, a dedicated pipeline builds packs from OpenStreetMap that ship with the app. Stations therefore also work offline.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">In the packs</th><th scope="col">Used for</th></tr></thead>
+          <tbody>
+            <tr><td>Entrances, passages through buildings, lifts</td><td>Station map, step-free routes</td></tr>
+            <tr><td>Platforms and the walkways between them</td><td>Transfer routes on the real path network instead of a straight line</td></tr>
+            <tr><td>Stop positions of buses and trams</td><td>Where you board, with the lines that stop there</td></tr>
+            <tr><td>Transfer positions</td><td>Where you stand in the train: the open dataset vbb-change-positions for Berlin/Brandenburg, calculated from OpenStreetMap elsewhere</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- Transfer levels -->
+      <section id="transfers" aria-labelledby="transfers-h">
+        <h2 id="transfers-h">How transfers are rated</h2>
+        <p>Every transfer between two rides gets a <strong>level</strong>. A connection has the level of its <strong>tightest transfer</strong>, and you choose how tight it may be.</p>
+        <div class="lvl-scale">
+          <div style="--k: var(--relaxed)"><b>Relaxed</b><span>Plenty of buffer: 5 or more minutes to spare</span></div>
+          <div style="--k: var(--normal)"><b>Normal</b><span>Normal walking pace is enough: 1 to 4 minutes to spare</span></div>
+          <div style="--k: var(--tight)"><b>Tight</b><span>Only works at a brisk pace</span></div>
+          <div style="--k: var(--sprint)"><b>Sprint</b><span>Only by running or with luck</span></div>
+        </div>
+        <h3>What a transfer needs</h3>
+        <p>The <strong>gap</strong> is the time from the real-time arrival to the real-time departure. The <strong>need</strong> is what the transfer takes at your walking pace. The <strong>minutes to spare</strong> are gap minus need. A delayed ride is rated with its real-time data, not the timetable.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Situation</th><th scope="col">Need</th></tr></thead>
+          <tbody>
+            <tr><td>Walking route known from OpenStreetMap</td><td>The route at your pace plus a transfer buffer (default 30 s), rounded up to whole minutes, at least 2 min; 1 min on the same platform</td></tr>
+            <tr><td>Same platform, no route known</td><td>1 min</td></tr>
+            <tr><td>Different platform in the same station</td><td>3 min (5 min at large stations with regional or long-distance trains)</td></tr>
+            <tr><td>Walking route from the provider</td><td>The route plus 1 min</td></tr>
+          </tbody>
+        </table></div>
+        <h3>The four levels in detail</h3>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Level</th><th scope="col">Meaning</th><th scope="col">Rule (default)</th></tr></thead>
+          <tbody>
+            <tr><td>Relaxed</td><td>Plenty of buffer</td><td>5 or more minutes to spare</td></tr>
+            <tr><td>Normal</td><td>Normal walking pace is enough</td><td>1 to 4 minutes to spare</td></tr>
+            <tr><td>Tight</td><td>Only works at a brisk pace</td><td>Less to spare, but the gap covers the route in 0.8 times the time without buffer and is at least 2 min long</td></tr>
+            <tr><td>Sprint</td><td>Only by running or with luck</td><td>Everything else, including every transfer with 0 or 1 min</td></tr>
+          </tbody>
+        </table></div>
+        <p>Example: a measured walking route of 3 min needs 4 min (3 min plus 30 s, rounded up).</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Gap</th><th scope="col">To spare</th><th scope="col">Level</th><th scope="col">Why</th></tr></thead>
+          <tbody>
+            <tr><td>9 min</td><td>5</td><td>Relaxed</td><td>5 or more to spare</td></tr>
+            <tr><td>7 min</td><td>3</td><td>Normal</td><td>1 to 4 to spare</td></tr>
+            <tr><td>4 min</td><td>0</td><td>Tight</td><td>The brisk route takes 2.4 min, rounded up 3, and fits in 4</td></tr>
+            <tr><td>2 min</td><td>−2</td><td>Sprint</td><td>Shorter than the brisk route</td></tr>
+          </tbody>
+        </table></div>
+        <p>An arrival that is only estimated (without real-time data) is rated Normal at most.</p>
+        <h3>Walking pace and fine-tuning</h3>
+        <ul>
+          <li><strong>Slower pace</strong> (luggage, pram, walking aid) makes every measured route 1.3 times as long, on every level, and also asks the providers for slow walking. You can also set your own factor from 0.8 to 2.0.</li>
+          <li>The brisk pace of <em>Tight</em> is always 0.8 times your configured route.</li>
+          <li>In the settings you move the limits: Normal from 0 to 3 minutes to spare (default 1), Relaxed from 3 to 10 (default 5), the transfer buffer from 0 to 2 min in steps of 30 s (default 30 s). The explanation in the app is generated from the values currently in effect.</li>
+        </ul>
+        <h3>Choosing a level</h3>
+        <p>The transfer bar has four fields. When you choose a level, you see <strong>every connection up to that level</strong>. Next to the next tighter level that still has hidden connections, a blue <strong>+N</strong> says how many it would add; tapping it selects that level. Only genuinely new connections are counted. A connection without a transfer cannot be missed, so it is always shown. With Sprint, at most 6 are added.</p>
+        <h3>What counts as the same connection</h3>
+        <ul>
+          <li>The same rides, found twice, are one connection; the best copy stays.</li>
+          <li>Of two connections with the same lines and times that differ only in a tighter transfer, the one with more room stays.</li>
+          <li>Connections that differ only in another short final bus or tram (up to 15 min) and arrive at most 5 min after the best one become <strong>one column</strong> with a small <strong>+1 alternative</strong>.</li>
+        </ul>
+        <p><em>Every minute counts</em> is a mode for one trip: the level jumps to Sprint, the shortcut alert turns on, and the app searches again from the next reachable stop.</p>
+      </section>
+
+      <!-- Chart -->
+      <section id="chart" aria-labelledby="chart-h">
+        <h2 id="chart-h">Connections as a chart</h2>
+        <p>Connections as columns on a shared time axis, one block per ride, the transfer minutes in the colour of their level – or the classic list. Above each column are the total time and a level word; where the chart gets tight, the app shows a warning for tight and Sprint transfers.</p>
+        <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/diagram-chart-en-dark.svg"><img src="../../assets/img/diagram-chart-en.svg" alt="Five connections as columns on a time axis, one coloured block per ride, the transfer minutes in between coloured by waiting time" width="960" height="680" loading="lazy" decoding="async"></picture><figcaption>Green relaxed, grey normal, red tight, magenta Sprint, yellow long wait.</figcaption></figure>
+      </section>
+
+      <!-- Hints -->
+      <section id="hints" aria-labelledby="hints-h">
+        <h2 id="hints-h">Hints on the way</h2>
+        <p>Small helpers that work with the data above. Each row says what the hint does and when it appears.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Hint</th><th scope="col">What it does and how it decides</th></tr></thead>
+          <tbody>
+            <tr><td>Sunny side</td><td>Says which side the sun shines in on. The sun’s position is calculated on the device from time and place and compared with the direction of travel along the route. Required are a trip of at least 20 min, the sun at least 5 degrees above the horizon for at least half of the trip, a clearly leading side and enough above-ground distance (a quarter, at least 3 min). Plus cloud cover below 60 percent according to Open-Meteo; for that, only a location rounded to about 10 km is sent out, remembered for 30 min. Without a network the hint does not appear.</td></tr>
+            <tr><td>Boarding hints</td><td><em>Front, middle or back</em> for short transfers and for the way to the exit. First choice are the transfer positions (vbb-change-positions, then from OpenStreetMap). If they are missing, the position is estimated from the map and marked as estimated. For buses and trams, the stop position with the provider’s platform number counts.</td></tr>
+            <tr><td>Lifts</td><td>For boarding, every transfer and getting off, the app asks for lifts out of service within 250 m (accessibility.cloud and DB FaSta, each with its own key; remembered for 5 min). A source that does not answer counts as “knows nothing” – a missing key never shows a lift as broken.</td></tr>
+            <tr><td>Disruptions</td><td>Reports arrive with the connections and departures the app loads (BVG notices and the reports Transitous passes on), and are shown at the trips and stops where they were found. Under <em>My routes</em>, the disruption watcher checks your routes and places at the times you set.</td></tr>
+            <tr><td>Shortcut alert</td><td>While you follow a trip, the app searches from the next reachable stop. It only speaks up for a genuine alternative that gains at least the set minutes (2, 3, 5 or 10; default 3), does not leave earlier, has appeared since your choice and is reachable with the current real-time data of your vehicle. Options: <em>only equally comfortable ones</em> and quiet time after the start. It never switches by itself.</td></tr>
+            <tr><td>Get-off reminder</td><td>Sound and vibration when your vehicle leaves the stop before yours, and once more about a minute before arrival, at every transfer and at the destination. Calculated with real-time data (loaded every 30 s) and, as long as the Live trip is open, with your location. The same on the watch.</td></tr>
+            <tr><td>Walking route recalculation</td><td>If you are more than 40 m off the route (or walking away from its end) for 20 s, a new route comes from where you are – with what it costs in minutes.</td></tr>
+            <tr><td>Through services</td><td>If your train continues as another line, the app says <em>Stay seated</em>.</td></tr>
+            <tr><td>Fare zones</td><td>A hint when a trip leaves VBB zones A and B – a hint, not a fare calculation.</td></tr>
+            <tr><td>Next appointment</td><td>The next appointments with a location from your calendar (7 days, excluding all-day ones), with the time to set off. Read only on demand, never stored, only with your permission.</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- Links -->
+      <section id="links" aria-labelledby="links-h">
+        <h2 id="links-h">Live link and route link</h2>
+        <p>Two static pages. With the <strong>live link</strong>, others see your trip in the browser – from real-time data, without GPS. The <strong>route link</strong> turns a shared connection into steps to follow yourself, with live times. The trip sits in the link fragment after the #, which the browser never sends to a server; the recipient’s browser queries the public timetable interfaces itself.</p>
+        <div class="figs">
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/preview-live-page-en-dark.svg"><img src="../../assets/img/preview-live-page-en.svg" alt="Live page on a phone: arrival time, countdown, progress and the U8 on the map" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../../live/#demo">Open live demo</a></figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/preview-route-page-en-dark.svg"><img src="../../assets/img/preview-route-page-en.svg" alt="Route page on a phone: start time, the route on the map and the first steps" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../../route/#demo">Open route demo</a></figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Setup -->
+      <section id="setup" aria-labelledby="setup-h">
+        <h2 id="setup-h">Setup</h2>
+        <p>Setup and settings show what an option does as you select it: map style, transfer time, how delays look and how vehicles appear on the map. Everything else – data sources, keys, a server of your own, the address of the live page – is under <em>Advanced</em>.</p>
+        <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/diagram-setup-en-dark.svg"><img src="../../assets/img/diagram-setup-en.svg" alt="Sketches of the setup: four mini maps for the map style, the transfer bar, three ways to show a delay, and two vehicles on a loop" width="960" height="800" loading="lazy" decoding="async"></picture><figcaption>Delays come in three variants: new time with delay (default, “12:09 +2”), scheduled time with delay (“12:07 +2”) or just the coloured new time.</figcaption></figure>
+      </section>
+
+      <!-- Motion -->
+      <section id="motion" aria-labelledby="motion-h">
+        <h2 id="motion-h">Small movements</h2>
+        <p>Short, soft and never in the way – and off when your system asks for less motion.</p>
+        <div class="figs3">
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/anim-train-loader-en-dark.svg"><img src="../../assets/img/anim-train-loader-en.svg" alt="A small train glides along a dashed track" width="360" height="120" loading="lazy" decoding="async"></picture><figcaption>Loading</figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/anim-stop-hop-en-dark.svg"><img src="../../assets/img/anim-stop-hop-en.svg" alt="A stop hops and its stop positions pop up" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Choosing a stop</figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/img/anim-arrival-en-dark.svg"><img src="../../assets/img/anim-arrival-en.svg" alt="A tick and a short burst of confetti on arrival" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Arrival</figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Privacy -->
+      <section id="privacy" aria-labelledby="privacy-h">
+        <h2 id="privacy-h">Privacy</h2>
+        <ul>
+          <li><strong>No account, no ads, no analytics, no crash reports.</strong> The app contains no tracking SDK.</li>
+          <li><strong>No server of ours.</strong> Requests go straight from your device to the timetable, map and search services you have switched on.</li>
+          <li><strong>Your keys stay on the device</strong> and are excluded from backups.</li>
+          <li><strong>Android backup</strong> includes settings, favourites, saved places and routes, so a new phone carries on where the old one left off – to the cloud only if Android can encrypt on the device.</li>
+          <li><strong>Permissions only for features:</strong> location (nearby stops, Live trip), notifications (trip and reminders) and – only if you switch them on – contacts and calendar.</li>
+        </ul>
+        <p>The detailed explanation is in the <a href="../privacy/">privacy policy</a>.</p>
+      </section>
+
+      <!-- Data & licences -->
+      <section id="data" aria-labelledby="data-h">
+        <h2 id="data-h">Data and licences</h2>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Data</th><th scope="col">Source</th><th scope="col">Licence</th></tr></thead>
+          <tbody>
+            <tr><td>Map and station data</td><td>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></td><td>ODbL 1.0</td></tr>
+            <tr><td>Map tiles</td><td><a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://openmaptiles.org">OpenMapTiles</a></td><td>OSM data, ODbL; schema CC BY 4.0</td></tr>
+            <tr><td>Timetables Germany</td><td><a href="https://transitous.org">Transitous</a> – <a href="https://transitous.org/sources/">sources</a></td><td>per feed</td></tr>
+            <tr><td>Timetables Berlin/Brandenburg</td><td>VBB HAFAS, BVG REST (<a href="https://v6.bvg.transport.rest">v6.bvg.transport.rest</a>)</td><td>Providers’ terms</td></tr>
+            <tr><td>Place search</td><td><a href="https://photon.komoot.io">Photon</a> (komoot)</td><td>OSM data, ODbL</td></tr>
+            <tr><td>Walking and cycling routes</td><td><a href="https://routing.openstreetmap.de">OSRM</a> (FOSSGIS e.V.) · <a href="https://www.openstreetmap.org/fixthemap">Report map errors</a></td><td>OSM data, ODbL</td></tr>
+            <tr><td>Additional real-time data</td><td>VBB GTFS-RT, VBN GTFS-RT, KVV SIRI-ET (Mobilithek), gtfs.de (optional)</td><td>CC BY 4.0 (VBB, KVV), CC BY-SA 4.0 (VBN, gtfs.de)</td></tr>
+            <tr><td>Regional real-time data</td><td>Timetable servers (EFA) of 14 transport associations – unofficial</td><td>no open licence</td></tr>
+            <tr><td>Train formation (optional)</td><td>bahn.de (Deutsche Bahn) – unofficial</td><td>no open licence</td></tr>
+            <tr><td>Cloud cover for the sunny side</td><td>Weather data from <a href="https://open-meteo.com">Open-Meteo.com</a></td><td>CC BY 4.0</td></tr>
+            <tr><td>Transfer positions</td><td><a href="https://github.com/derhuerst/vbb-change-positions">vbb-change-positions</a> (Julius Tens and others)</td><td>ODbL 1.0</td></tr>
+            <tr><td>Lift status</td><td><a href="https://accessibility.cloud">accessibility.cloud</a>, DB FaSta</td><td>Providers’ terms, CC BY 4.0 (FaSta)</td></tr>
+            <tr><td>Typeface</td><td>Google Sans Flex</td><td>SIL OFL 1.1 (<a href="../../assets/fonts/OFL.txt">text</a>)</td></tr>
+            <tr><td>All components and licence texts</td><td colspan="2"><a href="https://github.com/jnbp/next-stop/blob/main/NOTICE">NOTICE</a> – the data files shipped with the app are ODbL databases</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p><strong>Next Stop – a private open-source project. Not an offering of BVG, VBB or Deutsche Bahn.</strong></p>
+      <p>This site sets no cookies, loads nothing from third parties and uses no tracking. It is hosted on GitHub Pages; GitHub as the host logs requests (e.g. IP address, time) for technical reasons.</p>
+      <p>© 2026 Next Stop, GPL-3.0. Map data © OpenStreetMap contributors.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="../">Home</a>
+      <a href="https://github.com/jnbp/next-stop">Source code</a>
+      <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de" lang="de">Impressum</a>
+      <a href="../privacy/">Privacy</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

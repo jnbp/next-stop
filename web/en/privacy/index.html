@@ -23,9 +23,8 @@
 <body>
 <!--
   OWNER, please review:
-  1. Imprint: for a website in Germany a provider identification with a postal address may be required (section 5 DDG),
-     even for a private open-source project if it is not purely personal. This is an open question. No address is
-     given on this page on purpose; the footer keeps linking to bapo.me/impressum.
+  1. Imprint: the provider identification with the postal address is the imprint of bapo.me (bapo.me/rechtliches.html),
+     which covers nextstop.bapo.me too. No address is given on this page on purpose; section 1 and the footer link there.
   2. The contact address is shown as an image (site/img/contact-mail.svg, text as outlines) so it can't be scraped.
   3. Apart from the marked places the text is an honest description of the code, not legal advice.
 -->
@@ -33,18 +32,18 @@
 <header class="top">
   <div class="wrap glass">
     <a class="logo" href="../"><img src="../../site/favicon.svg" alt="" width="34" height="34">Next Stop</a>
-    <nav aria-label="Sections"><a href="../#features">Features</a><a href="../#how">How it works</a><a href="../#open-source">Open source</a><a href="../#faq">FAQ</a></nav>
+    <nav aria-label="Sections"><a href="../#fahrt">Features</a><a href="../how-it-works/">How it works</a><a href="../#offen">Open source</a><a href="../#faq">FAQ</a></nav>
     <div class="lang" role="group" aria-label="Language"><a href="../../datenschutz/" hreflang="de" lang="de">DE</a><span aria-current="page">EN</span></div>
   </div>
 </header>
 <main id="main" class="legal">
   <div class="wrap">
     <h1>Privacy policy</h1>
-    <p class="stand">Last updated: 14 November 2026 (German: “Stand: 14.11.2026”)</p>
+    <p class="stand">Last updated: 20 November 2026 (German: “Stand: 20.11.2026”)</p>
     <p>This policy covers the app <strong>Next Stop</strong> (Android and Wear OS) and this website. In short: Next Stop has no account, no own server, no ads, no tracking, no analytics and no crash reports. I do not receive any data from you. What the app sends to other services is listed below. The German version is the primary one.</p>
 
     <h2>1. Controller</h2>
-    <p>Joel Barriga Polzin<br>E-mail: <img class="mail" src="../../site/img/contact-mail.svg" alt="E-mail address (as an image)" width="177" height="22"></p>
+    <p>Joel Barriga Polzin<br>E-mail: <img class="mail" src="../../site/img/contact-mail.svg" alt="E-mail address (as an image)" width="177" height="22"><br>Postal address: see the <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de" lang="de">Impressum</a></p>
     <p>Next Stop is a private open-source project (GPL-3.0) and not an offering of BVG, VBB or Deutsche Bahn. You can check the source code on <a href="https://github.com/jnbp/next-stop">GitHub</a>.</p>
     <!-- Judgement: the app builds requests on the device and sends them straight to the services in section 3; the developer never sees them. So he is probably not the "recipient" of these transfers and the services are each responsible themselves. Whether this holds legally is not settled. -->
 
@@ -57,7 +56,7 @@
     </ul>
 
     <h2>3. Which services receive requests</h2>
-    <p>To show timetables, maps and search, your device (phone or watch) sends requests directly to the following public services. Every request technically carries your IP address; the app also sends an identifier like <em>NextStop/version</em> with the app version, but no device identifier. All connections use HTTPS.</p>
+    <p>To show timetables, maps and search, your device (phone or watch) sends requests directly to the following public services. Every request technically carries your IP address; the app also sends an identifier like <em>NextStop/version</em> with the app version (not to the timetable servers of the transit associations), but no device identifier. All connections use HTTPS, with one exception that is off by default: the VBN real-time feed (gtfsr.vbn.de) is only offered unencrypted by its provider; it is only requested if you switch it on in the settings, and that request only downloads the whole feed and carries nothing about you.</p>
     <div class="tablewrap glass">
       <table class="data">
         <thead><tr><th scope="col">Service</th><th scope="col">Purpose</th><th scope="col">What is sent</th></tr></thead>
@@ -69,7 +68,12 @@
           <tr><td>Photon (photon.komoot.io)</td><td>Place and address search</td><td>The search text; as a search bias your position rounded to about 1 km</td></tr>
           <tr><td>OpenFreeMap (tiles.openfreemap.org)</td><td>Map tiles, also for the map images in “My routes” and small walk maps</td><td>The visible map area, not your exact position</td></tr>
           <tr><td>accessibility.cloud and DB FaSta (apis.deutschebahn.com)</td><td>Lift status at stations</td><td>A request for the lifts of a station</td></tr>
+          <tr><td>Google (maps.app.goo.gl, goo.gl)</td><td>Resolving Google Maps short links, only when you open such a link with the app or share it to the app</td><td>Only the short link itself; the app reads the redirect and does not load the page behind it</td></tr>
           <tr><td>Open-Meteo (api.open-meteo.com)</td><td>Cloud cover for the sunny side hint, only while the hint is shown</td><td>A place of the ride rounded to about 10 km, at most every 30 minutes per area</td></tr>
+          <tr><td>Deutsche Bahn (www.bahn.de), unofficial</td><td>Train formation of ICE, IC, EC and RE, <strong>only if you turn it on</strong> (off by default), and only while you look at the ride</td><td>Train category and number, planned departure and station (station number, or its name for the station search); nothing about you or your position</td></tr>
+          <tr><td>Real-time feeds: VBB (production.gtfsrt.vbb.de), VBN (gtfsr.vbn.de, unencrypted), KVV (cdn.k118.de)</td><td>Real-time data on top of Transitous, on by default and can be switched off (VBN off by default, only once switched on); only while the app is open or a live trip runs and a ride of that region is shown, at most every 45 to 60 seconds</td><td>Only a download of the whole feed; no stops, no coordinates, nothing about you (the selection happens on the device)</td></tr>
+          <tr><td>gtfs.de (realtime.gtfs.de)</td><td>Disruption notices, <strong>only if you turn them on</strong> (off by default), only on Wi-Fi without a data limit, at most every 15 minutes</td><td>as for the real-time feeds</td></tr>
+          <tr><td>Timetable servers of the transit associations (EFA), unofficial: projekte.kvv-efa.de, www3.vvs.de, www.ding.eu, www.vrn.de, www.efa-bw.de, efa.vgn.de, efa.mvv-muenchen.de, mobile.defas-fgi.de, www.vrr.de, efa.vvo-online.de, app.efa.de, bsvg.efa.de, fahrplanauskunft-mv.de</td><td>Real-time data and notices in their region, <strong>only if you turn them on</strong> (off by default); only while the app is open or a live trip runs and a ride or departure there is shown, only the most local server</td><td>Coordinates and identifier of the boarding stop (for an opened connection also of the alighting stop) and the planned departure time; not your position, no identifier of the app. Some servers set a session cookie that is kept in memory only</td></tr>
         </tbody>
       </table>
     </div>
@@ -99,7 +103,7 @@
     <p>You can share a trip or a connection as a link. The trip sits in the <strong>part of the link after the “#” (fragment)</strong>, which browsers never send to a server. The recipient’s page (<a href="../../live/">live page</a>, <a href="../../route/">route page</a>) queries the public timetable services (BVG REST, Transitous) and OpenFreeMap from the recipient’s own browser, so their IP address and request go to those services. The map library MapLibre is served by this website itself; there is no request to a third-party CDN. The start of your trip is not in a live link (the trip there begins at the first stop); when it leads to a saved place such as “Home”, the page shows only its name and the area to about 100 m, not the address. The pages show the <strong>planned trip with real-time data, not the GPS position of your phone</strong>. The name a live link shows is set by you and is optional. The address of the live page can be changed in the settings.</p>
 
     <h2>9. Watch app (Wear OS)</h2>
-    <p>Phone and watch exchange trips, favourites and, if used, contact addresses directly between the devices through the Wearable Data Layer of Google Play services. The watch app can also send requests on its own to the services in section 3 and uses its own location for that, only while it is in use.</p>
+    <p>Phone and watch exchange trips, favourites and, if used, contact addresses directly between the devices through the Wearable Data Layer of Google Play services. For the “Störungen” (disruptions) tile the phone also sends the watch a short summary of the disruptions on your ways that it has already found; the watch looks up nothing for it. The watch app can also send requests on its own to the services in section 3 and uses its own location for that, only while it is in use.</p>
 
     <h2>10. This website</h2>
     <p>The website is static, sets no cookies, contains no tracking and loads nothing from third parties on this page. It is served by GitHub Pages (provider: GitHub, Inc.). As the host, GitHub logs requests for technical reasons (such as IP address, time, page requested, browser identifier). I have no access to these logs and evaluate nothing.</p>
@@ -132,7 +136,7 @@
     </div>
     <nav aria-label="Footer">
       <a href="https://github.com/jnbp/next-stop">Source code</a>
-      <a href="https://bapo.me/impressum" hreflang="de">Imprint (German)</a>
+      <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de" lang="de">Impressum</a>
       <a href="./" aria-current="page">Privacy</a>
       <a href="#main">Back to top</a>
     </nav>

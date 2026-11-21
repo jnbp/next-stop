@@ -4,200 +4,567 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#1B4FD8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#3D6AF2" media="(prefers-color-scheme: dark)">
-  <link rel="icon" href="../site/favicon.svg" type="image/svg+xml">
-  <link rel="icon" href="../site/apple-touch-icon.png" type="image/png" sizes="180x180">
-  <link rel="apple-touch-icon" href="../site/apple-touch-icon.png">
+  <meta name="theme-color" content="#F5F7FC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A1022" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
   <!-- A static page: no scripts, nothing from other hosts. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Next Stop – public transport for Android and Wear OS that rides along</title>
-  <meta name="description" content="Next Stop is a free public transport app for Android and Wear OS: transfers rated by walking pace, exact walks inside stations, a live trip, boarding hints and a live link. Berlin first, all of Germany. Open source, no ads, no tracking.">
+  <title>Next Stop – the public transport app that rides along, for Android and Wear OS</title>
+  <meta name="description" content="The fastest way by bus and train: Next Stop shows where to board, the real walking routes through the station, entrances and stop positions, and how tight a transfer is. Plus Live trip, sunny side, disruptions on your routes, live link and a Wear OS watch app. Open source, no account, no tracking.">
   <link rel="canonical" href="https://nextstop.bapo.me/en/">
   <link rel="alternate" hreflang="de" href="https://nextstop.bapo.me/">
   <link rel="alternate" hreflang="en" href="https://nextstop.bapo.me/en/">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Next Stop">
-  <meta property="og:description" content="Next Stop is a free public transport app for Android and Wear OS: transfers rated by walking pace, exact walks inside stations, a live trip, boarding hints and a live link. Berlin first, all of Germany. Open source, no ads, no tracking.">
+  <meta property="og:description" content="The public transport app that rides along – on your phone and on your wrist. Open source, no account, no tracking.">
   <meta property="og:url" content="https://nextstop.bapo.me/en/">
   <meta property="og:image" content="https://nextstop.bapo.me/site/img/og.png">
-  <link rel="preload" href="../shared/fonts/google_sans_flex_800.ttf" as="font" type="font/ttf" crossorigin>
-  <link rel="stylesheet" href="../site/site.css">
+  <link rel="preload" href="../assets/fonts/google_sans_flex_800.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
+
 <header class="top">
-  <div class="wrap glass">
-    <a class="logo" href="#top"><img src="../site/favicon.svg" alt="" width="34" height="34">Next Stop</a>
-    <nav aria-label="Sections"><a href="#features">Features</a><a href="#how">How it works</a><a href="#open-source">Open source</a><a href="#faq">FAQ</a></nav>
+  <div class="wrap">
+    <a class="logo" href="#top"><img src="../assets/favicon.svg" alt="" width="32" height="32">Next Stop</a>
+    <nav aria-label="Sections">
+      <a href="#fahrt">Features</a>
+      <a href="how-it-works/">How it works</a>
+      <a href="#offen">Open source</a>
+      <a href="#faq">FAQ</a>
+    </nav>
     <div class="lang" role="group" aria-label="Language"><a href="../" hreflang="de" lang="de">DE</a><span aria-current="page">EN</span></div>
   </div>
 </header>
+
 <main id="main">
+
+  <!-- ============ Hero ============ -->
   <div class="hero" id="top">
-    <svg class="net" viewBox="0 0 1200 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
-      <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="10" opacity=".55">
-        <path d="M640 660C640 470 780 250 1000 236C1180 226 1260 330 1260 420" stroke="#A9493A"/>
-        <path d="M560 420H720L840 300H1260" stroke="#EB7405"/>
-        <path d="M960 -20V230L1040 310V680" stroke="#013F75"/>
-        <path d="M600 700L780 520H1070L1190 400V-20" stroke="#ED3C12"/>
-        <path d="M700 -20L800 80H1100L1210 190H1260" stroke="#0279BD"/>
-      </g>
-      <g fill="#fff" stroke="#0E1A3A" stroke-width="4" opacity=".7">
-        <circle cx="840" cy="300" r="9"/><circle cx="1040" cy="310" r="9"/><circle cx="780" cy="520" r="9"/><circle cx="1070" cy="520" r="9"/><circle cx="1100" cy="80" r="9"/>
+    <svg class="hero-net" viewBox="0 0 1200 760" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="12">
+        <path d="M560 800C600 560 780 300 1010 280C1180 266 1260 360 1260 460" stroke="#A9493A"/>
+        <path d="M520 470H700L840 330H1260" stroke="#EB7405"/>
+        <path d="M940 -20V250L1040 350V800" stroke="#224F86"/>
+        <path d="M640 800L800 640H1080L1200 520V-20" stroke="#DA421E"/>
+        <path d="M680 -20L790 90H1100L1220 210" stroke="#816DA6"/>
       </g>
     </svg>
     <div class="wrap">
       <div>
-        <span class="eyebrow glass"><i class="dot" aria-hidden="true"></i>In development · open source</span>
-        <h1>Rides <span class="mark">along</span>.</h1>
-        <p class="lead"><strong>Next Stop</strong> is a public transport app for Android and Wear OS. It knows how long a change really takes, where to board, when a faster way turns up and when to get off. <strong>Berlin first, all of Germany on board.</strong></p>
-        <div class="cta">
-          <a class="btn primary" href="https://github.com/jnbp/next-stop"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>View on GitHub</a>
-          <a class="btn ghost" href="../live/#demo">Try the live link<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h12M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <h1><span class="ln">Rides</span><span class="ln">with you.</span></h1>
+        <p class="lead"><strong>Next Stop gets you there as fast as buses and trains allow.</strong> The app knows which car stops at the stairs, how long the walk through the station really is and which transfer you can still make. For Android and Wear OS, Berlin first, all of Germany on board.</p>
+        <div class="btns">
+          <!-- PLAY: replace with link https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop at public release -->
+          <span class="play" aria-disabled="true">
+            <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M8.5 4.6c-1.3-.8-3 .2-3 1.7v19.4c0 1.5 1.7 2.5 3 1.7l16.4-9.7c1.3-.8 1.3-2.6 0-3.4z" fill="#C8F16B"/><circle cx="12.5" cy="16" r="3.2" fill="#1B4FD8"/></svg>
+            <span><small>Coming soon to</small><b>Google Play</b></span>
+          </span>
+          <a class="btn ghost" href="https://github.com/jnbp/next-stop"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Code on GitHub</a>
         </div>
-        <ul class="pills"><li>Android 12+</li><li>Wear OS 3+</li><li>GPL-3.0</li><li class="lime">No account · no ads · no tracking</li></ul>
-        <p class="note">No release yet – the app, the watch app and the live and route pages already work.</p>
-        <!-- Google Play badge: enable once the app is published. Use the official badge artwork,
-             saved under site/img/ (no hotlinking), and check the app id.
-        <p class="store"><a href="https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop"><img src="../site/img/google-play-badge-en.png" alt="Get it on Google Play" width="200" height="59"></a></p>
-        -->
+        <ul class="facts">
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>With a Wear OS watch app</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>Free and open source</li>
+          <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>No account, ads or tracking</li>
+        </ul>
       </div>
-      <div class="trip glass" role="img" aria-label="Example connection: Hauptbahnhof → Hermannplatz, 12:04 – 12:27 · 23 min · 1 change">
-        <h2>Hauptbahnhof → Hermannplatz</h2>
-        <p class="sub">12:04 – 12:27 · 23 min · 1 change</p>
-        <div class="leg c-s5">
-          <div class="rail"></div>
-          <div>
-            <div class="stop"><b>12:04</b><span>Hauptbahnhof</span></div>
-            <div class="mid"><span class="badge c-s5">S5</span>towards Strausberg Nord</div>
-            <div class="stop end"><b>12:11</b><span>Alexanderplatz</span></div>
+
+      <div class="stage-hero">
+        <div class="phone" role="img" aria-label="Next Stop on a phone, Live trip to Hermannplatz: the S7 from Potsdam Hauptbahnhof leaves in 4 minutes. A car diagram shows: board at the front, short walk to the U8. Note: sun mostly on the right, shady side on the left. Then transfer at Alexanderplatz to the U8, arrival 12:38.">
+          <div class="scr" aria-hidden="true">
+            <div class="sbar"><span>11:38</span><i><b></b><b></b><b></b><b></b></i></div>
+            <div class="lt-head">
+              <span class="lt-chip"><span class="pulse"></span>Live trip</span>
+              <h3>To Hermannplatz</h3>
+              <p>Arrival 12:38, 1 transfer</p>
+            </div>
+            <div class="lt-now">
+              <div>
+                <small>Departure Potsdam Hbf</small>
+                <strong>S7 towards Ahrensfelde</strong>
+              </div>
+              <div class="ring">
+                <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="6"/><circle cx="32" cy="32" r="28" fill="none" stroke="#C8F16B" stroke-width="6" stroke-linecap="round" stroke-dasharray="176" stroke-dashoffset="62"/></svg>
+                <b>4′<small>S7</small></b>
+              </div>
+              <div class="board-mini">
+                <svg class="bm" viewBox="0 0 190 46" aria-hidden="true" focusable="false">
+                  <rect x="0" y="23" width="190" height="2.5" rx="1.25" class="bm-rail"/>
+                  <rect x="2" y="6" width="29" height="15" rx="3.5" class="bm-car"/><rect x="33" y="6" width="29" height="15" rx="3.5" class="bm-car"/><rect x="64" y="6" width="29" height="15" rx="3.5" class="bm-car"/><rect x="95" y="6" width="29" height="15" rx="3.5" class="bm-car"/><rect x="126" y="6" width="29" height="15" rx="3.5" class="bm-car"/>
+                  <rect x="157" y="6" width="29" height="15" rx="3.5" class="bm-lead"/>
+                  <g transform="translate(160.5 29)"><rect width="22" height="15" rx="4.5" fill="#224F86"/><path d="M5 11.5h3v-3h3v-3h3v-2.5h3.5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></g>
+                  <text x="156" y="40" text-anchor="end" class="bm-t">to U8</text>
+                </svg>
+                <b>Board at the front – short walk to the U8</b>
+              </div>
+            </div>
+            <div class="sun-mini">
+              <svg class="sm" viewBox="0 0 76 44" aria-hidden="true" focusable="false">
+                <rect x="2" y="4" width="56" height="9" rx="3" class="sm-shade"/>
+                <rect x="2" y="27" width="56" height="9" rx="3" class="sm-lit"/>
+                <rect x="3" y="13.5" width="56" height="13" rx="4" class="sm-train"/>
+                <path d="M11 16h8M23 16h8M35 16h8M11 24h8M23 24h8M35 24h8" class="sm-win"/>
+                <circle cx="67" cy="35" r="4.5" fill="#F5B82E"/>
+                <path d="M67 26.5v2M67 41.5v2M58.5 35h2M73.5 35h2M61 29l1.4 1.4M71.6 39.6L73 41M61 41l1.4-1.4M71.6 30.4L73 29" stroke="#F5B82E" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+              <span>Sun mostly on the right – shady side: left</span>
+            </div>
+            <ol class="tl">
+              <li class="here" style="--c: var(--s7)"><time>11:42</time><span class="r"></span><span class="t"><b>Potsdam Hbf</b><span><span class="badge c-s7">S7</span>towards Ahrensfelde</span></span></li>
+              <li style="--c: var(--s7)"><time>12:23</time><span class="r"></span><span class="t"><b>Alexanderplatz</b></span></li>
+              <li class="walk"><time></time><span class="r"></span><span class="t">3 min walk<span class="tag">normal</span></span></li>
+              <li style="--c: var(--u8)"><time>12:29</time><span class="r"></span><span class="t"><b>Alexanderplatz</b><span><span class="badge c-u8">U8</span>towards Hermannstr.</span></span></li>
+              <li class="end" style="--c: var(--u8)"><time>12:38</time><span class="r"></span><span class="t"><b>Hermannplatz</b><span>Get off</span></span></li>
+            </ol>
+            <div class="navbar"><i></i><i class="on"></i><i></i><i></i></div>
           </div>
         </div>
-        <div class="change"><span class="tag">Normal · 3 min to spare</span>3 min walk</div>
-        <div class="leg c-u8">
-          <div class="rail"></div>
-          <div>
-            <div class="stop"><b>12:18</b><span>Alexanderplatz</span></div>
-            <div class="mid"><span class="badge c-u8">U8</span>towards Hermannstr.</div>
-            <div class="stop end"><b>12:27</b><span>Hermannplatz</span></div>
+        <div class="watch" role="img" aria-label="The watch shows the same trip: S7 in 4 minutes, board at the front.">
+          <div class="face" aria-hidden="true">
+            <svg class="arc" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#1C2440" stroke-width="5"/><circle cx="50" cy="50" r="46" fill="none" stroke="#A895CC" stroke-width="5" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="100"/></svg>
+            <div class="in"><small>11:38</small><span class="badge c-s7">S7</span><strong>4 min</strong><span class="pill lime">front</span></div>
           </div>
-        </div>
-        <div class="board"><span class="cars"><i></i><i></i><i></i><i></i><i></i></span>Board at the front</div>
-        <div class="watch">
-          <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="45" fill="none" stroke="#1E2436" stroke-width="5"/><path d="M50 5A45 45 0 0 1 92.8 36.1" fill="none" stroke="#2FA866" stroke-width="5" stroke-linecap="round"/></svg>
-          <div><small>12:14</small><strong>4 min</strong><br><span class="badge c-u8">U8</span></div>
         </div>
       </div>
     </div>
   </div>
 
-  <section id="features">
+  <!-- ============ Core claim: speed ============ -->
+  <section class="speed" id="schneller" aria-labelledby="speed-h">
     <div class="wrap">
-      <span class="kicker"><span class="badge c-s1">S1</span>Features</span>
-      <h2 class="title">What makes Next Stop different</h2>
-      <p class="intro">Most journey planners stop caring the moment you pick a connection. Next Stop keeps going – built on open data, with no account and no server of its own.</p>
-      <div class="grid">
-        <article class="feature glass c-relaxed"><img src="../site/img/icon-levels.svg" alt="" width="46" height="46"><h3>Transfers by walking pace</h3><p>Every change is relaxed, normal, tight (brisk pace) or sprint (only running or with luck) – from live times and the real walk. You set how tight you go.</p></article>
-        <article class="feature glass c-u8"><img src="../site/img/icon-walks.svg" alt="" width="46" height="46"><h3>Exact transfer walks</h3><p>Measured on the station’s OpenStreetMap footways: stairs, lifts and platforms – not straight lines.</p></article>
-        <article class="feature glass c-s5"><img src="../site/img/icon-companion.svg" alt="" width="46" height="46"><h3>Live trip</h3><p>Next step, countdown and stops left with live times – in the app and as a live notification.</p></article>
-        <article class="feature glass c-s1"><img src="../site/img/icon-boarding.svg" alt="" width="46" height="46"><h3>Boarding hints</h3><p>“Board at the front, middle or rear” – and be first at the stairs for your connection.</p></article>
-        <article class="feature glass c-u2"><img src="../site/img/icon-shortcut.svg" alt="" width="46" height="46"><h3>Shortcut alert</h3><p>Keeps searching while you ride and speaks up when a faster way turns up.</p></article>
-        <article class="feature glass c-u7"><img src="../site/img/icon-watch.svg" alt="" width="46" height="46"><h3>Made for Wear OS</h3><p>Tiles, a complication, live trip pages, a map and standalone search on the wrist – with a get-off buzz.</p></article>
-        <article class="feature glass c-u6"><img src="../site/img/icon-link.svg" alt="" width="46" height="46"><h3>Live and route links</h3><p>Friends follow your trip in any browser – or get a connection as steps to travel themselves.</p></article>
-        <article class="feature glass c-u1"><img src="../site/img/icon-packs.svg" alt="" width="46" height="46"><h3>All of Germany</h3><p>Station data for all 16 states from OpenStreetMap, timetables nationwide through Transitous – long-distance and coaches included.</p></article>
-        <article class="feature glass c-s41"><img src="../site/img/icon-privacy.svg" alt="" width="46" height="46"><h3>Private by design</h3><p>No account, no ads, no tracking – and no server of ours in between.</p></article>
-      </div>
+      <h2 id="speed-h">The fastest way by bus and train.</h2>
+      <p class="speed-lead"><strong>Not because the trains run faster – but because Next Stop knows the minutes that are otherwise lost in the station.</strong> The app shows you:</p>
+      <ol class="speed-line">
+        <li><h3>Where to board</h3><p>Front, middle or back: so you step off right at the stairs to your connection.</p></li>
+        <li><h3>The real routes through the station</h3><p>Transfer routes are measured on the station’s walkways – with stairs, lifts and platforms instead of a straight line.</p></li>
+        <li><h3>Entrances and stop positions</h3><p>Access to the U-Bahn and S-Bahn and the spots where buses and trams stop, from OpenStreetMap, for all 16 federal states.</p></li>
+        <li><h3>Transfer levels</h3><p>Every transfer is rated with real-time data and the real walking route. So you also see connections that work if you walk briskly – and you decide how tight it may be.</p></li>
+        <li><h3>Faster routes on the way</h3><p>The shortcut alert keeps searching during the trip and tells you when another route arrives earlier.</p></li>
+      </ol>
+      <p class="speed-note"><span class="badge" style="--c: var(--sprint)">In a hurry?</span>With “Every minute counts” the app also allows Sprint transfers for one trip and reports faster routes from just 1 minute.</p>
     </div>
   </section>
 
-  <section id="how">
+  <!-- ============ The route: features as stops ============ -->
+  <section class="route-intro" id="fahrt" aria-labelledby="fahrt-h">
     <div class="wrap">
-      <span class="kicker"><span class="badge c-u8">U8</span>How it works</span>
-      <h2 class="title">Drawn, not dressed up</h2>
-      <p class="intro">The ideas behind the app in a few pictures – the way they look in the app, too.</p>
-      <div class="stack">
-        <figure class="figure glass"><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/diagram-transfer-levels-dark.svg"><img src="../site/img/diagram-transfer-levels.svg" alt="Transfer levels by walking pace: Relaxed with 5 or more minutes to spare, Normal with 2 to 4, Tight when it works at a brisk pace, Sprint only running or with luck" width="960" height="560" loading="lazy" decoding="async"></picture><figcaption>A change needs 1 min on the same platform, 3 to another, 5 at large stations – or its walk plus 1 min. “Slower on the move” counts every walk ×1.3.</figcaption></figure>
-        <figure class="figure glass"><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/diagram-chart-dark.svg"><img src="../site/img/diagram-chart.svg" alt="Five connections as columns on a time axis, one coloured block per ride, the change minutes between them coloured by the wait" width="960" height="680" loading="lazy" decoding="async"></picture><figcaption>Connections as a chart: green comfortable, grey normal, red tight, magenta sprint, amber long wait. Or as a classic list.</figcaption></figure>
-        <figure class="figure glass"><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/diagram-setup-dark.svg"><img src="../site/img/diagram-setup.svg" alt="Setup sketches: four mini maps for the map style, the transfer level bar, three ways to show a delay, and two vehicles on a loop track" width="960" height="800" loading="lazy" decoding="async"></picture><figcaption>Set up in a minute: map style, transfer time, delays (“12:09 +2”), vehicles on the map. Everything else lives under “Advanced”.</figcaption></figure>
-        <div class="split">
-          <figure class="figure glass"><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/preview-live-page-dark.svg"><img src="../site/img/preview-live-page.svg" alt="Live page on a phone: arrival time, countdown, progress and the U8 on the map" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../live/#demo">Open the live demo</a></figcaption></figure>
-          <figure class="figure glass"><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/preview-route-page-dark.svg"><img src="../site/img/preview-route-page.svg" alt="Route page on a phone: start time, the route on a map and the first steps" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../route/#demo">Open the route demo</a></figcaption></figure>
+      <h2 id="fahrt-h">After the search is when it starts.</h2>
+      <p>Most timetable apps stop as soon as you have picked a connection. Next Stop rides along – from the first step to getting off.</p>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <div class="route">
+
+      <!-- Live trip -->
+      <section class="stop" style="--c: var(--blue)" aria-labelledby="s-live">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge" style="--c: var(--blue)">Live</span>Live trip</span>
+          <h2 id="s-live">Always knows what comes next.</h2>
+          <p>Next step, countdown and the remaining stops, in real time – in the app and as a live notification. Shortly before your destination it vibrates.</p>
+          <ul class="more">
+            <li><span><b>Get-off reminder</b> with sound and vibration, one stop ahead, at every transfer.</span></li>
+            <li><span><b>Shortcut alert:</b> the app keeps searching during the trip and reports a faster route. It never switches by itself.</span></li>
+            <li><span><b>Left the walking route?</b> The route is recalculated, including what it costs you.</span></li>
+          </ul>
         </div>
-        <p class="intro flush">Both pages are static. The trip lives in the link fragment, which browsers never send to a server.</p>
+        <div class="vis" role="img" aria-label="Three notifications: the Live trip on the U8 to Hermannplatz, 3 stops left; the get-off reminder; and a shortcut alert, 4 minutes faster.">
+          <div class="notes" aria-hidden="true">
+            <div class="note card">
+              <svg class="ic" viewBox="0 0 72 72"><rect width="72" height="72" rx="20" fill="#1B4FD8"/><g transform="translate(-21 -18) translate(54 54) scale(0.82) translate(-54 -54)"><path d="M27,54H48" stroke="#FFF" stroke-width="8" stroke-linecap="round" fill="none"/><path d="M41,42L53,54L41,66" stroke="#FFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="74" cy="54" r="14" fill="#C8F16B"/><circle cx="74" cy="54" r="5.9" fill="#1B4FD8"/></g></svg>
+              <span class="app">Next Stop, Live trip</span>
+              <strong><span class="badge c-u8">U8</span> to Hermannplatz</strong>
+              <p>3 stops left, arrival 12:27</p>
+              <div class="prog"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+            </div>
+            <div class="note card tilt">
+              <svg class="ic" viewBox="0 0 72 72"><rect width="72" height="72" rx="20" fill="#C8F16B"/><path d="M36 18v26M26 36l10 10 10-10" fill="none" stroke="#0E1A3A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path d="M22 54h28" stroke="#0E1A3A" stroke-width="6" stroke-linecap="round"/></svg>
+              <span class="app">Get-off reminder</span>
+              <strong>Get off at Hermannplatz, 12:27<span class="vib"><i></i><i></i><i></i></span></strong>
+              <p>1 stop left</p>
+            </div>
+            <div class="note card">
+              <svg class="ic" viewBox="0 0 72 72"><rect width="72" height="72" rx="20" fill="#1B4FD8"/><path d="M40 14L22 40h14l-4 18 18-26H36z" fill="#C8F16B"/></svg>
+              <span class="app">Shortcut alert</span>
+              <strong>4′ faster</strong>
+              <p>Arrival 12:23 instead of 12:27</p>
+              <div class="acts"><span class="pri">Take it</span><span>Ignore</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Boarding / alighting -->
+      <section class="stop flip" style="--c: var(--s5)" aria-labelledby="s-board">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge c-s5">S5</span>Boarding and exit hints</span>
+          <h2 id="s-board">Board where the stairs are.</h2>
+          <p>Next Stop tells you whether to board at the <strong>front, in the middle or at the back</strong>, so the walk to your connection or to the exit is as short as possible. It is based on open transfer data and the walkways from OpenStreetMap; where there is only an estimate, it says so.</p>
+          <ul class="more" style="--c: var(--s5)">
+            <li><span><b>Exact transfer routes</b>, measured on the station’s walkways: stairs, lifts, platforms instead of a straight line.</span></li>
+            <li><span><b>Lift out of service?</b> The trip warns you in advance.</span></li>
+            <li><span><b>Stay seated</b> when your train continues as another line.</span></li>
+          </ul>
+        </div>
+        <div class="vis" role="img" aria-label="An S-Bahn train with six cars runs to the right into the station. The front car is marked, and below it the stairs lead to the U8. Underneath the hints: Board at the front – short walk to the U8, and Board at the back – short walk to the exit.">
+          <div aria-hidden="true" style="width:100%; display:grid; gap:18px; justify-items:center">
+              <svg viewBox="0 0 640 210" style="width:100%; max-width:640px" class="train">
+              <text class="tr-muted-fill" x="540" y="19" text-anchor="end" font-size="14" font-weight="700">Direction of travel</text>
+              <path class="tr-muted-stroke" d="M550 14h66" stroke-width="2.5" stroke-linecap="round" fill="none"/><path class="tr-muted-fill" d="M614 8l11 6-11 6z"/>
+              <rect class="tr-car" x="12" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-car" x="115" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-car" x="218" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-car" x="321" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-car" x="424" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-car lead" x="527" y="66" width="96" height="44" rx="11"/>
+              <rect class="tr-rail" x="4" y="118" width="632" height="4" rx="2"/>
+              <text class="tr-muted-fill" x="60.0" y="52" text-anchor="middle" font-size="14" font-weight="700">back</text>
+              <g transform="translate(575.0 46)"><rect class="tr-pill" x="-30" y="-16" width="60" height="24" rx="12"/><text class="tr-pill-text" x="0" y="1" text-anchor="middle" font-size="14" font-weight="800">front</text></g>
+              <rect class="tr-platform" x="4" y="134" width="632" height="48" rx="12"/>
+              <g transform="translate(541.0 166)"><circle class="tr-ink-fill" cx="0" cy="-12" r="4.5"/><path class="tr-ink-stroke" d="M0 -6v11M0 5l-4.5 8M0 5l4.5 8M-5.5 -1h11" stroke-width="2.6" stroke-linecap="round" fill="none"/></g>
+              <path class="tr-ink-stroke" d="M553.0 162h18" fill="none" stroke-width="2.6" stroke-dasharray="1 6" stroke-linecap="round"/>
+              <g transform="translate(575.0 141)"><rect width="34" height="34" rx="9" fill="#224F86"/><path d="M7 26h5v-5h5v-5h5v-5h5" fill="none" stroke="#fff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/></g>
+              <text class="tr-ink-fill" x="592.0" y="202" text-anchor="middle" font-size="13" font-weight="800">to U8</text>
+              </svg>
+            <div class="hints">
+              <div class="hint card"><span class="badge c-s5">S5</span>Board at the front – short walk to the U8</div>
+              <div class="hint card"><span class="badge c-u8">U8</span>Board at the back – short walk to the exit</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sunny side -->
+      <section class="stop" style="--c: var(--sun)" aria-labelledby="s-sun">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge c-s7">S7</span>Sunny side</span>
+          <h2 id="s-sun">Sun or shade? Your choice.</h2>
+          <p>On longer daytime trips, Next Stop works out from the course of the line and the position of the sun which side the sun shines in on. The hint only appears when the forecast says it is <strong>really sunny</strong> – and not on trips that run almost entirely in tunnels.</p>
+          <p>For the weather, only a roughly rounded location is sent to Open-Meteo, accurate to about 10 km.</p>
+        </div>
+        <div class="vis" role="img" aria-label="Top view of an S7 on a curving line. The sun is to the right of the direction of travel, that side of the train is lit, the left side is in shade. Note: sun mostly on the right – shady side: left.">
+          <div aria-hidden="true" style="width:100%; display:grid; gap:16px; justify-items:center">
+            <svg viewBox="0 0 560 340" style="width:100%; max-width:580px">
+              <defs>
+                <radialGradient id="sunglow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#F5B82E" stop-opacity=".55"/><stop offset="1" stop-color="#F5B82E" stop-opacity="0"/></radialGradient>
+                <linearGradient id="beam" x1="1" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#F5B82E" stop-opacity=".45"/><stop offset="1" stop-color="#F5B82E" stop-opacity="0"/></linearGradient>
+              </defs>
+              <!-- ground blocks -->
+              <g style="fill: color-mix(in srgb, var(--ink) 6%, transparent)">
+                <rect x="20" y="20" width="120" height="80" rx="12"/><rect x="160" y="10" width="90" height="60" rx="12"/>
+                <rect x="30" y="230" width="110" height="90" rx="12"/><rect x="330" y="20" width="100" height="70" rx="12"/>
+              </g>
+              <path d="M0 300C120 280 160 330 280 300S470 250 560 268" fill="none" stroke="#6E9BE0" stroke-opacity=".35" stroke-width="22" stroke-linecap="round"/>
+              <!-- track -->
+              <path d="M-10 280C120 260 170 200 260 170S420 90 570 60" fill="none" style="stroke: color-mix(in srgb, var(--s7) 30%, transparent)" stroke-width="26" stroke-linecap="round"/>
+              <path d="M-10 280C120 260 170 200 260 170S420 90 570 60" fill="none" style="stroke: var(--s7)" stroke-width="5" stroke-linecap="round"/>
+              <!-- sun -->
+              <circle cx="470" cy="270" r="80" fill="url(#sunglow)"/>
+              <path d="M300 205L450 255L430 300Z" fill="url(#beam)"/>
+              <circle cx="470" cy="270" r="30" fill="#F5B82E"/>
+              <g stroke="#F5B82E" stroke-width="5" stroke-linecap="round">
+                <path d="M470 222v-12M470 330v-12M422 270h-12M530 270h-12M436 236l-8-8M512 312l-8-8M504 236l8-8M436 304l-8 8"/>
+              </g>
+              <!-- train, travelling up-right; its right side faces the sun -->
+              <g transform="translate(262 168) rotate(-24)">
+                <rect x="-100" y="-20" width="200" height="40" rx="16" style="fill: var(--s7)"/>
+                <rect x="-96" y="12" width="192" height="8" rx="4" fill="#FFD866"/>
+                <rect x="-96" y="-20" width="192" height="8" rx="4" fill="#0E1A3A" opacity=".35"/>
+                <path d="M-34 -20v40M34 -20v40" stroke="#fff" stroke-opacity=".35" stroke-width="3"/>
+                                <path d="M112 -8l14 8-14 8z" style="fill: var(--ink)"/>
+              </g>
+              <text x="160" y="118" font-size="15" font-weight="700" style="fill: var(--muted)">Shade</text>
+              <text x="470" y="198" text-anchor="middle" font-size="15" font-weight="800" style="fill: var(--ink)">Sun</text>
+            </svg>
+            <div class="hints" style="max-width:440px">
+              <div class="hint card"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="#F5B82E"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" stroke="#F5B82E" stroke-width="2" stroke-linecap="round"/></svg>Sun mostly on the right – shady side: left</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Transfer levels -->
+      <section class="stop flip" style="--c: var(--relaxed)" aria-labelledby="s-levels">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge" style="--c: var(--relaxed)">+N</span>Transfer levels</span>
+          <h2 id="s-levels">You decide how tight it may be.</h2>
+          <p>Every transfer gets a level: <strong>Relaxed, Normal, Tight or Sprint</strong> – depending on what walking pace it demands of you. It is calculated with real-time data and the real walking route in the station. You pick the level, Next Stop shows everything up to it.</p>
+          <p><a href="how-it-works/#transfers">How the levels are calculated</a></p>
+        </div>
+        <div class="vis" role="img" aria-label="The transfer bar with four levels, selected up to Tight. A blue +2 shows that Sprint would add two more connections. Below it, three connections with their levels Relaxed, Normal and Tight.">
+          <div class="levels" aria-hidden="true">
+            <div class="lbar card">
+              <div class="segs">
+                <span class="fill"></span>
+                <i class="on">relaxed</i><i class="on">normal</i><i class="on">tight</i><i>Sprint</i>
+                <svg class="runner" viewBox="0 0 24 24"><circle cx="15" cy="4" r="2.4" fill="currentColor"/><path d="M8 9l4-2 3 3 3 1M12 7l-2 6 4 3-1 5M10 13l-3 2-3-1" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="plus">+2</span>
+              </div>
+              <div class="cap"><span>more buffer</span><span>faster to your destination</span></div>
+            </div>
+            <div class="conns">
+              <div class="conn card"><span class="legs"><span class="badge c-s5">S5</span><i></i><span class="badge c-u8">U8</span></span><time>12:04 – 12:31</time><span class="lv relaxed">relaxed</span></div>
+              <div class="conn card"><span class="legs"><span class="badge c-s5">S5</span><i></i><span class="badge c-u8">U8</span></span><time>12:04 – 12:27</time><span class="lv normal">normal</span></div>
+              <div class="conn card"><span class="legs"><span class="badge c-s5">S5</span><i></i><span class="badge c-u2">U2</span><i></i><span class="badge c-u8">U8</span></span><time>12:04 – 12:24</time><span class="lv tight">tight</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Wear OS -->
+      <section class="stop" style="--c: #6E9BE0" aria-labelledby="s-watch">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge inv">Wear OS</span>Watch app</span>
+          <h2 id="s-watch">A glance at your wrist is enough.</h2>
+          <p>The watch app shows the Live trip page by page and taps you before you get off. Plus tiles for the next departure and for your favourites, complications for the watch face and destination search by voice or keyboard.</p>
+          <ul class="more" style="--c: #6E9BE0">
+            <li><span><b>Tiles:</b> Next departure, To a favourite.</span></li>
+            <li><span><b>Complications:</b> Live trip, Home, Disruptions, Favourite stop.</span></li>
+            <li><span><b>Works without a phone, too</b> – using the watch’s location.</span></li>
+          </ul>
+        </div>
+        <div class="vis" role="img" aria-label="Three watches: the Next departure tile with three departures at Alexanderplatz, the Live trip with get off in 2 minutes at Hermannplatz, and the To a favourite tile with the next connection to work.">
+          <div class="watches" aria-hidden="true">
+            <figure>
+              <div class="watch"><div class="face"><div class="in" style="padding:0 12%">
+                <span class="ttl">Alexanderplatz</span>
+                <div class="rows">
+                  <div><span class="badge c-u8">U8</span><span>Hermannstr.</span><b>4′</b></div>
+                  <div><span class="badge c-s5">S5</span><span>Strausberg</span><b>6′</b></div>
+                  <div><span class="badge c-u2">U2</span><span>Pankow</span><b>9′</b></div>
+                </div>
+              </div></div></div>
+              <figcaption>Next departure</figcaption>
+            </figure>
+            <figure>
+              <div class="watch"><div class="face">
+                <svg class="arc" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#1C2440" stroke-width="4"/><circle cx="50" cy="50" r="46" fill="none" stroke="#C8F16B" stroke-width="4" stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="40"/></svg>
+                <div class="in"><small>Get off in</small><strong>2 min</strong><span>Hermannplatz</span><span class="pill"><span class="badge c-u8">U8</span>1 stop left</span></div>
+              </div></div>
+              <figcaption>Live trip</figcaption>
+            </figure>
+            <figure>
+              <div class="watch"><div class="face"><div class="in">
+                <span class="ttl">To work</span>
+                <span class="badge c-s7">S7</span>
+                <strong style="font-size:1.6em">12:18</strong>
+                <small>arr. 12:41, 1 transfer</small>
+              </div></div></div>
+              <figcaption>To a favourite</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- Disruptions on your ways -->
+      <section class="stop flip" style="--c: var(--tight)" aria-labelledby="s-ways">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge c-u6">!</span>My routes</span>
+          <h2 id="s-ways">Hear about disruptions before you set off.</h2>
+          <p><strong>My routes</strong> holds your routes and places. Next Stop checks them for disruptions at the times you set – along the route and around your places, from 250 m to 2 km – and lets you know when something is up. You switch the bell on or off for each route.</p>
+          <p>Your places stay on your phone.</p>
+        </div>
+        <div class="vis" role="img" aria-label="A notification: disruption on the way home, S5 shuttle service between Ostkreuz and Lichtenberg. Below it, three saved routes with their status and a bell.">
+          <div class="ways" aria-hidden="true">
+            <div class="note card">
+              <svg class="ic" viewBox="0 0 72 72"><rect width="72" height="72" rx="20" style="fill: var(--tight)"/><path d="M36 18L56 52H16z" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><path d="M36 32v8" stroke="#fff" stroke-width="5" stroke-linecap="round"/><circle cx="36" cy="46" r="2.8" fill="#fff"/></svg>
+              <span class="app">Next Stop, Disruptions</span>
+              <strong>Disruption on your way home</strong>
+              <p><span class="badge c-s5">S5</span> Shuttle service between Ostkreuz and Lichtenberg</p>
+            </div>
+            <div class="way card"><h3>To work</h3><span class="bell on"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="currentColor"/></svg></span><span class="st"><span class="ok"></span>No disruptions</span></div>
+            <div class="way card alert"><h3>Home</h3><span class="bell on"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="currentColor"/></svg></span><span class="st warn"><svg class="warnic" viewBox="0 0 24 24"><path d="M12 3L22 20H2z" fill="currentColor"/><path d="M12 9v5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17" r="1.3" fill="#fff"/></svg><span class="badge c-s5">S5</span>Shuttle service, 10 min later</span></div>
+            <div class="way card"><h3>To training</h3><span class="bell"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2"/></svg></span><span class="st"><span class="ok"></span>No disruptions</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live link -->
+      <section class="stop" style="--c: var(--lime)" aria-labelledby="s-link">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge inv">Link</span>Live link and route link</span>
+          <h2 id="s-link">Others ride along – no app needed.</h2>
+          <p>Share a live link, and friends see in the browser where you are – <strong>from real-time data, without GPS</strong>. Or send a connection as a route link: step by step with live times, to follow yourself.</p>
+          <p>The trip sits in the part of the link after the #, which browsers never send to a server.</p>
+          <div class="btns" style="margin-top:24px">
+            <a class="btn ghost" href="../live/#demo">Open live demo</a>
+            <a class="btn ghost" href="../route/#demo">Open route demo</a>
+          </div>
+        </div>
+        <div class="vis vis-live" role="img" aria-label="The live page in the browser: arrival 12:27, 3 stops left, the U8 between Moritzplatz and Kottbusser Tor. Plus a chat message with the link.">
+          <div class="browser" aria-hidden="true">
+            <div class="bar"><i></i><i></i><i></i><span class="url"><svg viewBox="0 0 12 12"><rect x="2" y="5" width="8" height="6" rx="1.5" fill="currentColor"/><path d="M4 5V3.5a2 2 0 0 1 4 0V5" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>nextstop.bapo.me/live/#…</span></div>
+            <div class="body">
+              <small>Live on the way to Hermannplatz</small>
+              <div class="big"><strong>12:27</strong><span>arrival, 3 stops left</span></div>
+              <div class="track">
+                <i style="left:0%"></i><i style="left:28%"></i><i style="left:52%"></i><i style="left:76%"></i><i style="left:100%"></i>
+                <span class="veh"></span>
+                <span class="l" style="left:0%">Alexanderpl.</span><span style="left:52%">Moritzpl.</span><span class="r" style="left:100%">Hermannpl.</span>
+              </div>
+            </div>
+          </div>
+          <div class="bubble" aria-hidden="true">Follow my trip live: <u>nextstop.bapo.me/live/#…</u></div>
+        </div>
+      </section>
+
+      <!-- Map -->
+      <section class="stop flip" style="--c: var(--u1)" aria-labelledby="s-map">
+        <span class="dot" aria-hidden="true"></span>
+        <div class="txt">
+          <span class="line"><span class="badge c-m10">M10</span>Map</span>
+          <h2 id="s-map">The city in motion.</h2>
+          <p>Buses and trains near you, placed from real-time data and showing their direction of travel. Zoom in on a station and you see <strong>entrances, lifts</strong> and the individual <strong>stop positions</strong> of buses and trams, with the lines that stop there.</p>
+          <p>Station data for all 16 federal states, from OpenStreetMap and offline in the app.</p>
+        </div>
+        <div class="vis" role="img" aria-label="Map section with vehicles in real time: an S5, an M10 tram and a bus, each with an arrow in its direction of travel. Stair entrances, a lift and the stop positions of tram and bus with their lines are marked at the station.">
+          <div class="map" aria-hidden="true">
+            <svg viewBox="0 0 600 400">
+              <rect width="600" height="400" style="fill: var(--app-card)"/>
+              <g style="fill: color-mix(in srgb, var(--ink) 6%, var(--app-card))">
+                <rect x="20" y="20" width="150" height="110" rx="10"/><rect x="190" y="20" width="130" height="70" rx="10"/><rect x="420" y="10" width="160" height="120" rx="10"/>
+                <rect x="20" y="250" width="120" height="130" rx="10"/><rect x="160" y="290" width="150" height="90" rx="10"/><rect x="440" y="280" width="140" height="100" rx="10"/>
+              </g>
+              <rect x="190" y="110" width="110" height="60" rx="12" style="fill: color-mix(in srgb, #3FA34D 22%, var(--app-card))"/>
+              <path d="M-10 222C120 205 240 245 360 228S520 190 610 205" fill="none" stroke="#6E9BE0" stroke-opacity=".4" stroke-width="24"/>
+              <!-- streets -->
+              <g fill="none" style="stroke: var(--app-bg)" stroke-width="10" stroke-linecap="round">
+                <path d="M180 0V400M410 0V400M0 150H600M0 270H600"/>
+              </g>
+              <!-- rail -->
+              <path d="M0 100C150 110 260 140 350 150S520 160 610 150" fill="none" style="stroke: var(--s5)" stroke-width="6"/>
+              <path d="M330 400V160" fill="none" style="stroke: var(--m10)" stroke-width="5" stroke-dasharray="1 0"/>
+              <!-- station with stairs entrances and lift -->
+              <rect x="300" y="132" width="90" height="36" rx="18" style="fill: var(--app-card); stroke: var(--ink)" stroke-width="3"/>
+              <g>
+                <rect x="286" y="176" width="26" height="26" rx="7" fill="#1B4FD8"/><path d="M291 196h4v-4h4v-4h4v-4h4" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="380" y="176" width="26" height="26" rx="7" fill="#1B4FD8"/><path d="M385 196h4v-4h4v-4h4v-4h4" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                <rect x="398" y="104" width="26" height="26" rx="7" fill="#1B7A40"/><path d="M405 116l4-5 4 5M405 120l4 5 4-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+              <!-- stop positions of tram and bus, with their lines -->
+              <g><circle cx="316" cy="244" r="8" style="fill: var(--app-card); stroke: var(--m10)" stroke-width="3.5"/><circle cx="316" cy="244" r="3" style="fill: var(--m10)"/><rect x="253" y="235" width="47" height="18" rx="9" style="fill: var(--m10)"/><text x="276.5" y="248" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">M10 ↓</text><circle cx="344" cy="262" r="8" style="fill: var(--app-card); stroke: var(--m10)" stroke-width="3.5"/><circle cx="344" cy="262" r="3" style="fill: var(--m10)"/><rect x="360" y="253" width="47" height="18" rx="9" style="fill: var(--m10)"/><text x="383.5" y="266" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">M10 ↑</text><circle cx="452" cy="292" r="8" style="fill: var(--app-card); stroke: var(--bus)" stroke-width="3.5"/><circle cx="452" cy="292" r="3" style="fill: var(--bus)"/><rect x="403" y="283" width="33" height="18" rx="9" style="fill: var(--bus)"/><text x="419.5" y="296" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">347</text></g>
+              <!-- vehicles -->
+              <g transform="translate(120 112)">
+                                <rect x="-26" y="-15" width="52" height="30" rx="15" style="fill: var(--s5)"/><text x="0" y="6" text-anchor="middle" font-size="15" font-weight="800" fill="#fff">S5</text>
+                <path d="M30 -7l12 7-12 7z" style="fill: var(--s5)"/>
+                <circle cx="24" cy="-13" r="6" fill="#2FBF71" style="stroke: var(--app-card)" stroke-width="2.5"/>
+              </g>
+              <g transform="translate(330 330)">
+                <rect x="-28" y="-15" width="56" height="30" rx="15" style="fill: var(--m10)"/><text x="0" y="6" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">M10</text>
+                <path d="M-7 -19l7 -12 7 12z" style="fill: var(--m10)"/>
+                <circle cx="26" cy="-13" r="6" fill="#2FBF71" style="stroke: var(--app-card)" stroke-width="2.5"/>
+              </g>
+              <g transform="translate(520 270)">
+                <rect x="-26" y="-15" width="52" height="30" rx="15" style="fill: var(--bus)"/><text x="0" y="6" text-anchor="middle" font-size="14" font-weight="800" fill="#fff">347</text>
+                <path d="M-30 -7l-12 7 12 7z" style="fill: var(--bus)"/>
+              </g>
+              <!-- you -->
+              <circle cx="240" cy="215" r="18" fill="#1B4FD8" opacity=".18"/><circle cx="240" cy="215" r="8" fill="#1B4FD8" stroke="#fff" stroke-width="3"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Privacy and open source: the terminus -->
+    <section class="terminus" id="offen" aria-labelledby="offen-h">
+      <svg class="lines" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><g fill="none" stroke-width="14" stroke-linecap="round"><path d="M20 280C40 140 140 40 290 30" stroke="#C8F16B"/><path d="M80 300L300 80" stroke="#EB7405"/><path d="M150 0V300" stroke="#DE4DA4"/></g></svg>
+      <div style="position:relative">
+        <h2 id="offen-h"><span>No account.</span><span>No tracking.</span><span>Open code.</span></h2>
+        <p style="margin-top:24px">Next Stop has no server of its own. Requests go straight from your device to the timetable, map and search services. All the code – app, watch app, web pages and the OpenStreetMap pipeline – is open on GitHub under the GPL-3.0.</p>
+        <div class="btns">
+          <a class="btn lime" href="https://github.com/jnbp/next-stop"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Code on GitHub</a>
+          <a class="btn ghost" href="privacy/">Privacy</a>
+        </div>
       </div>
-      <h3 class="subtitle">Little motions</h3>
-      <p class="intro">Short, soft and never in the way – and off when your system asks for reduced motion.</p>
-      <div class="motions">
-        <figure><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/anim-train-loader-dark.svg"><img src="../site/img/anim-train-loader.svg" alt="A small train glides over a dashed track" width="360" height="120" loading="lazy" decoding="async"></picture><figcaption>Loading</figcaption></figure>
-        <figure><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/anim-stop-hop-dark.svg"><img src="../site/img/anim-stop-hop.svg" alt="A stop hops and its stop positions pop in" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Picking a stop</figcaption></figure>
-        <figure><picture><source media="(prefers-color-scheme: dark)" srcset="../site/img/anim-arrival-dark.svg"><img src="../site/img/anim-arrival.svg" alt="A check mark and a short burst of confetti on arrival" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Arrival</figcaption></figure>
+      <ul class="facts">
+        <li><b>No ads, no analytics</b>No crash reports, no tracking SDK in the app.</li>
+        <li><b>Permissions only for features</b>Location and notifications; contacts and calendar only if you allow them.</li>
+        <li><b>Your keys stay on the device</b>And are excluded from backups.</li>
+        <li><b>Built on open data</b>OpenStreetMap, Transitous, VBB and BVG.</li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- ============ Also on board ============ -->
+  <section class="aboard" aria-labelledby="aboard-h">
+    <div class="wrap">
+      <h2 id="aboard-h">Also on board</h2>
+      <p>Small things that make a trip easier.</p>
+      <dl>
+        <div><dt>All of Germany</dt><dd>Timetables nationwide via Transitous, long-distance trains and coaches included. Berlin and Brandenburg with VBB and BVG.</dd></div>
+        <div><dt>Chart or list</dt><dd>Connections as columns on a time axis, the transfers in the colour of their level – or the classic list.</dd></div>
+        <div><dt>Deutschlandticket</dt><dd>A switch hides the long-distance trains and coaches the ticket does not cover.</dd></div>
+        <div><dt>Bike combo</dt><dd>First and last mile by bike, rail in between – or only trips that take the bike along.</dd></div>
+        <div><dt>Slower pace</dt><dd>With luggage, a pram or a walking aid every route is calculated longer, on every level.</dd></div>
+        <div><dt>Widgets</dt><dd>Departures, favourite, current trip and your next appointment with the time to set off.</dd></div>
+      </dl>
+      <div class="deeper">
+        <p><strong>How it all works, exactly</strong>Where the data comes from, how transfers are rated, when the hints appear – with all the numbers and rules.</p>
+        <a class="btn ghost" href="how-it-works/">How it works</a>
       </div>
     </div>
   </section>
 
-  <section id="open-source">
+  <!-- ============ Get it ============ -->
+  <section class="getit" aria-labelledby="get-h">
     <div class="wrap">
-      <div class="oss">
-        <svg class="lines" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><g fill="none" stroke-width="14" stroke-linecap="round"><path d="M20 280C40 140 140 40 290 30" stroke="#C8F16B"/><path d="M80 300L300 80" stroke="#EB7405"/><path d="M150 0V300" stroke="#DE4DA4"/></g></svg>
+      <div class="box">
         <div>
-          <span class="kicker on-blue"><span class="badge c-u2">U2</span>Open source</span>
-          <h2 class="title">Open. Free. For everyone.</h2>
-          <p>Next Stop is licensed under the GNU GPL 3.0. All of the code – the app, the watch app, the web pages and the OpenStreetMap pipeline – is public on GitHub. Report bugs, bring ideas, build along: welcome.</p>
-          <a class="btn lime" href="https://github.com/jnbp/next-stop"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Code on GitHub</a>
+          <h2 id="get-h">Hop on.</h2>
+          <p>For Android 12 and newer. The watch app for Wear OS 3 and newer is included. Free, no ads, no in-app purchases.</p>
         </div>
-        <ul><li><b>Kotlin</b> · Jetpack Compose · MapLibre</li><li><b>Wear OS</b> · tiles, complication, Data Layer</li><li><b>Web</b> · static, no build, no framework</li><li><b>Data</b> · OpenStreetMap, Transitous, VBB/BVG</li></ul>
+        <div class="btns">
+          <!-- PLAY: replace with link https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop at public release -->
+          <span class="play" aria-disabled="true">
+            <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><path d="M8.5 4.6c-1.3-.8-3 .2-3 1.7v19.4c0 1.5 1.7 2.5 3 1.7l16.4-9.7c1.3-.8 1.3-2.6 0-3.4z" fill="#C8F16B"/><circle cx="12.5" cy="16" r="3.2" fill="#1B4FD8"/></svg>
+            <span><small>Coming soon to</small><b>Google Play</b></span>
+          </span>
+          <a class="btn ghost" href="https://github.com/jnbp/next-stop">Code on GitHub</a>
+        </div>
       </div>
     </div>
   </section>
 
-  <section id="faq">
+  <!-- ============ FAQ ============ -->
+  <section class="faq" id="faq" aria-labelledby="faq-h">
     <div class="wrap">
-      <span class="kicker"><span class="badge c-u7">U7</span>FAQ</span>
-      <h2 class="title">Questions</h2>
-      <div class="faq">
-        <details class="glass"><summary>Is it free?</summary><p>Yes. The app is free and open source (GPL-3.0) – no ads, no in-app purchases, no subscription.</p></details>
-        <details class="glass"><summary>Which regions does it cover?</summary><p>Berlin and Brandenburg in the most depth (VBB/BVG, boarding hints, lifts). Timetables cover all of Germany through Transitous, long-distance trains and coaches included; station data for all 16 states comes from OpenStreetMap.</p></details>
-        <details class="glass"><summary>Which data does it use?</summary><p>Timetables and real time from VBB and BVG and from Transitous (a community service built on open timetable data), maps and stations from OpenStreetMap, map tiles from OpenFreeMap, place search from Photon.</p></details>
-        <details class="glass"><summary>What about my privacy?</summary><p>Nothing reaches us: there is no account, no analytics, no crash reporting and no server of our own. Requests go straight from your device to the timetable, map and search services you use. A shared live link carries the trip in the link fragment, which browsers never send to a server.</p></details>
-        <details class="glass"><summary>When will it be on Google Play?</summary><p>When it is ready. Until then you can build it yourself from the code – the README on GitHub explains how.</p></details>
-        <details class="glass"><summary>Do I need a smartwatch?</summary><p>No. The watch app is an extra; the phone app does everything on its own.</p></details>
-      </div>
-    </div>
-  </section>
-
-  <section id="data">
-    <div class="wrap">
-      <span class="kicker"><span class="badge c-u1">U1</span>Data</span>
-      <h2 class="title">Standing on open data</h2>
-      <div class="tablewrap glass">
-        <table class="data">
-          <thead><tr><th scope="col">Data</th><th scope="col">Source</th><th scope="col">Licence</th></tr></thead>
-          <tbody>
-            <tr><td>Map and station data</td><td>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a></td><td>ODbL 1.0</td></tr>
-            <tr><td>Map tiles</td><td><a href="https://openfreemap.org">OpenFreeMap</a></td><td>OSM data, ODbL</td></tr>
-            <tr><td>Timetables, Germany</td><td><a href="https://transitous.org">Transitous</a> – <a href="https://transitous.org/sources/">sources</a></td><td>per feed</td></tr>
-            <tr><td>Timetables, Berlin/Brandenburg</td><td>VBB HAFAS, BVG REST (<a href="https://v6.bvg.transport.rest">v6.bvg.transport.rest</a>)</td><td>provider terms</td></tr>
-            <tr><td>Place search</td><td><a href="https://photon.komoot.io">Photon</a> (komoot)</td><td>OSM data, ODbL</td></tr>
-          </tbody>
-        </table>
+      <h2 class="section-h" id="faq-h">Frequently asked questions</h2>
+      <div class="list">
+        <details class="anim"><summary>Does Next Stop cost anything?</summary><div class="det-body"><p>No. The app is free and open source (GPL-3.0) – no ads, no in-app purchases, no subscription.</p></div></details>
+        <details class="anim"><summary>Where do I get the app?</summary><div class="det-body"><p>Coming soon to Google Play<!-- PLAY: replace with link https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop at public release -->; the watch app for Wear OS comes from the same listing. You can also build it yourself from the code – the instructions are in the <a href="https://github.com/jnbp/next-stop">README on GitHub</a>.</p></div></details>
+        <details class="anim"><summary>Which regions does it work in?</summary><div class="det-body"><p>Berlin and Brandenburg with the greatest depth (VBB/BVG, boarding hints, lifts). Timetables are available for all of Germany via Transitous, long-distance trains and coaches included; station data for all 16 federal states from OpenStreetMap.</p></div></details>
+        <details class="anim"><summary>What happens to my data?</summary><div class="det-body"><p>Nothing on our side: there is no account, no analytics, no crash reports and no server of our own. Requests go straight from your device to the timetable, map and search services you use. A shared live link carries the trip in the link fragment, which browsers never send to a server.</p></div></details>
+        <details class="anim"><summary>Do I need a smartwatch?</summary><div class="det-body"><p>No. The watch app is an extra; the app on your phone can do everything on its own.</p></div></details>
+        <details class="anim"><summary>Where does the data come from?</summary><div class="det-body"><p>Timetables and real-time data from VBB and BVG as well as from Transitous, maps and stations from OpenStreetMap, map tiles from OpenFreeMap, place search from Photon. All sources with licences are listed on <a href="how-it-works/#data">How it works</a>.</p></div></details>
       </div>
     </div>
   </section>
 </main>
+
 <footer>
   <div class="wrap">
     <div>
-      <p><strong>Next Stop – a private open-source project. Not affiliated with BVG, VBB or Deutsche Bahn.</strong></p>
-      <p>This site sets no cookies, loads nothing from third parties and uses no tracking. It is hosted on GitHub Pages; GitHub as the host logs requests (such as IP address and time) for technical reasons.</p>
-      <p>© 2026 Next Stop · GPL-3.0 · Map data © OpenStreetMap</p>
+      <p><strong>Next Stop – a private open-source project. Not an offering of BVG, VBB or Deutsche Bahn.</strong></p>
+      <p>This site sets no cookies, loads nothing from third parties and uses no tracking. It is hosted on GitHub Pages; GitHub as the host logs requests (e.g. IP address, time) for technical reasons.</p>
+      <p>© 2026 Next Stop, GPL-3.0. Map data © OpenStreetMap contributors.</p>
     </div>
     <nav aria-label="Footer">
+      <a href="how-it-works/">How it works</a>
       <a href="https://github.com/jnbp/next-stop">Source code</a>
-      <a href="https://bapo.me/impressum" hreflang="de">Imprint (German)</a>
+      <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de" lang="de">Impressum</a>
       <a href="privacy/">Privacy</a>
-      <a href="#top">Back to top</a>
     </nav>
   </div>
 </footer>

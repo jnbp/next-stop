@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F5F7FC" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0A1022" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
+  <!-- A static page: no scripts, nothing from other hosts. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; script-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>So funktioniert’s – Next Stop</title>
+  <meta name="description" content="Wie Next Stop arbeitet: woher die Daten kommen, wie Umstiege bewertet werden, wann Sonnenseite, Einstiegshinweise und Abkürzungs-Alarm erscheinen, und wie Live- und Routen-Link funktionieren.">
+  <link rel="canonical" href="https://nextstop.bapo.me/so-funktionierts/">
+  <link rel="alternate" hreflang="de" href="https://nextstop.bapo.me/so-funktionierts/">
+  <link rel="alternate" hreflang="en" href="https://nextstop.bapo.me/en/how-it-works/">
+  <link rel="preload" href="../assets/fonts/google_sans_flex_800.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="../assets/site.css">
+  <script src="../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Zum Inhalt springen</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="logo" href="../"><img src="../assets/favicon.svg" alt="" width="32" height="32">Next Stop</a>
+    <nav aria-label="Bereiche">
+      <a href="../#fahrt">Funktionen</a>
+      <a href="./" aria-current="page">So funktioniert’s</a>
+      <a href="../#offen">Open Source</a>
+      <a href="../#faq">FAQ</a>
+    </nav>
+    <div class="lang" role="group" aria-label="Sprache"><span aria-current="page">DE</span><a href="../en/how-it-works/" hreflang="en" lang="en">EN</a></div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="doc-hero">
+    <div class="wrap">
+      <h1>So funktioniert’s</h1>
+      <p>Next Stop hat keinen eigenen Server. Die App fragt öffentliche Dienste direkt und behält auf dem Gerät, was sie kann. Hier steht, was dabei im Einzelnen passiert – von den Daten bis zu dem, was du auf dem Bildschirm siehst.</p>
+    </div>
+  </div>
+
+  <div class="wrap doc">
+    <details class="toc-d anim" open>
+      <summary>Inhalt</summary>
+      <div class="det-body">
+      <nav class="toc" aria-label="Inhalt">
+      <ol>
+        <li class="marker" aria-hidden="true"></li>
+        <li><a href="#quellen">Woher die Daten kommen</a></li>
+        <li><a href="#umstiege">Wie Umstiege bewertet werden</a></li>
+        <li><a href="#diagramm">Verbindungen als Diagramm</a></li>
+        <li><a href="#hinweise">Hinweise unterwegs</a></li>
+        <li><a href="#links">Live-Link und Routen-Link</a></li>
+        <li><a href="#einrichtung">Einrichtung</a></li>
+        <li><a href="#bewegungen">Kleine Bewegungen</a></li>
+        <li><a href="#privat">Datenschutz</a></li>
+        <li><a href="#daten">Daten und Lizenzen</a></li>
+      </ol>
+      </nav>
+      </div>
+    </details>
+
+    <article>
+      <!-- Sources -->
+      <section id="quellen" aria-labelledby="quellen-h">
+        <h2 id="quellen-h">Woher die Daten kommen</h2>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Art</th><th scope="col">Quelle</th><th scope="col">Wofür</th></tr></thead>
+          <tbody>
+            <tr><td>Fahrpläne</td><td>Transitous, VBB und BVG, public-transport-enabler</td><td>Verbindungen, Abfahrten, Fahrten</td></tr>
+            <tr><td>Stationsdaten</td><td>OpenStreetMap, als Länderpakete in der App</td><td>Fußwege, Eingänge, Bahnsteige, Aufzüge, Haltepositionen</td></tr>
+            <tr><td>Weitere Dienste</td><td>Aufzugsstatus, Ortssuche, Kartenkacheln, Fußwege, Wetter</td><td>Warnungen, Suche, Karte, Wege, Sonnenseite</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Fahrpläne</h3>
+        <p><strong>Transitous</strong> – offene Daten für ganz Deutschland, Fernverkehr inklusive – ist das Rückgrat. Für Berlin und Brandenburg werden zusätzlich die Server von VBB und BVG gefragt. In den Einstellungen legst du die Reihenfolge fest; fällt eine Quelle aus, fragt die App die nächste.</p>
+        <h3>Stationsdaten aus OpenStreetMap</h3>
+        <p>Für alle 16 Bundesländer baut eine eigene Pipeline Pakete aus OpenStreetMap, die mit der App kommen. Stationen funktionieren deshalb auch offline.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">In den Paketen</th><th scope="col">Wofür</th></tr></thead>
+          <tbody>
+            <tr><td>Eingänge, Zugänge durch Gebäude, Aufzüge</td><td>Stationskarte, stufenlose Wege</td></tr>
+            <tr><td>Bahnsteige und die Fußwege dazwischen</td><td>Umstiegswege auf dem echten Wegenetz statt Luftlinie</td></tr>
+            <tr><td>Haltepositionen von Bus und Tram</td><td>Wo du einsteigst, mit den Linien, die dort halten</td></tr>
+            <tr><td>Umstiegspositionen</td><td>Wo du im Zug stehst: der offene Datensatz vbb-change-positions für Berlin/Brandenburg, anderswo aus OpenStreetMap berechnet</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- Transfer levels -->
+      <section id="umstiege" aria-labelledby="umstiege-h">
+        <h2 id="umstiege-h">Wie Umstiege bewertet werden</h2>
+        <p>Jeder Umstieg zwischen zwei Fahrten bekommt eine <strong>Stufe</strong>. Eine Verbindung hat die Stufe ihres <strong>knappsten Umstiegs</strong>, und du wählst, wie knapp es sein darf.</p>
+        <div class="lvl-scale">
+          <div style="--k: var(--relaxed)"><b>Relaxed</b><span>Viel Puffer: 5 oder mehr Minuten übrig</span></div>
+          <div style="--k: var(--normal)"><b>Normal</b><span>Normales Gehtempo reicht: 1 bis 4 Minuten übrig</span></div>
+          <div style="--k: var(--tight)"><b>Knapp</b><span>Klappt nur zügig gehend</span></div>
+          <div style="--k: var(--sprint)"><b>Sprint</b><span>Nur rennend oder mit Glück</span></div>
+        </div>
+        <h3>Was ein Umstieg braucht</h3>
+        <p>Die <strong>Lücke</strong> ist die Zeit von der Echtzeit-Ankunft bis zur Echtzeit-Abfahrt. Der <strong>Bedarf</strong> ist, was der Umstieg in deinem Gehtempo braucht. Die <strong>übrigen Minuten</strong> sind Lücke minus Bedarf. Eine verspätete Fahrt wird mit ihrer Echtzeit bewertet, nicht mit dem Fahrplan.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Situation</th><th scope="col">Bedarf</th></tr></thead>
+          <tbody>
+            <tr><td>Fußweg aus OpenStreetMap bekannt</td><td>Der Weg in deinem Tempo plus ein Umstiegspuffer (Standard 30 s), aufgerundet auf ganze Minuten, mindestens 2 Min.; 1 Min. am selben Bahnsteig</td></tr>
+            <tr><td>Selber Bahnsteig, kein Weg bekannt</td><td>1 Min.</td></tr>
+            <tr><td>Anderer Bahnsteig derselben Station</td><td>3 Min. (5 Min. an großen Bahnhöfen mit Regional- oder Fernverkehr)</td></tr>
+            <tr><td>Fußweg vom Anbieter</td><td>Der Weg plus 1 Min.</td></tr>
+          </tbody>
+        </table></div>
+        <h3>Die vier Stufen genau</h3>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Stufe</th><th scope="col">Bedeutung</th><th scope="col">Regel (Standard)</th></tr></thead>
+          <tbody>
+            <tr><td>Relaxed</td><td>Viel Puffer</td><td>5 oder mehr Minuten übrig</td></tr>
+            <tr><td>Normal</td><td>Normales Gehtempo reicht</td><td>1 bis 4 Minuten übrig</td></tr>
+            <tr><td>Knapp</td><td>Klappt nur zügig gehend</td><td>Weniger übrig, aber die Lücke deckt den Weg in 0,8-facher Zeit ohne Puffer und ist mindestens 2 Min. lang</td></tr>
+            <tr><td>Sprint</td><td>Nur rennend oder mit Glück</td><td>Alles andere, auch jeder Umstieg mit 0 oder 1 Min.</td></tr>
+          </tbody>
+        </table></div>
+        <p>Beispiel: Ein gemessener Fußweg von 3 Min. braucht 4 Min. (3 Min. plus 30 s, aufgerundet).</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Lücke</th><th scope="col">Übrig</th><th scope="col">Stufe</th><th scope="col">Warum</th></tr></thead>
+          <tbody>
+            <tr><td>9 Min.</td><td>5</td><td>Relaxed</td><td>5 oder mehr übrig</td></tr>
+            <tr><td>7 Min.</td><td>3</td><td>Normal</td><td>1 bis 4 übrig</td></tr>
+            <tr><td>4 Min.</td><td>0</td><td>Knapp</td><td>Der zügige Weg dauert 2,4 Min., aufgerundet 3, und passt in 4</td></tr>
+            <tr><td>2 Min.</td><td>−2</td><td>Sprint</td><td>Kürzer als der zügige Weg</td></tr>
+          </tbody>
+        </table></div>
+        <p>Eine Ankunft, die nur geschätzt ist (ohne Echtzeit), wird höchstens als normal bewertet.</p>
+        <h3>Gehtempo und Feineinstellung</h3>
+        <ul>
+          <li><strong>Langsamer unterwegs</strong> (Gepäck, Kinderwagen, Gehhilfe) macht jeden gemessenen Weg 1,3-mal so lang, auf jeder Stufe, und bittet auch die Anbieter um langsames Gehen. Einen eigenen Faktor von 0,8 bis 2,0 kannst du ebenfalls setzen.</li>
+          <li>Das zügige Tempo von <em>Knapp</em> ist immer das 0,8-Fache deines eingestellten Wegs.</li>
+          <li>In den Einstellungen verschiebst du die Grenzen: Normal ab 0 bis 3 übrigen Minuten (Standard 1), Relaxed ab 3 bis 10 (Standard 5), den Umstiegspuffer von 0 bis 2 Min. in Schritten von 30 s (Standard 30 s). Die Erklärung in der App wird aus den Werten erzeugt, die gerade gelten.</li>
+        </ul>
+        <h3>Eine Stufe wählen</h3>
+        <p>Die Umstiegsleiste hat vier Felder. Wählst du eine Stufe, siehst du <strong>jede Verbindung bis zu dieser Stufe</strong>. Neben der nächstknapperen Stufe, die noch versteckte Verbindungen hat, sagt ein blaues <strong>+N</strong>, wie viele sie dazubrächte; ein Tipp darauf wählt sie. Gezählt werden nur wirklich neue Verbindungen. Eine Verbindung ohne Umstieg kann man nicht verpassen, sie wird immer gezeigt. Bei Sprint kommen höchstens 6 dazu.</p>
+        <h3>Was als dieselbe Verbindung zählt</h3>
+        <ul>
+          <li>Dieselben Fahrten, zweimal gefunden, sind eine Verbindung; die beste Kopie bleibt.</li>
+          <li>Von zwei Verbindungen mit denselben Linien und Zeiten, die sich nur in einem knapperen Umstieg unterscheiden, bleibt die mit mehr Luft.</li>
+          <li>Verbindungen, die sich nur in einem anderen kurzen letzten Bus oder einer Tram (bis 15 Min.) unterscheiden und höchstens 5 Min. nach der besten ankommen, werden <strong>eine Spalte</strong> mit einem kleinen <strong>+1 Alternative</strong>.</li>
+        </ul>
+        <p><em>Jede Minute zählt</em> ist ein Modus für eine Fahrt: Die Stufe springt auf Sprint, der Abkürzungs-Alarm geht an, und die App sucht ab dem nächsten erreichbaren Halt neu.</p>
+      </section>
+
+      <!-- Chart -->
+      <section id="diagramm" aria-labelledby="diagramm-h">
+        <h2 id="diagramm-h">Verbindungen als Diagramm</h2>
+        <p>Verbindungen als Spalten auf einer gemeinsamen Zeitachse, ein Block pro Fahrt, die Umstiegsminuten in der Farbe ihrer Stufe – oder klassisch als Liste. Über jeder Spalte steht die Gesamtzeit und ein Stufenwort; wo es im Diagramm eng wird, zeigt die App eine Warnung bei knappen und Sprint-Umstiegen.</p>
+        <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/diagram-chart-de-dark.svg"><img src="../assets/img/diagram-chart-de.svg" alt="Fünf Verbindungen als Spalten auf einer Zeitachse, ein farbiger Block pro Fahrt, die Umstiegsminuten dazwischen farbig nach Wartezeit" width="960" height="680" loading="lazy" decoding="async"></picture><figcaption>Grün bequem, grau normal, rot knapp, magenta Sprint, gelb lange Wartezeit.</figcaption></figure>
+      </section>
+
+      <!-- Hints -->
+      <section id="hinweise" aria-labelledby="hinweise-h">
+        <h2 id="hinweise-h">Hinweise unterwegs</h2>
+        <p>Kleine Helfer, die mit den Daten oben arbeiten. Jede Zeile sagt, was der Hinweis tut und wann er sich meldet.</p>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Hinweis</th><th scope="col">Was er tut und wie er entscheidet</th></tr></thead>
+          <tbody>
+            <tr><td>Sonnenseite</td><td>Sagt, auf welcher Seite die Sonne hereinscheint. Der Sonnenstand wird auf dem Gerät aus Zeit und Ort berechnet und mit der Richtung der Fahrt entlang ihres Wegs verglichen. Nötig sind eine Fahrt ab 20 Min., die Sonne mindestens 5 Grad über dem Horizont für mindestens die Hälfte der Fahrt, eine klar vorne liegende Seite und genug oberirdische Strecke (ein Viertel, mindestens 3 Min.). Dazu eine Bewölkung unter 60 Prozent laut Open-Meteo; dafür geht nur ein auf etwa 10 km gerundeter Ort hinaus, gemerkt für 30 Min. Ohne Netz bleibt der Hinweis weg.</td></tr>
+            <tr><td>Einstiegshinweise</td><td><em>Vorne, in der Mitte oder hinten</em> bei kurzen Umstiegen und für den Weg zum Ausgang. Erste Wahl sind die Umstiegspositionen (vbb-change-positions, dann aus OpenStreetMap). Fehlen sie, wird die Position aus der Karte geschätzt und als geschätzt markiert. Bei Bus und Tram zählt die Halteposition mit der Steignummer des Anbieters.</td></tr>
+            <tr><td>Aufzüge</td><td>Für Einstieg, jeden Umstieg und Ausstieg fragt die App nach Aufzügen außer Betrieb im Umkreis von 250 m (accessibility.cloud und DB FaSta, jeweils mit eigenem Schlüssel; gemerkt 5 Min.). Eine Quelle, die nicht antwortet, gilt als „weiß nichts“ – ein fehlender Schlüssel zeigt nie einen Aufzug als kaputt.</td></tr>
+            <tr><td>Störungen</td><td>Meldungen kommen mit den Verbindungen und Abfahrten, die die App lädt (BVG-Hinweise und die Meldungen, die Transitous weitergibt), und stehen an den Fahrten und Haltestellen, bei denen sie gefunden wurden. Unter <em>Meine Wege</em> prüft der Störungswächter deine Wege und Orte zu den Zeiten, die du festlegst.</td></tr>
+            <tr><td>Abkürzungs-Alarm</td><td>Während du einer Fahrt folgst, sucht die App ab dem nächsten erreichbaren Halt. Sie meldet sich nur bei einer echten Alternative, die mindestens die eingestellten Minuten gewinnt (2, 3, 5 oder 10; Standard 3), nicht früher abfährt, seit deiner Wahl neu ist und mit der aktuellen Echtzeit deines Fahrzeugs erreichbar ist. Optionen: <em>nur gleich bequeme</em> und Ruhe nach dem Start. Sie wechselt nie von selbst.</td></tr>
+            <tr><td>Erinnerung vor dem Aussteigen</td><td>Ton und Vibration, wenn dein Fahrzeug den Halt vor deinem verlässt, und noch einmal etwa eine Minute vor der Ankunft, bei jedem Umstieg und am Ziel. Gerechnet mit Echtzeit (alle 30 s geladen) und, solange die Live-Fahrt offen ist, mit deinem Standort. Auf der Uhr genauso.</td></tr>
+            <tr><td>Fußweg-Neuberechnung</td><td>Bist du mehr als 40 m neben dem Weg (oder gehst von seinem Ende weg) für 20 s, kommt ein neuer Weg von dort, wo du bist – mit dem, was es an Minuten kostet.</td></tr>
+            <tr><td>Durchbindungen</td><td>Fährt dein Zug als andere Linie weiter, sagt die App <em>Bleib sitzen</em>.</td></tr>
+            <tr><td>Tarifzonen</td><td>Ein Hinweis, wenn eine Fahrt die VBB-Zonen A und B verlässt – ein Hinweis, keine Preisberechnung.</td></tr>
+            <tr><td>Nächster Termin</td><td>Die nächsten Termine mit Ort aus deinem Kalender (7 Tage, ohne ganztägige), mit der Zeit zum Losgehen. Nur auf Abruf gelesen, nie gespeichert, nur mit deiner Erlaubnis.</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+
+      <!-- Links -->
+      <section id="links" aria-labelledby="links-h">
+        <h2 id="links-h">Live-Link und Routen-Link</h2>
+        <p>Zwei statische Seiten. Mit dem <strong>Live-Link</strong> sehen andere deine Fahrt im Browser – aus Echtzeitdaten, ohne GPS. Der <strong>Routen-Link</strong> macht aus einer geteilten Verbindung Schritte zum Selberfahren, mit Live-Zeiten. Die Fahrt steckt im Link-Fragment nach dem #, das der Browser nie an einen Server schickt; der Browser des Empfängers fragt die öffentlichen Fahrplan-Schnittstellen selbst.</p>
+        <div class="figs">
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/preview-live-page-de-dark.svg"><img src="../assets/img/preview-live-page-de.svg" alt="Live-Seite auf einem Handy: Ankunftszeit, Countdown, Fortschritt und die U8 auf der Karte" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../live/#demo">Live-Demo öffnen</a></figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/preview-route-page-de-dark.svg"><img src="../assets/img/preview-route-page-de.svg" alt="Routen-Seite auf einem Handy: Startzeit, die Route auf der Karte und die ersten Schritte" width="960" height="700" loading="lazy" decoding="async"></picture><figcaption><a href="../route/#demo">Routen-Demo öffnen</a></figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Setup -->
+      <section id="einrichtung" aria-labelledby="einrichtung-h">
+        <h2 id="einrichtung-h">Einrichtung</h2>
+        <p>Die Einrichtung und die Einstellungen zeigen schon beim Auswählen, was eine Option bewirkt: Kartenstil, Umstiegszeit, wie Verspätungen aussehen und wie Fahrzeuge auf der Karte erscheinen. Alles Weitere – Datenquellen, Schlüssel, ein eigener Server, die Adresse der Live-Seite – liegt unter <em>Erweitert</em>.</p>
+        <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/diagram-setup-de-dark.svg"><img src="../assets/img/diagram-setup-de.svg" alt="Skizzen der Einrichtung: vier Mini-Karten für den Kartenstil, die Umstiegsleiste, drei Arten, eine Verspätung zu zeigen, und zwei Fahrzeuge auf einer Rundstrecke" width="960" height="800" loading="lazy" decoding="async"></picture><figcaption>Verspätungen gibt es in drei Varianten: neue Zeit mit Verspätung (Standard, „12:09 +2“), Plan-Zeit mit Verspätung („12:07 +2“) oder nur die farbige neue Zeit.</figcaption></figure>
+      </section>
+
+      <!-- Motion -->
+      <section id="bewegungen" aria-labelledby="bewegungen-h">
+        <h2 id="bewegungen-h">Kleine Bewegungen</h2>
+        <p>Kurz, weich und nie im Weg – und aus, wenn dein System weniger Bewegung wünscht.</p>
+        <div class="figs3">
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/anim-train-loader-de-dark.svg"><img src="../assets/img/anim-train-loader-de.svg" alt="Ein kleiner Zug gleitet über ein gestricheltes Gleis" width="360" height="120" loading="lazy" decoding="async"></picture><figcaption>Laden</figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/anim-stop-hop-de-dark.svg"><img src="../assets/img/anim-stop-hop-de.svg" alt="Eine Haltestelle hüpft und ihre Haltepositionen ploppen auf" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Haltestelle wählen</figcaption></figure>
+          <figure class="fig"><picture><source media="(prefers-color-scheme: dark)" srcset="../assets/img/anim-arrival-de-dark.svg"><img src="../assets/img/anim-arrival-de.svg" alt="Ein Haken und kurzes Konfetti bei der Ankunft" width="360" height="220" loading="lazy" decoding="async"></picture><figcaption>Ankunft</figcaption></figure>
+        </div>
+      </section>
+
+      <!-- Privacy -->
+      <section id="privat" aria-labelledby="privat-h">
+        <h2 id="privat-h">Datenschutz</h2>
+        <ul>
+          <li><strong>Kein Konto, keine Werbung, keine Analyse, keine Absturzberichte.</strong> Die App enthält kein Tracking-SDK.</li>
+          <li><strong>Kein Server von uns.</strong> Anfragen gehen direkt von deinem Gerät an die Fahrplan-, Karten- und Suchdienste, die du eingeschaltet hast.</li>
+          <li><strong>Deine Schlüssel bleiben auf dem Gerät</strong> und sind von Backups ausgenommen.</li>
+          <li><strong>Android-Backup</strong> nimmt Einstellungen, Favoriten, gespeicherte Orte und Wege mit, damit ein neues Handy da weitermacht, wo das alte aufgehört hat – in die Cloud nur, wenn Android auf dem Gerät verschlüsseln kann.</li>
+          <li><strong>Berechtigungen nur für Funktionen:</strong> Standort (Haltestellen in der Nähe, Live-Fahrt), Benachrichtigungen (Fahrt und Erinnerungen) und – nur wenn du sie einschaltest – Kontakte und Kalender.</li>
+        </ul>
+        <p>Die ausführliche Erklärung steht in der <a href="../datenschutz/">Datenschutzerklärung</a>.</p>
+      </section>
+
+      <!-- Data & licences -->
+      <section id="daten" aria-labelledby="daten-h">
+        <h2 id="daten-h">Daten und Lizenzen</h2>
+        <div class="tbl"><table>
+          <thead><tr><th scope="col">Daten</th><th scope="col">Quelle</th><th scope="col">Lizenz</th></tr></thead>
+          <tbody>
+            <tr><td>Karten- und Stationsdaten</td><td>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a></td><td>ODbL 1.0</td></tr>
+            <tr><td>Kartenkacheln</td><td><a href="https://openfreemap.org">OpenFreeMap</a>, © <a href="https://openmaptiles.org">OpenMapTiles</a></td><td>OSM-Daten, ODbL; Schema CC BY 4.0</td></tr>
+            <tr><td>Fahrpläne Deutschland</td><td><a href="https://transitous.org">Transitous</a> – <a href="https://transitous.org/sources/">Quellen</a></td><td>je Feed</td></tr>
+            <tr><td>Fahrpläne Berlin/Brandenburg</td><td>VBB HAFAS, BVG REST (<a href="https://v6.bvg.transport.rest">v6.bvg.transport.rest</a>)</td><td>Bedingungen der Anbieter</td></tr>
+            <tr><td>Ortssuche</td><td><a href="https://photon.komoot.io">Photon</a> (komoot)</td><td>OSM-Daten, ODbL</td></tr>
+            <tr><td>Wege zu Fuß und mit dem Rad</td><td><a href="https://routing.openstreetmap.de">OSRM</a> (FOSSGIS e.V.) · <a href="https://www.openstreetmap.org/fixthemap">Kartenfehler melden</a></td><td>OSM-Daten, ODbL</td></tr>
+            <tr><td>Echtzeit zusätzlich</td><td>VBB GTFS-RT, VBN GTFS-RT, KVV SIRI-ET (Mobilithek), gtfs.de (optional)</td><td>CC BY 4.0 (VBB, KVV), CC BY-SA 4.0 (VBN, gtfs.de)</td></tr>
+            <tr><td>Echtzeit regional</td><td>Fahrplanserver (EFA) von 14 Verkehrsverbünden – inoffiziell</td><td>keine offene Lizenz</td></tr>
+            <tr><td>Wagenreihung (optional)</td><td>bahn.de (Deutsche Bahn) – inoffiziell</td><td>keine offene Lizenz</td></tr>
+            <tr><td>Bewölkung für die Sonnenseite</td><td>Wetterdaten von <a href="https://open-meteo.com">Open-Meteo.com</a></td><td>CC BY 4.0</td></tr>
+            <tr><td>Umstiegspositionen</td><td><a href="https://github.com/derhuerst/vbb-change-positions">vbb-change-positions</a> (Julius Tens u. a.)</td><td>ODbL 1.0</td></tr>
+            <tr><td>Aufzugsstatus</td><td><a href="https://accessibility.cloud">accessibility.cloud</a>, DB FaSta</td><td>Bedingungen der Anbieter, CC BY 4.0 (FaSta)</td></tr>
+            <tr><td>Schrift</td><td>Google Sans Flex</td><td>SIL OFL 1.1 (<a href="../assets/fonts/OFL.txt">Text</a>)</td></tr>
+            <tr><td>Alle Komponenten und Lizenztexte</td><td colspan="2"><a href="https://github.com/jnbp/next-stop/blob/main/NOTICE">NOTICE</a> – die mitgelieferten Datendateien der App sind ODbL-Datenbanken</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p><strong>Next Stop – ein privates Open-Source-Projekt. Kein Angebot der BVG, des VBB oder der Deutschen Bahn.</strong></p>
+      <p>Diese Seite setzt keine Cookies, lädt nichts von Dritten und nutzt kein Tracking. Sie liegt bei GitHub Pages; GitHub als Hoster protokolliert Anfragen (z. B. IP-Adresse, Zeit) technisch bedingt.</p>
+      <p>© 2026 Next Stop, GPL-3.0. Kartendaten © OpenStreetMap-Mitwirkende.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="../">Startseite</a>
+      <a href="https://github.com/jnbp/next-stop">Quellcode</a>
+      <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de">Impressum</a>
+      <a href="../datenschutz/">Datenschutz</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>

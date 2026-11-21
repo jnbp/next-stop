@@ -973,7 +973,7 @@ const TEXTS = {
     barNow: (t) => 'jetzt ' + t,
     barEnd: 'Ziel',
     openApp: 'In Next Stop öffnen',
-    getApp: 'Bei Google Play laden',
+    getApp: 'Bald bei Google Play',
     appLine: 'Next Stop: Fahrten planen, live verfolgen und teilen. Open Source, ohne Tracking.',
     nextStopBox: (s) => 'Nächster Halt: ' + s,
     linkExpired: 'Link abgelaufen',
@@ -1062,7 +1062,7 @@ const TEXTS = {
     barNow: (t) => 'now ' + t,
     barEnd: 'End',
     openApp: 'Open in Next Stop',
-    getApp: 'Get it on Google Play',
+    getApp: 'Coming soon to Google Play',
     appLine: 'Next Stop: plan, follow and share trips. Open source, no tracking.',
     nextStopBox: (s) => 'Next stop: ' + s,
     linkExpired: 'Link expired',
@@ -1118,7 +1118,6 @@ if (typeof document !== 'undefined') {
     $('grabber').setAttribute('aria-label', T.expand);
     $('app-line').textContent = T.appLine;
     $('get-app-label').textContent = T.getApp;
-    $('get-app').href = PLAY_URL;
     if (/Android/i.test(navigator.userAgent)) {
       // The app opens if it is installed; otherwise the store page.
       const open = $('open-app');

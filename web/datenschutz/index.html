@@ -23,9 +23,8 @@
 <body>
 <!--
   OWNER, bitte prüfen:
-  1. Impressum: Für eine Website in Deutschland kann eine Anbieterkennung mit ladungsfähiger (Post-)Anschrift
-     nötig sein (§ 5 DDG), auch bei einem privaten Open-Source-Projekt, wenn es nicht rein privat/familiär ist.
-     Das ist offen. In dieser Seite steht bewusst keine Anschrift; der Footer verweist weiter auf bapo.me/impressum.
+  1. Impressum: Anbieterkennung mit Anschrift ist das Impressum von bapo.me (bapo.me/rechtliches.html), das
+     nextstop.bapo.me mit abdeckt. In dieser Seite steht bewusst keine Anschrift; Abschnitt 1 und der Footer verweisen dorthin.
   2. Die Kontaktadresse steht als Bild da (site/img/contact-mail.svg, Text als Pfade), damit sie nicht ausgelesen werden kann.
   3. Mit Ausnahme der markierten Stellen ist der Text eine ehrliche Beschreibung des Codes, keine Rechtsberatung.
 -->
@@ -33,18 +32,18 @@
 <header class="top">
   <div class="wrap glass">
     <a class="logo" href="../"><img src="../site/favicon.svg" alt="" width="34" height="34">Next Stop</a>
-    <nav aria-label="Bereiche"><a href="../#funktionen">Funktionen</a><a href="../#so-gehts">So geht’s</a><a href="../#open-source">Open Source</a><a href="../#faq">FAQ</a></nav>
+    <nav aria-label="Bereiche"><a href="../#fahrt">Funktionen</a><a href="../so-funktionierts/">So funktioniert’s</a><a href="../#offen">Open Source</a><a href="../#faq">FAQ</a></nav>
     <div class="lang" role="group" aria-label="Sprache"><span aria-current="page">DE</span><a href="../en/privacy/" hreflang="en" lang="en">EN</a></div>
   </div>
 </header>
 <main id="main" class="legal">
   <div class="wrap">
     <h1>Datenschutzerklärung</h1>
-    <p class="stand">Stand: 14.11.2026</p>
+    <p class="stand">Stand: 20.11.2026</p>
     <p>Diese Erklärung gilt für die App <strong>Next Stop</strong> (Android und Wear OS) und für diese Website. Kurz gesagt: Next Stop hat kein Konto, keinen eigenen Server, keine Werbung, kein Tracking, keine Analyse und keine Absturzberichte. Ich erhalte keine Daten von dir. Was die App an andere Dienste schickt, steht unten.</p>
 
     <h2>1. Verantwortlicher</h2>
-    <p>Joel Barriga Polzin<br>E-Mail: <img class="mail" src="../site/img/contact-mail.svg" alt="E-Mail-Adresse (als Bild)" width="177" height="22"></p>
+    <p>Joel Barriga Polzin<br>E-Mail: <img class="mail" src="../site/img/contact-mail.svg" alt="E-Mail-Adresse (als Bild)" width="177" height="22"><br>Anschrift: siehe <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de">Impressum</a></p>
     <p>Next Stop ist ein privates Open-Source-Projekt (GPL-3.0) und kein Angebot der BVG, des VBB oder der Deutschen Bahn. Den Quellcode kannst du auf <a href="https://github.com/jnbp/next-stop">GitHub</a> prüfen.</p>
     <!-- Einschätzung: Die App baut Anfragen auf dem Gerät und schickt sie direkt an die Dienste in Abschnitt 3; der Entwickler sieht sie nicht. Deshalb ist er für diese Übermittlungen vermutlich nicht der "Empfänger" und die Dienste sind jeweils selbst verantwortlich. Ob das rechtlich so trägt, ist nicht abschließend geklärt. -->
 
@@ -57,7 +56,7 @@
     </ul>
 
     <h2>3. Welche Dienste Anfragen erhalten</h2>
-    <p>Damit die App Fahrpläne, Karten und Suche zeigen kann, schickt dein Gerät (Handy oder Uhr) Anfragen direkt an die folgenden öffentlichen Dienste. Jede Anfrage enthält technisch bedingt deine IP-Adresse; die App sendet außerdem eine Kennung wie <em>NextStop/Version</em> und die Programmversion, aber keine Gerätekennung. Alle Verbindungen sind per HTTPS verschlüsselt.</p>
+    <p>Damit die App Fahrpläne, Karten und Suche zeigen kann, schickt dein Gerät (Handy oder Uhr) Anfragen direkt an die folgenden öffentlichen Dienste. Jede Anfrage enthält technisch bedingt deine IP-Adresse; die App sendet außerdem eine Kennung wie <em>NextStop/Version</em> und die Programmversion (an die Fahrplanserver der Verkehrsverbünde nicht), aber keine Gerätekennung. Alle Verbindungen sind per HTTPS verschlüsselt, mit einer Ausnahme, die ab Werk aus ist: Den Echtzeit-Feed des VBN (gtfsr.vbn.de) bietet der Anbieter nur unverschlüsselt an; er wird nur abgerufen, wenn du ihn in den Einstellungen einschaltest, und dabei wird nur der ganze Feed abgerufen, nichts über dich.</p>
     <div class="tablewrap glass">
       <table class="data">
         <thead><tr><th scope="col">Dienst</th><th scope="col">Wofür</th><th scope="col">Was dorthin geht</th></tr></thead>
@@ -69,7 +68,12 @@
           <tr><td>Photon (photon.komoot.io)</td><td>Ortssuche und Adressen</td><td>Suchtext; als Suchumgebung deine auf etwa 1 km gerundete Position</td></tr>
           <tr><td>OpenFreeMap (tiles.openfreemap.org)</td><td>Kartenkacheln, auch für Kartenbilder in „Meine Wege“ und kleine Wegkarten</td><td>der sichtbare Kartenausschnitt, nicht deine genaue Position</td></tr>
           <tr><td>accessibility.cloud und DB FaSta (apis.deutschebahn.com)</td><td>Zustand von Aufzügen an Bahnhöfen</td><td>Anfrage nach Aufzügen einer Station</td></tr>
+          <tr><td>Google (maps.app.goo.gl, goo.gl)</td><td>Kurzlinks von Google Maps auflösen, nur wenn du einen solchen Link mit der App öffnest oder mit ihr teilst</td><td>nur der Kurzlink selbst; die App liest die Weiterleitung und lädt die Seite dahinter nicht</td></tr>
           <tr><td>Open-Meteo (api.open-meteo.com)</td><td>Bewölkung für den Hinweis zur Sonnenseite, nur bei angezeigtem Hinweis</td><td>ein auf etwa 10 km gerundeter Ort der Fahrt, höchstens alle 30 Minuten je Gebiet</td></tr>
+          <tr><td>Deutsche Bahn (www.bahn.de), inoffiziell</td><td>Wagenreihung von ICE, IC, EC und RE, <strong>nur wenn du sie einschaltest</strong> (aus ab Werk), und nur während du die Fahrt ansiehst</td><td>Zuggattung und -nummer, geplante Abfahrt und Bahnhof (Bahnhofsnummer oder Name für die Bahnhofssuche); nichts über dich oder deinen Standort</td></tr>
+          <tr><td>Echtzeit-Feeds: VBB (production.gtfsrt.vbb.de), VBN (gtfsr.vbn.de, unverschlüsselt), KVV (cdn.k118.de)</td><td>Echtzeit zusätzlich zu Transitous, ab Werk an und abschaltbar (VBN ab Werk aus, nur nach Einschalten); nur während die App offen ist oder eine Live-Fahrt läuft und eine Fahrt der jeweiligen Region angezeigt wird, höchstens alle 45 bis 60 Sekunden</td><td>nur der Abruf des ganzen Feeds; keine Haltestellen, keine Koordinaten, nichts über dich (ausgewählt wird auf dem Gerät)</td></tr>
+          <tr><td>gtfs.de (realtime.gtfs.de)</td><td>Störungsmeldungen, <strong>nur wenn du sie einschaltest</strong> (aus ab Werk), nur im WLAN ohne Datenvolumen, höchstens alle 15 Minuten</td><td>wie bei den Echtzeit-Feeds</td></tr>
+          <tr><td>Fahrplanserver der Verkehrsverbünde (EFA), inoffiziell: projekte.kvv-efa.de, www3.vvs.de, www.ding.eu, www.vrn.de, www.efa-bw.de, efa.vgn.de, efa.mvv-muenchen.de, mobile.defas-fgi.de, www.vrr.de, efa.vvo-online.de, app.efa.de, bsvg.efa.de, fahrplanauskunft-mv.de</td><td>Echtzeit und Hinweise in der jeweiligen Region, <strong>nur wenn du sie einschaltest</strong> (ab Werk aus); nur während die App offen ist oder eine Live-Fahrt läuft und eine Fahrt oder Abfahrt dort angezeigt wird, nur der örtlichste Server</td><td>Koordinaten und Kennung der Einstiegshaltestelle (bei einer geöffneten Verbindung auch der Ausstiegshaltestelle) und die geplante Abfahrtszeit; nicht dein Standort, keine Kennung der App. Manche Server setzen ein Sitzungs-Cookie, das nur im Arbeitsspeicher bleibt</td></tr>
         </tbody>
       </table>
     </div>
@@ -99,7 +103,7 @@
     <p>Du kannst eine Fahrt oder Verbindung als Link teilen. Die Fahrt steckt im <strong>Teil des Links nach dem „#“ (Fragment)</strong>; Browser schicken diesen Teil nie an einen Server. Die Seite des Empfängers (<a href="../live/">Live-Seite</a>, <a href="../route/">Route-Seite</a>) fragt die öffentlichen Fahrplandienste (BVG REST, Transitous) und OpenFreeMap vom Browser des Empfängers aus ab; dort werden daher IP-Adresse und Anfrage an diese Dienste übertragen. Die Kartenbibliothek MapLibre liefert diese Website selbst aus; es gibt keine Anfrage an ein fremdes CDN. Der Startpunkt deiner Fahrt steht nicht im Live-Link (die Fahrt beginnt dort an der ersten Haltestelle); führt sie zu einem gespeicherten Ort wie „Zuhause“, zeigt die Seite nur dessen Namen und die Gegend auf etwa 100 m, nicht die Adresse. Die Seiten zeigen die <strong>geplante Fahrt mit Echtzeitdaten, nicht den GPS-Standort deines Handys</strong>. Den Namen, den ein Live-Link anzeigt, legst du selbst fest; er ist optional. Die Adresse der Live-Seite lässt sich in den Einstellungen ändern.</p>
 
     <h2>9. Uhr-App (Wear OS)</h2>
-    <p>Handy und Uhr tauschen Fahrten, Favoriten und ggf. Kontaktadressen über die Wearable Data Layer von Google Play-Diensten direkt zwischen den Geräten aus. Die Uhr-App kann außerdem eigenständig Anfragen an die Dienste aus Abschnitt 3 senden und nutzt dafür ihren eigenen Standort, nur solange sie in Gebrauch ist.</p>
+    <p>Handy und Uhr tauschen Fahrten, Favoriten und ggf. Kontaktadressen über die Wearable Data Layer von Google Play-Diensten direkt zwischen den Geräten aus. Für die Kachel „Störungen“ schickt das Handy der Uhr außerdem eine kurze Zusammenfassung der Störungen auf deinen Wegen, die es ohnehin gefunden hat; die Uhr fragt dafür nichts nach. Die Uhr-App kann außerdem eigenständig Anfragen an die Dienste aus Abschnitt 3 senden und nutzt dafür ihren eigenen Standort, nur solange sie in Gebrauch ist.</p>
 
     <h2>10. Diese Website</h2>
     <p>Die Website ist statisch, setzt keine Cookies, enthält kein Tracking und lädt auf dieser Seite nichts von Dritten. Sie wird über GitHub Pages ausgeliefert (Anbieter: GitHub, Inc.). GitHub protokolliert als Hoster technisch bedingt Anfragen (z. B. IP-Adresse, Zeit, abgerufene Seite, Browserkennung). Ich habe auf diese Protokolle keinen Zugriff und werte nichts aus.</p>
@@ -132,7 +136,7 @@
     </div>
     <nav aria-label="Footer">
       <a href="https://github.com/jnbp/next-stop">Quellcode</a>
-      <a href="https://bapo.me/impressum" hreflang="de">Impressum</a>
+      <a href="https://bapo.me/rechtliches.html#impressum" hreflang="de">Impressum</a>
       <a href="./" aria-current="page">Datenschutz</a>
       <a href="#main">Nach oben</a>
     </nav>
