@@ -132,7 +132,7 @@ jobs:
           else
             # A draft from the template: the owner writes the notes and publishes it (as the
             # latest release, which is the one the app's update check reads).
-            # docs/release-notes-<version>.md (German and English) fills in the changes.
+            # docs/release-notes-<version>.md (English only) fills in the changes.
             python3 tools/play_release.py github-notes --version "$VERSION" --out "$RUNNER_TEMP/notes.md"
             gh release create "$GITHUB_REF_NAME" $files --draft --title "Next Stop $VERSION" \
               --notes-file "$RUNNER_TEMP/notes.md" --repo "$GITHUB_REPOSITORY"

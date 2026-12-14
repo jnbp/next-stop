@@ -196,6 +196,10 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     // rv145: Google Play In-App Updates, only in the Play build; the GitHub build has none of it.
     "playImplementation"(libs.play.app.update.ktx)
+    // rv172: app-update brings an androidx.fragment older than 1.3 along, too old for the Activity Result API
+    // that PlayUpdateChecker uses (registerForActivityResult needs fragment 1.3+; lint vital stops
+    // the Play bundle otherwise, InvalidFragmentVersionForActivityResult). The same version as the watch.
+    "playImplementation"(libs.androidx.fragment)
     // Berlin data through Öffi's library (GPL-3.0, see README), unless nextstop.pte=false.
     // Android has org.json and kxml2 itself: the copies the library asks for would clash with them.
     if (withPte) {

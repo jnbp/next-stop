@@ -14,7 +14,7 @@ Python (standard library and the openssl command only, no package from PyPI):
 
     python3 tools/play_release.py github-notes --version VERSION --out FILE
         writes the body of the draft GitHub release: docs/release-notes-template.md with the
-        version and the changes of docs/release-notes-<VERSION>.md (German and English); without
+        version and the changes of docs/release-notes-<VERSION>.md (English only); without
         that file a placeholder stays for the owner to fill in before publishing.
 
     python3 tools/play_release.py wear-track TRACK

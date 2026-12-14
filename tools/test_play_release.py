@@ -250,13 +250,15 @@ class GithubNotesTest(unittest.TestCase):
         self.assertIn("{{CHANGES}}", text)
         self.assertIn("{{VERSION}}", text)
 
-    def test_the_notes_of_the_project_version_exist_in_both_languages(self):
+    def test_the_notes_of_the_project_version_are_in_english_only(self):
+        # GitHub releases are in English; German release notes go to Google Play only.
         (name, _), _ = pr.project_versions()
         body = pr.github_notes_files(name, os.path.join(pr.ROOT, "docs"))
         if name == "0.4.0":
             self.assertNotIn(pr.NO_CHANGES, body)
-            self.assertIn("## Deutsch", body)
-            self.assertIn("## English", body)
+            self.assertIn("### New", body)
+            for german in ("Deutsch", "Neu\n", "Installieren", "Uhr", "Wechsel", "Quellcode", "Updates kommen"):
+                self.assertNotIn(german, body)
 
 
 if __name__ == "__main__":

@@ -54,7 +54,8 @@ the app's update check reads GitHub's *latest* release, which must always be a v
 
 1. `versionCode` and `versionName` raised in `app/build.gradle.kts` and `wear/build.gradle.kts`
    (watch code = 1 000 000 + phone code), changelogs
-   `fastlane/metadata/android/{de-DE,en-US}/changelogs/<versionCode>.txt` (each at most 500 characters).
+   `fastlane/metadata/android/{de-DE,en-US}/changelogs/<versionCode>.txt` (each at most 500 characters;
+   German and English for Play) and `docs/release-notes-<version>.md` (English only, for GitHub).
 2. Commit, then tag and push the tag (as before, [play-release.md](play-release.md), "Tag every
    Play release"): `git tag -a v0.4.0 -m "Next Stop 0.4.0"` and `git push origin v0.4.0`.
 3. The workflow **Release** (`.github/workflows/release.yml`) runs on the tag:
