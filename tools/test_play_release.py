@@ -110,6 +110,12 @@ class VersionCodesTest(unittest.TestCase):
         self.assertEqual([], pr.reused_codes(used, [6, 1000006]))
         self.assertEqual([5, 1000005], pr.reused_codes(used, [1000005, 5]))
 
+    def test_upload_plan_skips_what_an_earlier_run_uploaded(self):
+        self.assertEqual((True, True), pr.upload_plan({6, 1000006}, 7, 1000007))
+        # 0.4.0: the phone went up, the watch failed; the next run uploads only the watch.
+        self.assertEqual((False, True), pr.upload_plan({6, 7, 1000006}, 7, 1000007))
+        self.assertEqual((False, False), pr.upload_plan({7, 1000007}, 7, 1000007))
+
     def test_a_code_never_goes_backwards_per_device(self):
         used = pr.used_version_codes(self.BUNDLES, self.APKS, self.TRACKS)
         self.assertEqual([], pr.backwards_codes(used, 6, 1000006))
@@ -126,8 +132,9 @@ class WearTrackTest(unittest.TestCase):
     def test_the_form_factor_names_of_play(self):
         self.assertEqual("wear:production", pr.wear_track("production"))
         self.assertEqual("wear:beta", pr.wear_track("beta"))
-        # The internal test of a form factor is "qa", not "internal".
-        self.assertEqual("wear:qa", pr.wear_track("internal"))
+        # Play offers wear:internal for the watch's internal test (the 0.4.0 upload: "wear:qa"
+        # could not be found).
+        self.assertEqual("wear:internal", pr.wear_track("internal"))
         self.assertEqual("wear:alpha", pr.wear_track("alpha"))
         self.assertEqual("wear:my-test", pr.wear_track(" my-test "))
 

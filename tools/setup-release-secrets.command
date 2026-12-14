@@ -157,7 +157,7 @@ fi
 
 say "== Teil 3: Play-Track (Repository-Variable PLAY_TRACK, kein Secret) =="
 echo "Ohne die Variable lädt der Workflow die Entwürfe in den internen Test (Handy: internal,"
-echo "Uhr: wear:qa). Später, wenn Play die Produktion freigegeben hat: PLAY_TRACK=production"
+echo "Uhr: wear:internal). Später, wenn Play die Produktion freigegeben hat: PLAY_TRACK=production"
 echo "(docs/play-upload.md, \"Switch the track\")."
 if [ "$GH_OK" = 1 ]; then
     CURRENT_TRACK="$(gh variable list --repo "$REPO" 2>/dev/null | awk '$1 == "PLAY_TRACK" { print $2 }')"

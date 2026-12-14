@@ -5,7 +5,10 @@ pushed. Its job **Google Play (draft)** builds the phone bundle (flavour `play`)
 bundle, signs both with the **upload key**, and uploads them to Google Play as a **draft**:
 
 - phone bundle → track `internal` (internal test, status *draft*),
-- watch bundle → the Wear OS internal test `wear:qa` of the same app (status *draft*),
+- watch bundle → the Wear OS internal test `wear:internal` of the same app (status *draft*),
+- a version code already on Play is this release's own bundle from an earlier run (the phone went
+  up, the watch failed): that upload is skipped with a warning and the other one runs, so pushing
+  the tag again finishes a half-done release; both codes on Play already stop the job,
 - another track (later: production) only through the repository variable `PLAY_TRACK`
   ("Switch the track" below),
 - release notes German and English from `fastlane/metadata/android/{de-DE,en-US}/changelogs/<versionCode>.txt`
@@ -68,8 +71,8 @@ ones in brackets; Google renames them now and then, so look for the closest matc
    - the app exists in the Play Console and its **first bundle was uploaded by hand** (the API
      cannot create the app); Play App Signing is on;
    - Wear OS is added as a form factor (**„Erweiterte Einstellungen“ › „Formfaktoren“**,
-     *Advanced settings › Form factors*), else the upload to `wear:qa` fails;
-   - the default track is the **internal test** (`internal` / `wear:qa`), because the app is not
+     *Advanced settings › Form factors*), else the upload to `wear:internal` fails;
+   - the default track is the **internal test** (`internal` / `wear:internal`), because the app is not
      in production yet: a personal account needs the closed test of 12 testers over 14 days
      before production is unlocked, and a draft on `production` is refused until then.
 
@@ -79,12 +82,12 @@ The track is the repository **variable** `PLAY_TRACK` (not a secret): GitHub ›
 **Settings › Secrets and variables › Actions › tab Variables › New repository variable**, name
 `PLAY_TRACK`, value `internal` (internal test), `alpha` (closed test), `beta` (open test),
 `production` or the name of another closed test. Without it: `internal`. The watch goes to
-the matching Wear OS track; Play names these tracks `wear:` plus the track, except the internal
-test, which is `wear:qa`:
+the matching Wear OS track; Play names these tracks `wear:` plus the track (the internal test is
+`wear:internal`; Play rejected `wear:qa` when 0.4.0 went up):
 
 | value of `PLAY_TRACK` | phone | watch |
 |---|---|---|
-| `internal` (or not set) | `internal` | `wear:qa` |
+| `internal` (or not set) | `internal` | `wear:internal` |
 | `alpha` (the closed test for the 12 testers) | `alpha` | `wear:alpha` |
 | `beta` | `beta` | `wear:beta` |
 | `production` | `production` | `wear:production` |

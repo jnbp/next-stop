@@ -178,7 +178,7 @@ jobs:
       # The track of the draft: the internal test unless the repository variable PLAY_TRACK
       # names another one (alpha, beta, production or a closed test's name; the app is not in
       # production yet); the watch goes to the matching Wear OS track (tools/play_release.py
-      # wear-track: internal -> wear:qa, production -> wear:production).
+      # wear-track: internal -> wear:internal, production -> wear:production).
       PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,7 +196,10 @@ jobs:
           echo "track=$track" >> "$GITHUB_OUTPUT"
           echo "phone: $PLAY_TRACK, watch: $track"
 
-      - name: The version codes are new on Google Play
+      # A code already on Play is this release's own bundle from an earlier run (the phone went
+      # up, the watch failed): that upload is skipped, the other one runs (tools/play_release.py).
+      - id: codes
+        name: The version codes are new on Google Play
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: python3 tools/play_release.py check-version-codes --package "$PACKAGE"
@@ -241,6 +244,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/play-upload.jks"
 
       - name: Upload the phone bundle as a draft
+        if: steps.codes.outputs.phone == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
@@ -252,6 +256,7 @@ jobs:
           whatsNewDirectory: ${{ runner.temp }}/whatsnew
 
       - name: Upload the watch bundle as a draft (Wear OS track)
+        if: steps.codes.outputs.watch == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}

@@ -20,7 +20,7 @@ Python (standard library and the openssl command only, no package from PyPI):
     python3 tools/play_release.py wear-track TRACK
         prints the Wear OS track that belongs to the phone track TRACK (Play's form factor
         tracks: "[prefix]:defaultTrackName"): production -> wear:production, beta -> wear:beta,
-        internal -> wear:qa (the internal test of a form factor is called "qa"), a closed test
+        internal -> wear:internal, a closed test
         such as alpha -> wear:alpha.
 
     PLAY_SERVICE_ACCOUNT_JSON=... python3 tools/play_release.py check-version-codes --package ID
@@ -167,6 +167,13 @@ def reused_codes(used, new_codes):
 WEAR_BASE = 1_000_000
 
 
+def upload_plan(used, phone_code, wear_code):
+    """(upload the phone?, upload the watch?) A code Play has seen already is this release's own
+    bundle from an earlier run of the workflow (the phone went up, the watch failed): it is not
+    uploaded again. Nothing left to upload is an error (a versionCode that was not raised)."""
+    return phone_code not in used, wear_code not in used
+
+
 def backwards_codes(used, phone_code, wear_code):
     """[(device, code, highest used)] for every new code that is not above the highest code Play
     has seen of the same device type (phone below WEAR_BASE, watch from WEAR_BASE on): Play
@@ -181,9 +188,9 @@ def backwards_codes(used, phone_code, wear_code):
     return problems
 
 
-# Play's name of a track for a form factor: "[prefix]:defaultTrackName", where the internal test
-# is called "qa" (https://developers.google.com/android-publisher/tracks).
-_FORM_FACTOR_DEFAULT_NAMES = {"production": "production", "beta": "beta", "internal": "qa", "qa": "qa"}
+# Play's name of a track for a form factor: "[prefix]:trackName". The 0.4.0 upload showed the
+# names Play really offers for Wear OS: wear:production, wear:beta, wear:internal (not "wear:qa",
+# as the documentation once said), so the watch's track is the phone's with the prefix.
 _TRACK_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 
 
@@ -194,7 +201,7 @@ def wear_track(track):
         raise ValueError(f"give the phone track, not a form factor track: {track!r}")
     if not _TRACK_NAME.match(track):
         raise ValueError(f"not a track name: {track!r}")
-    return "wear:" + _FORM_FACTOR_DEFAULT_NAMES.get(track, track)
+    return "wear:" + track
 
 
 def _b64url(data):
@@ -311,20 +318,30 @@ def main(argv=None):
         print("::error::PLAY_SERVICE_ACCOUNT_JSON is not set")
         return 1
     used, reused = check_version_codes(args.package, [code, wear_code], account_json)
-    if reused:
-        print(f"::error::Version code(s) {', '.join(map(str, reused))} already used on Google Play "
+    phone_up, wear_up = upload_plan(used, code, wear_code)
+    if not phone_up and not wear_up:
+        print(f"::error::Version codes {code} and {wear_code} are both on Google Play already "
               f"(highest used: {max(used)}). Raise versionCode in app/ and wear/build.gradle.kts.")
         return 1
-    backwards = backwards_codes(used, code, wear_code)
+    for device, new, up in (("phone", code, phone_up), ("watch", wear_code, wear_up)):
+        if not up:
+            print(f"::warning::The {device}'s version code {new} is on Google Play already "
+                  "(uploaded by an earlier run of this release): it is not uploaded again.")
+    backwards = [b for b in backwards_codes(used, code, wear_code)
+                 if (b[0] == "phone" and phone_up) or (b[0] == "watch" and wear_up)]
     if backwards:
         for device, new, highest in backwards:
             print(f"::error::The {device}'s version code {new} is not above the highest one on Google Play "
                   f"({highest}). Raise versionCode in app/ and wear/build.gradle.kts.")
         return 1
-    print(f"version codes {code} (phone) and {wear_code} (watch) are new on Google Play"
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"phone={'true' if phone_up else 'false'}\nwatch={'true' if wear_up else 'false'}\n")
+    print(f"upload: phone {code} {'yes' if phone_up else 'no (on Play already)'}, "
+          f"watch {wear_code} {'yes' if wear_up else 'no (on Play already)'}"
           + (f" (highest used: {max(used)})" if used else " (nothing uploaded yet)"))
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())
