@@ -64,9 +64,9 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
         }
     }
 
-    suspend fun departures(stopId: String, results: Int = 10): List<Departure> {
+    suspend fun departures(stopId: String, results: Int = 10, minutes: Int = 60): List<Departure> {
         // With remarks: they tell an additional run ("Zusatzfahrt"), as a replacement S1 is sent.
-        val text = fetch("/stops/${segment(stopId)}/departures?results=$results&duration=60&remarks=true&language=$language")
+        val text = fetch("/stops/${segment(stopId)}/departures?results=$results&duration=$minutes&remarks=true&language=$language")
         return parse("departures") {
             // An answer without its list is a failure, never an empty board (#235).
             val list = departuresOfAnswer(JSONObject(text))
@@ -99,7 +99,8 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
     /**
      * Journeys from [from] to [to], leaving now: a stop by its id, a position (as the user's own,
      * "address:lat,lon") or a place of another provider by its position and name (see [placeQuery]).
-     * With the walking pace, step-free ways and products of the phone's searches ([options]).
+     * With the walking pace, step-free ways and products of the phone's searches ([options]);
+     * leaving at [departure] where given.
      */
     suspend fun journeys(
         from: Place,
@@ -107,10 +108,13 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
         results: Int = 3,
         comfort: TransferComfort = TransferComfort.Normal,
         options: PhoneSearchOptions = PhoneSearchOptions(),
+        departure: Long? = null,
     ): List<Journey> {
+        // r35wanschluss: leaving at [departure] (epoch ms) instead of now, for a search from a change.
+        val leaving = departure?.let { "&departure=" + URLEncoder.encode(java.time.Instant.ofEpochMilli(it).toString(), "UTF-8") } ?: ""
         val text = fetch(
             "/journeys?${placeQuery("from", from)}&${placeQuery("to", to)}&results=$results&stopovers=true&remarks=false" +
-                "&polylines=false&transferTime=${comfort.minutes}&language=$language" + options.hafasQuery(),
+                "&polylines=false&transferTime=${comfort.minutes}&language=$language" + options.hafasQuery() + leaving,
         )
         return parse("journeys") {
             val root = JSONObject(text)
@@ -201,11 +205,20 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
             time = item.millis("when") ?: item.millis("plannedWhen"),
             delayMinutes = if (item.isNull("delay")) null else item.optInt("delay") / 60,
             platform = item.str("platform"),
+            plannedPlatform = item.str("plannedPlatform"),
             cancelled = item.optBoolean("cancelled", false),
             plannedTime = item.millis("plannedWhen"),
             additional = isAdditional(item.optJSONArray("remarks")),
             warnings = warningsOf(item.optJSONArray("remarks")),
+            notices = noticesOf(item.optJSONArray("remarks")),
+            tripId = tripIdOf(item),
         )
+    }
+
+    /** The course of the run [tripId] (r33wear): its stops with their times, without its way. */
+    suspend fun course(tripId: String): RunCourse? {
+        val text = fetch("/trips/${segment(tripId)}?stopovers=true&polyline=false&remarks=false&language=$language")
+        return parse("trip") { bvgCourseOf(tripId, text) }
     }
 
     /** The short texts of the remarks of type "warning" (disruptions, construction work), each once. */
@@ -215,6 +228,19 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
             val remark = remarks.optJSONObject(index) ?: return@mapNotNull null
             if (remark.str("type") != "warning") return@mapNotNull null
             (remark.str("summary") ?: remark.str("text"))?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    /**
+     * The remarks of type "warning" in full (r32wear): BVG's "summary" is only a headline
+     * ("Störung."), the "text" says what happens. Each once.
+     */
+    private fun noticesOf(remarks: JSONArray?): List<RunNotice> {
+        if (remarks == null) return emptyList()
+        return (0 until remarks.length()).mapNotNull { index ->
+            val remark = remarks.optJSONObject(index) ?: return@mapNotNull null
+            if (remark.str("type") != "warning") return@mapNotNull null
+            runNotice(remark.str("summary"), remark.str("text"))
         }.distinct()
     }
 
@@ -261,8 +287,14 @@ class BvgClient(baseUrl: String = DEFAULT_URL) {
             arrivalPlatform = item.str("arrivalPlatform"),
             fromPosition = position(item.optJSONObject("origin")),
             toPosition = position(item.optJSONObject("destination")),
+            fromId = stopId(item.optJSONObject("origin")),
+            toId = stopId(item.optJSONObject("destination")),
         )
     }
+
+    /** The id of a stop or station of an answer; null for an address or point of interest. */
+    private fun stopId(place: JSONObject?): String? =
+        place?.takeIf { it.str("type") == "stop" || it.str("type") == "station" }?.str("id")?.takeIf { it.isNotEmpty() }
 
     /** Latitude and longitude of a stop (its "location") or of an address or point of interest. */
     private fun position(place: JSONObject?): Pair<Double, Double>? {

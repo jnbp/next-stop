@@ -26,6 +26,15 @@ object PhoneQuery {
     const val KIND_DEPARTURES = "departures"
     const val KIND_SEARCH = "search"
 
+    /** The course of a run (r33wear): "trip" asked, "course" answered (see parseCourseJson). */
+    const val KIND_COURSE = "course"
+
+    /** Where exactly a departure leaves (r33wear): "stop", "line", "product", "platform" asked, "lat"/"lon" answered. */
+    const val KIND_SPOT = "spot"
+
+    /** The plan of a journey of the results (r43wway2): "token" asked, "plan", "planMapEnd", "pending" answered (see PhonePlan). */
+    const val KIND_PLAN = "plan"
+
     private val ids = AtomicLong(System.currentTimeMillis())
 
     /**
@@ -98,7 +107,11 @@ fun parseJourneysJson(list: JSONArray?): List<Journey> {
  * "fromLat", "fromLon", "toLat", "toLon", and on a ride after a change "rating" (a name of
  * [ChangeRating], the phone's rating of that change); on a ride where to board it, "boardHint",
  * "boardPart" and "boardEstimated" (see [Leg.boardHint]); on a ride "color" (see [Leg.color]);
- * "fromShown", "toShown", "dirShown" where the phone names them otherwise (see [Leg.fromShown]).
+ * "fromShown", "toShown", "dirShown" where the phone names them otherwise (see [Leg.fromShown]);
+ * "fromId", "toId" the stops' ids (see [Leg.fromId]). On the journey "tail" (r44, epoch ms): the
+ * arrival when a change of it does not work (see [Journey.tail]); "relaxed" (r59, epoch ms): the
+ * departure of the same journey one run earlier (see [Journey.relaxedFrom]); "more" (r50): it has more
+ * changes than the journeys around it need (see [Journey.moreChanges]).
  * Null without a leg that can be read.
  */
 fun parseJourneyJson(item: JSONObject): Journey? {
@@ -108,7 +121,7 @@ fun parseJourneyJson(item: JSONObject): Journey? {
         parseLegJson(leg) ?: return null
     }
     if (legs.isEmpty()) return null
-    return Journey(legs, item.textOrNull("token"))
+    return Journey(legs, item.textOrNull("token"), item.optLong("tail", 0L).takeIf { it > 0L }, moreChanges = item.optBoolean("more", false), relaxedFrom = item.optLong("relaxed", 0L).takeIf { it > 0L })
 }
 
 private fun parseLegJson(item: JSONObject): Leg? {
@@ -145,19 +158,26 @@ private fun parseLegJson(item: JSONObject): Leg? {
         toShown = item.textOrNull("toShown"),
         directionShown = item.textOrNull("dirShown"),
         changeWalkMinutes = if (item.has("changeWalk")) item.optInt("changeWalk").coerceAtLeast(0) else null,
+        fromId = item.textOrNull("fromId"),
+        toId = item.textOrNull("toId"),
     )
 }
 
 /**
  * The departures of an answer of the phone ("departures"): "line", "product", "dir", "time"
  * and "planned" (epoch ms), "delay" (minutes), "platform", "cancelled", "additional", "replaces",
- * "color" (the line's colour as the phone works it out, ARGB).
+ * "color" (the line's colour as the phone works it out, ARGB), "notices" (r32wear: the places
+ * in [notices], the answer's list of disruption notices, "title" and "body" each, so a notice
+ * that many runs carry is sent once), "trip" (the run's handle) and "spotLat"/"spotLon" (where exactly
+ * it leaves, from OpenStreetMap; r33wear).
  */
-fun parseDeparturesJson(list: JSONArray?): List<Departure> {
+fun parseDeparturesJson(list: JSONArray?, notices: JSONArray? = null): List<Departure> {
     if (list == null) return emptyList()
+    val table = parseNoticeTable(notices)
     return (0 until list.length()).mapNotNull { index ->
         val item = list.optJSONObject(index) ?: return@mapNotNull null
         val product = item.optString("product", "")
+        val own = noticesAt(item.optJSONArray("notices"), table)
         Departure(
             line = rapidLineName(item.textOrNull("line"), product) ?: "?",
             product = product,
@@ -166,11 +186,16 @@ fun parseDeparturesJson(list: JSONArray?): List<Departure> {
             time = item.millisOrNull("time"),
             delayMinutes = if (item.has("delay") && !item.isNull("delay")) item.optInt("delay") else null,
             platform = item.textOrNull("platform"),
+            plannedPlatform = item.textOrNull("plannedPlatform"),
             cancelled = item.optBoolean("cancelled", false),
             plannedTime = item.millisOrNull("planned"),
             additional = item.optBoolean("additional", false),
             replaces = item.textOrNull("replaces"),
             color = lineColorOf(item),
+            warnings = own.map { it.headline },
+            notices = own,
+            tripId = departureTripOf(item),
+            spot = departureSpotOf(item),
         )
     }
 }

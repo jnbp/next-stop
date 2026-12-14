@@ -47,7 +47,7 @@ object WatchSettingKeys {
 
     /**
      * "true"/"false": the complications show the icon of the trip's state (waiting, vehicle,
-     * walking ...) in place of the app's icon during a trip (default off, #253).
+     * walking ...) in place of the app's icon during a trip (#253; default STATE_ICONS_DEFAULT).
      */
     const val STATE_ICONS = "complicationStateIcons"
 
@@ -56,7 +56,34 @@ object WatchSettingKeys {
      * travel (the time and buffer of the row in the middle; default off, #254).
      */
     const val CROWN_TIME_TRAVEL = "crownTimeTravel"
+
+    /**
+     * "true"/"false": a full-screen map raises the brightness of the screen while it is in front
+     * and not in always-on ("Karte heller anzeigen", rv142; default off, see MapBrightness.kt).
+     */
+    const val MAP_BRIGHTEN = "mapBrighten"
+
+    /**
+     * Where the watch's accent comes from: a name of AccentChoice ("Phone": as the phone's
+     * colour scheme, the default; "NextStop": the Next Stop blue; "Custom": [ACCENT_CUSTOM]).
+     */
+    const val ACCENT = "accent"
+
+    /** The own accent colour of the watch as "#AARRGGBB", one of the phone's ACCENT_PRESETS. */
+    const val ACCENT_CUSTOM = "accentCustom"
+
+    /**
+     * Written by the phone alone: the accent of its chosen colour scheme on dark as
+     * "#AARRGGBB", or "NextStop" for the Next Stop scheme (the watch then keeps its own blue).
+     */
+    const val PHONE_ACCENT = "phoneAccent"
 }
+
+/**
+ * Whether the complications show the icon of the trip's state by default (no: the app's icon is the
+ * default, decision of 19.11.; the setting switches to the state icons).
+ */
+const val STATE_ICONS_DEFAULT = false
 
 /** The version of the settings item; a reader takes every version and keeps what it does not know. */
 const val WATCH_SETTINGS_VERSION = 1

@@ -28,7 +28,7 @@ fun heroPinShown(covered: Float, shown: Boolean): Boolean = when {
 }
 
 /**
- * Hero corners (Joel 19.11.): where the blue box from [heroTop] stops being drawn, in its own coordinates (pixels
+ * Hero corners (the owner 19.11.): where the blue box from [heroTop] stops being drawn, in its own coordinates (pixels
  * below its top), with the top edge of the sheet at [sheetTop] (both in the same coordinates
  * of the screen): at the sheet's top edge, so nothing of the box shimmers through the glass of
  * the sheet or peeks out beside its rounded top corners; null while the sheet is not placed

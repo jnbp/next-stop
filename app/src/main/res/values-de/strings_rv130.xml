@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv130: a change in the live trip while the transfer levels are no choice of the user: only its minutes. -->
+    <string name="rv130_reach_minutes">%1$d′ zum Umsteigen</string>
+    <!-- rv130: what a screen reader says of a Plan B option without its level: lines, arrival, delta. -->
+    <string name="rv130_option_spoken">%1$s, an %2$s, %3$s</string>
+</resources>

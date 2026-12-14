@@ -142,4 +142,16 @@ class WalkRouteTest {
         // No ride after the last walk.
         assertFalse(walkMissesRide(journey, 4, at(60)))
     }
+
+    @Test
+    fun aWayFarLongerThanItsStraightLineIsNotBelieved() {
+        // S Südkreuz, from the point of the station to Pos. 2: 137 m straight, 11 minutes (825 m) by the router.
+        assertTrue(doubtedFootWay(directMeters = 137.0, wayMeters = 825.0))
+        // U Walther-Schreiber-Platz, exit B to a place in the next street: a real way around a block.
+        assertFalse(doubtedFootWay(directMeters = 208.0, wayMeters = 455.0))
+        // A long way that is only twice its line (a bridge farther on), and a short one many times its line (stairs).
+        assertFalse(doubtedFootWay(directMeters = 400.0, wayMeters = 1000.0))
+        assertFalse(doubtedFootWay(directMeters = 20.0, wayMeters = 240.0))
+        assertTrue(doubtedFootWay(directMeters = 100.0, wayMeters = 400.0))
+    }
 }

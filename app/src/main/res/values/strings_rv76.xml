@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv76: Plan B under a change of the live trip (one block for all ways on). -->
+    <plurals name="rv76_ways_here">
+        <item quantity="one">%d way from here</item>
+        <item quantity="other">%d ways from here</item>
+    </plurals>
+    <string name="rv76_best">best: %s</string>
+    <string name="rv76_goal_earlier">%d′ sooner at destination</string>
+    <string name="rv76_goal_later">%d′ later at destination</string>
+    <string name="rv76_goal_same">same time at destination</string>
+    <string name="rv76_earlier">%d′ sooner</string>
+    <string name="rv76_later">%d′ later</string>
+    <string name="rv76_later_than_now">%d′ later than now</string>
+    <string name="rv76_same">same</string>
+    <string name="rv76_now">now</string>
+    <string name="rv76_current_plan">Current plan</string>
+    <string name="rv76_searching">searching for ways …</string>
+    <string name="rv76_none">no other ways</string>
+    <string name="rv76_failed">Search failed – try again</string>
+    <string name="rv76_take">Take</string>
+    <string name="rv76_take_line">Take %s</string>
+    <string name="rv76_preview">Preview</string>
+    <string name="rv76_all">All in the connection overview ›</string>
+    <string name="rv76_sheet_title">Plan B from %s, now</string>
+    <string name="rv76_exit">Get off earlier at %1$s · then %2$s</string>
+    <string name="rv76_arrival_delta">arr. %1$s · %2$s</string>
+    <string name="rv76_open">Open Plan B</string>
+    <string name="rv76_close">Close Plan B</string>
+    <string name="rv76_option_spoken">%1$s, arriving %2$s, %3$s, %4$s</string>
+    <string name="rv76_bar_entry">Ways from the change</string>
+    <string name="rv76_bar_entry_text">Plan B: every way from the next change, getting off earlier too</string>
+</resources>

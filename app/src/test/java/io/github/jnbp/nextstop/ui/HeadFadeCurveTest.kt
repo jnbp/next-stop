@@ -115,4 +115,17 @@ class HeadFadeCurveTest {
         // The gap seen stays the same from the touch on: distance + lift.
         for (d in listOf(0f, 2f, 5f, 8f)) assertEquals(8f, d + pushLift(d, 8f), 0.0001f)
     }
+
+    @Test
+    fun underTheStickyBoxNothingShowsAboveItsLowerEdgeWhileScrolled() {
+        // r45fb: the box from 4 to 120 px; before, the content was 3/4 opaque at its edge.
+        assertEquals(120f, pinFadeZero(4f, 120f), 0.0001f)
+        assertEquals(144f, pinFadeOne(120f, 24f), 0.0001f)
+        assertEquals(120f, pinContentClipTop(4f, 120f, scrolled = 1)!!, 0.0001f)
+        // At rest the content stands in its room below the box: clipped at the middle only, as #258.
+        assertEquals(62f, pinContentClipTop(4f, 120f, scrolled = 0)!!, 0.0001f)
+        assertNull(pinContentClipTop(4f, 0f, scrolled = 30))
+        // A band of no height never divides by zero.
+        assertTrue(pinFadeOne(120f, 0f) > pinFadeZero(4f, 120f))
+    }
 }

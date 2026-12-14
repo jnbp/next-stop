@@ -115,4 +115,16 @@ class TransferTuningTest {
         walkSpeedFactor = 1.0
         assertTrue(ratingSettingsVersion > slower)
     }
+
+    @Test
+    fun aChangeOfZeroOrOneMinuteIsSprintWhateverTheBuffers() = withTuning(TransferTuning(normalSpare = 0, relaxedSpare = 3)) {
+        // Across one platform (need 1) with the buffer for Normal at 0: one minute left nothing
+        // to spare and counted as normal.
+        assertEquals(Tightness.VeryRisky, paceTightness(gap = 1, need = 1, briskNeed = 1))
+        assertEquals(Tightness.VeryRisky, paceTightness(gap = 0, need = 1, briskNeed = 1))
+        assertEquals(Tightness.VeryRisky, paceTightness(gap = -1, need = 1, briskNeed = 1))
+        // From two minutes on the buffers decide as before.
+        assertEquals(Tightness.Tight, paceTightness(gap = 2, need = 1, briskNeed = 1))
+        assertEquals(Tightness.Comfortable, paceTightness(gap = 4, need = 1, briskNeed = 1))
+    }
 }

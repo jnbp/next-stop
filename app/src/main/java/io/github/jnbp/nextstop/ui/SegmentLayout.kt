@@ -29,3 +29,18 @@ fun segmentLayout(labelWidths: List<Int>, available: Int, padding: Int, gap: Int
     if (parts + gap * (count - 1) <= available) return SegmentLayout.Row
     return if (count == 2 || count == 4) SegmentLayout.Grid else SegmentLayout.List
 }
+
+/**
+ * How the parts of a choice side by side share the whole width of a settings row (weights for
+ * a Row): all alike where every part fits as wide as the widest needs, else each by what its
+ * label needs ([labelWidths] plus [padding] on both sides), so none is cut. Without it the parts
+ * kept the width of their labels and stood squeezed at the start of the row, short labels
+ * ("0′", "30′") as narrow tall pills.
+ */
+fun segmentWeights(labelWidths: List<Int>, available: Int, padding: Int, gap: Int): List<Float> {
+    if (labelWidths.isEmpty()) return emptyList()
+    if (segmentLayout(labelWidths, available, padding, gap, evenly = true) == SegmentLayout.Row) {
+        return labelWidths.map { 1f }
+    }
+    return labelWidths.map { (it + 2 * padding).coerceAtLeast(1).toFloat() }
+}

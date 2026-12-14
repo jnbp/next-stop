@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.Warning
+import io.github.jnbp.nextstop.data.accessNoticesShown
+import io.github.jnbp.nextstop.data.barrierNoticesSetting
 import io.github.jnbp.nextstop.data.stepFreeSetting
 import io.github.jnbp.nextstop.ui.theme.AppColors
 
@@ -47,6 +50,17 @@ fun rememberStepFree(): Boolean = LocalStepFree.current
  * anew (the setting rarely changes); without a provider the setting as it is when read.
  */
 internal val LocalStepFree = compositionLocalOf { stepFreeSetting.value }
+
+/**
+ * rv149: whether notices about lifts and step-free access are shown at all (see
+ * accessNoticesShown): always for step-free travel, else as "Hinweise zu Aufzügen und
+ * Barrieren" is set; follows a change of either at once.
+ */
+@Composable
+fun rememberAccessNoticesShown(): Boolean {
+    val wanted by barrierNoticesSetting.collectAsState()
+    return accessNoticesShown(rememberStepFree(), wanted)
+}
 
 /**
  * The notices of a journey that do not raise the warning sign (see quietWarnings): about lifts,
@@ -98,6 +112,8 @@ fun QuietNotices(warnings: List<Warning>, modifier: Modifier = Modifier) {
                     if (warning.summary.isNotEmpty() && warning.text.isNotEmpty()) {
                         Text(text = linkedText(warning.text, AppColors.Blue), color = AppColors.Muted, fontSize = 13.sp)
                     }
+                    // r45fb: a notice put into the app's language: its own words behind "Original anzeigen".
+                    warning.original?.let { OriginalNoticeText(it) }
                 }
             }
           }

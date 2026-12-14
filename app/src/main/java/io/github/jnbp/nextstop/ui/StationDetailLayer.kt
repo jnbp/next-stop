@@ -394,12 +394,8 @@ fun installSelectedPositionLayer(style: Style, below: String) {
 }
 
 /** The opacity of the selected stop's positions: [alpha], faded in by zoom from SELECTED_POSITION_ZOOM. */
-private fun selectedPositionOpacity(alpha: Any): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(SELECTED_POSITION_ZOOM, 0f),
-    Expression.stop(SELECTED_POSITION_ZOOM + 0.5, alpha),
-)
+// rv163: fades in over half a zoom level from SELECTED_POSITION_ZOOM, with the station (see ZoomTiers.kt).
+internal fun selectedPositionOpacity(alpha: Any): Expression = zoomFade(SELECTED_POSITION_ZOOM to 0f, SELECTED_POSITION_ZOOM + 0.5 to alpha)
 
 /**
  * Lets the positions of the selected stop pop in one after the other, [elapsedMillis] after
@@ -453,7 +449,7 @@ fun setSelectedStopPositions(style: Style, stop: Stop?): Int {
     val areas = if (stop == null || latitude == null || longitude == null || !OsmStations.loaded) {
         emptyList()
     } else {
-        OsmStations.areasOf(stop.id, stop.name, latitude to longitude)
+        OsmStations.areasOf(stop.id, stop.name, latitude to longitude, lone = stop.products.none { it in io.github.jnbp.nextstop.data.RAIL_STATION_PRODUCTS })
     }
     // A marked station of the U-Bahn, S-Bahn or trains shows its entrances, lifts and
     // escalators in layers of their own, from an earlier zoom than the other stations.
@@ -471,15 +467,17 @@ fun setSelectedStopPositions(style: Style, stop: Stop?): Int {
             // The colours of lines depend on the place (a bus 585 here is another one there):
             // the picture is kept per place, roughly.
             val here = position.latitude to position.longitude
+            // The lines as the map shows them (night lines by day only with the setting off, see NightLineSetting).
+            val lines = mapOsmLines(position.lines)
             val icon = SELECTED_POS_IMAGE + (position.pos ?: "") + "|" +
-                position.lines.joinToString(",") { (if (it.product == "tram") "t" else "b") + it.name } +
+                lines.joinToString(",") { (if (it.product == "tram") "t" else "b") + it.name } +
                 "@" + (here.first * 10).roundToInt() + "," + (here.second * 10).roundToInt()
             // A position without a number and without lines: a small hollow dot, centred on it.
-            val bare = position.pos == null && position.lines.isEmpty()
+            val bare = position.pos == null && lines.isEmpty()
             val bitmap = if (bare) {
                 style.getImage(BARE_POSITION_IMAGE) ?: barePositionBitmap(detailDensity).also { style.addImage(BARE_POSITION_IMAGE, it) }
             } else {
-                style.getImage(icon) ?: selectedPositionBitmap(position.pos, position.lines, detailDensity, here).also {
+                style.getImage(icon) ?: selectedPositionBitmap(position.pos, lines, detailDensity, here).also {
                     style.addImage(icon, it)
                 }
             }
@@ -496,8 +494,8 @@ fun setSelectedStopPositions(style: Style, stop: Stop?): Int {
                         widthDp = bitmap.width / detailDensity,
                         heightDp = bitmap.height / detailDensity,
                         // Positions with more lines matter more; a numbered one before one without.
-                        priority = if (bare) -1 else position.lines.size * 2 + (if (position.pos != null) 1 else 0),
-                        pillWidthDp = if (bare) 0f else selectedPillWidth(position.pos, position.lines, detailDensity, here) / detailDensity,
+                        priority = if (bare) -1 else lines.size * 2 + (if (position.pos != null) 1 else 0),
+                        pillWidthDp = if (bare) 0f else selectedPillWidth(position.pos, lines, detailDensity, here) / detailDensity,
                     ),
                 ),
             )
@@ -634,7 +632,7 @@ private fun pillFeature(style: Style, index: Int, pill: SelectedPill, side: Pill
         else -> {
             val id = pill.icon + "#" + side.code
             if (style.getImage(id) == null) {
-                style.addImage(id, shiftedPositionBitmap(position.pos, position.lines, detailDensity, pill.here, side))
+                style.addImage(id, shiftedPositionBitmap(position.pos, mapOsmLines(position.lines), detailDensity, pill.here, side))
             }
             id
         }
@@ -659,7 +657,7 @@ private fun pillFeature(style: Style, index: Int, pill: SelectedPill, side: Pill
     }
     if (pill.area.isNotBlank()) feature.addStringProperty("name", pill.area)
     if (position.lines.isNotEmpty()) {
-        feature.addStringProperty("lines", position.lines.joinToString(", ") { it.name })
+        mapOsmLines(position.lines).takeIf { it.isNotEmpty() }?.let { shown -> feature.addStringProperty("lines", shown.joinToString(", ") { it.name }) }
         feature.addStringProperty("lineCodes", position.lines.joinToString(",") { (if (it.product == "tram") "t" else "b") + it.name })
     }
     return feature
@@ -1097,28 +1095,24 @@ fun stopPositionBitmap(pos: String?, lines: List<OsmLine>, density: Float, at: P
         textSize = 10f * density
         typeface = Typeface.DEFAULT_BOLD
     }
-    val height = 14f * density
-    val gap = 2f * density
     val padding = 4f * density
     val pill = pos?.let { "Pos. $it" }
     val shown = lines.take(MAX_LINE_CHIPS)
     val more = lines.size - shown.size
     val chips = shown.map { it.name to lineColor(it.name, it.product, at).toArgb() } +
         (if (more > 0) listOf("+$more" to PILL_EDGE) else emptyList())
-    val widths = ArrayList<Float>()
-    pill?.let { widths.add(ink.measureText(it) + 2 * padding + 2f) }
-    chips.forEach { (text, _) -> widths.add(max(height, ink.measureText(text) + 2 * padding)) }
-    val total = (widths.sum() + gap * (widths.size - 1).coerceAtLeast(0)).coerceAtLeast(height)
-    val bitmap = Bitmap.createBitmap(total.toInt() + 2, height.toInt() + 2, Bitmap.Config.ARGB_8888)
+    val at2 = stopPositionLayout(
+        pillWidth = pill?.let { ink.measureText(it) + 2 * padding + 2f },
+        chipWidths = chips.map { (text, _) -> max(14f * density, ink.measureText(text) + 2 * padding) },
+        density = density,
+    )
+    val bitmap = Bitmap.createBitmap(at2.width, at2.height, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
     val baselineOffset = -(ink.descent() + ink.ascent()) / 2f
     val fill = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
-    var x = 1f
-    var index = 0
     if (pill != null) {
-        val w = widths[index++]
-        val box = RectF(x, 1f, x + w, 1f + height)
-        val radius = height / 2f
+        val box = RectF(at2.pillLeft, at2.top, at2.pillRight, at2.bottom)
+        val radius = box.height() / 2f
         fill.color = PILL_EDGE
         canvas.drawRoundRect(box, radius, radius, fill)
         val inset = max(1f, density)
@@ -1126,22 +1120,109 @@ fun stopPositionBitmap(pos: String?, lines: List<OsmLine>, density: Float, at: P
         canvas.drawRoundRect(RectF(box.left + inset, box.top + inset, box.right - inset, box.bottom - inset), radius - inset, radius - inset, fill)
         ink.color = PILL_INK
         canvas.drawText(pill, box.left + padding + 1f, box.centerY() + baselineOffset, ink)
-        x += w + gap
     }
-    val corner = 3f * density
-    for ((text, color) in chips) {
-        val w = widths[index++]
-        val box = RectF(x, 1f, x + w, 1f + height)
-        // A thin white edge keeps light and dark chips apart from the map.
-        fill.color = android.graphics.Color.WHITE
-        canvas.drawRoundRect(RectF(box.left - 1f, box.top - 1f, box.right + 1f, box.bottom + 1f), corner + 1f, corner + 1f, fill)
+    if (chips.isEmpty()) return bitmap
+    // rv137: the lines as one pill (the owner's Pixel: "M48" and "101" side by side looked broken,
+    // each chip with its own white edge and a gap of map between them): one white rim round the
+    // whole, the lines as parts of it in their colours, a thin line between two parts; nothing
+    // drawn outside the rounded shape, a clear pixel to every edge of the picture.
+    val group = RectF(at2.groupLeft, at2.top, at2.groupRight, at2.bottom)
+    val corner = at2.corner
+    fill.color = android.graphics.Color.WHITE
+    canvas.drawRoundRect(
+        RectF(group.left - at2.rim, group.top - at2.rim, group.right + at2.rim, group.bottom + at2.rim),
+        corner + at2.rim, corner + at2.rim, fill,
+    )
+    val shape = AndroidPath().apply { addRoundRect(group, corner, corner, AndroidPath.Direction.CW) }
+    canvas.save()
+    canvas.clipPath(shape)
+    chips.forEachIndexed { index, (_, color) ->
         fill.color = color
-        canvas.drawRoundRect(box, corner, corner, fill)
+        canvas.drawRect(at2.segments[index], group.top, at2.segments[index + 1], group.bottom, fill)
+    }
+    fill.color = android.graphics.Color.WHITE
+    for (index in 1 until chips.size) {
+        val x = at2.segments[index]
+        canvas.drawRect(x - at2.separator / 2f, group.top, x + at2.separator / 2f, group.bottom, fill)
+    }
+    canvas.restore()
+    chips.forEachIndexed { index, (text, color) ->
         ink.color = onLineColor(androidx.compose.ui.graphics.Color(color)).toArgb()
-        canvas.drawText(text, box.centerX() - ink.measureText(text) / 2f, box.centerY() + baselineOffset, ink)
-        x += w + gap
+        val middle = (at2.segments[index] + at2.segments[index + 1]) / 2f
+        canvas.drawText(text, middle - ink.measureText(text) / 2f, group.centerY() + baselineOffset, ink)
     }
     return bitmap
+}
+
+/**
+ * rv137: where everything of the sign of a stop position lies (see stopPositionBitmap), in pixels
+ * of its picture at [density], worked out apart from the drawing so a test can check it: the
+ * pill "Pos. 4" ([pillWidth] wide, null without) from [pillLeft] to [pillRight], and the lines as
+ * one pill from [groupLeft] to [groupRight] with a white [rim] round it, its parts [chipWidths]
+ * wide between the edges [segments] (the first is its left edge, the last its right edge), a line
+ * [separator] wide between two parts; all [top] to [bottom], a clear pixel to every edge.
+ */
+internal class StopPositionLayout(
+    val width: Int,
+    val height: Int,
+    val top: Float,
+    val bottom: Float,
+    val pillLeft: Float,
+    val pillRight: Float,
+    val groupLeft: Float,
+    val groupRight: Float,
+    val rim: Float,
+    val corner: Float,
+    val separator: Float,
+    val segments: FloatArray,
+)
+
+/** rv137: the layout of the sign of a stop position (see StopPositionLayout). */
+internal fun stopPositionLayout(pillWidth: Float?, chipWidths: List<Float>, density: Float): StopPositionLayout {
+    // rv167 (the owner's walkthrough at density 2.625: "stop sign - M48|101" touched its edge): an
+    // anti-aliased rounded shape is feathered half a pixel past its edge, so a shape starting at
+    // exactly one pixel still tinted pixel 0. Two pixels keep every edge clear.
+    val pad = 2f
+    val rim = max(1f, 0.75f * density)
+    val height = 14f * density
+    val gap = 2f * density
+    val top = pad + rim
+    var x = pad
+    var pillLeft = Float.NaN
+    var pillRight = Float.NaN
+    if (pillWidth != null) {
+        // The pill's own edge lies within its box.
+        pillLeft = x + rim
+        pillRight = pillLeft + pillWidth
+        x = pillRight + (if (chipWidths.isEmpty()) 0f else gap)
+    }
+    val segments = FloatArray(chipWidths.size + 1)
+    var groupLeft = Float.NaN
+    var groupRight = Float.NaN
+    if (chipWidths.isNotEmpty()) {
+        groupLeft = x + rim
+        segments[0] = groupLeft
+        for (index in chipWidths.indices) segments[index + 1] = segments[index] + chipWidths[index]
+        groupRight = segments[chipWidths.size]
+        x = groupRight + rim
+    } else if (pillWidth != null) {
+        x = pillRight + rim
+    }
+    val right = maxOf(x, pad + height)
+    return StopPositionLayout(
+        width = kotlin.math.ceil(right + pad).toInt(),
+        height = kotlin.math.ceil(top + height + rim + pad).toInt(),
+        top = top,
+        bottom = top + height,
+        pillLeft = pillLeft,
+        pillRight = pillRight,
+        groupLeft = groupLeft,
+        groupRight = groupRight,
+        rim = rim,
+        corner = 3f * density,
+        separator = max(1f, 0.75f * density),
+        segments = segments,
+    )
 }
 
 /** The sign of an entrance: its letters on blue (U), green (S) or both, with an arrow "↗". */

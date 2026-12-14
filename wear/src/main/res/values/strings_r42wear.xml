@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r42wear: TalkBack for the small figure of a journey's level on its card of the results, e.g. "Transfer Tight" -->
+    <string name="r42wear_level_spoken">Transfer %1$s</string>
+</resources>

@@ -42,7 +42,7 @@ object PlannedTrips {
     /** Plans [journey]; a journey planned already keeps its entry. Returns the planned trip. */
     // Read, change and store as one: callers run on several threads (app start, receivers, the cards).
     @Synchronized
-    fun add(context: Context, journey: Journey, fromName: String, toName: String, leadMinutes: Int): PlannedTrip {
+    fun add(context: Context, journey: Journey, fromName: String, toName: String, leadMinutes: Int, repeatId: String? = null, repeatDay: java.time.LocalDate? = null): PlannedTrip {
         load(context)
         state.value.firstOrNull { it.journey.id == journey.id }?.let { return it }
         val trip = PlannedTrip(
@@ -52,9 +52,41 @@ object PlannedTrips {
             toName = toName,
             leaveAt = plannedLeaveTime(journey),
             leadMinutes = leadMinutes,
+            // rv74: what the traveller sees now counts as told; the background checks tell what changes.
+            told = plannedLookOf(journey),
+            repeatId = repeatId,
+            repeatDay = repeatDay,
         )
         store(context, (state.value + trip).sortedBy { it.leaveAt })
         return trip
+    }
+
+    /**
+     * rv74: puts [trip] in place of the planned trip of its id (fresh live times, Plan B taken);
+     * false where that trip is no longer planned (it is not added again).
+     */
+    // Read, change and store as one: callers run on several threads (app start, receivers, the cards).
+    @Synchronized
+    fun update(context: Context, trip: PlannedTrip): Boolean {
+        load(context)
+        if (state.value.none { it.id == trip.id }) return false
+        store(context, state.value.map { if (it.id == trip.id) trip else it }.sortedBy { it.leaveAt })
+        return true
+    }
+
+    /**
+     * rv74: the planned trip [id] as [change] makes it of the trip stored now (a background check
+     * that took a while must not undo what happened meanwhile: the reminder given, the start
+     * offered, a Plan B taken). Null where that trip is no longer planned (it is not added again).
+     */
+    // Read, change and store as one: callers run on several threads (app start, receivers, the cards).
+    @Synchronized
+    fun update(context: Context, id: String, change: (PlannedTrip) -> PlannedTrip): PlannedTrip? {
+        load(context)
+        val current = state.value.firstOrNull { it.id == id } ?: return null
+        val changed = change(current)
+        if (changed != current) store(context, state.value.map { if (it.id == id) changed else it }.sortedBy { it.leaveAt })
+        return changed
     }
 
     /** The trip with [id], if it is still planned. */

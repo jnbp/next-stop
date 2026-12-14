@@ -38,7 +38,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -56,10 +55,10 @@ import io.github.jnbp.nextstop.data.Stopover
 import io.github.jnbp.nextstop.data.WaitTone
 import io.github.jnbp.nextstop.data.WalkTargetKind
 import io.github.jnbp.nextstop.data.changeStepLine
-import io.github.jnbp.nextstop.data.offersWalkNavigation
 import io.github.jnbp.nextstop.data.pageStopName
 import io.github.jnbp.nextstop.data.tone
-import io.github.jnbp.nextstop.data.walkNavigationTarget
+import io.github.jnbp.nextstop.data.transferComfort
+import io.github.jnbp.nextstop.data.TransferComfort
 import io.github.jnbp.nextstop.ui.theme.AppColors
 
 /*
@@ -67,7 +66,7 @@ import io.github.jnbp.nextstop.ui.theme.AppColors
  * layouts, B1-B5): a blue card on the dotted rail, like every other walk. In it the walk
  * symbol with "Umstieg · 3′" and the rating once as a small chip, the step "Gleis 1 → Pos. 1
  * (Bus 285)", the walk where there is one, the same-platform hint and the buttons of the small
- * map (opening in place) and of Google Maps. Below it, on the page ground and not blue (picking
+ * map (opening in place; the big map from the corner of the open small map). Below it, on the page ground and not blue (picking
  * a connection is no walking), what the caller puts there ([below]): the link "Anschluss
  * wechseln" and the tiles of the connections. The classic views keep their own ChangeEntry.
  */
@@ -89,7 +88,6 @@ internal fun BlueChangeEntry(
     railwayNames: Set<String> = emptySet(),
     below: (@Composable () -> Unit)? = null,
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val dots = remember(density) { PathEffect.dashPathEffect(floatArrayOf(0.1f, with(density) { 7.dp.toPx() }), 0f) }
     val time = change.time
@@ -145,14 +143,12 @@ internal fun BlueChangeEntry(
     // the way its small map draws (see changeFocusWalk).
     val openBig: (() -> Unit)? = when {
         over -> null
-        walk != null -> ({ onFocusWalk(walk) })
-        anyMap != null -> ({ changeFocusWalk(change.arriving, change.next)?.let(onFocusWalk) })
+        walk != null -> ({ openWalkWay(changeCardWay(mapKind, change.arriving, change.next, walk), walk, onFocusWalk) })
+        anyMap != null -> ({ openWalkWay(changeWalkWay(change.arriving, change.next), null, onFocusWalk) })
         else -> null
     }
     // Folded or open as the setting "Minikarte für Fußwege immer aufgeklappt" says, opened in place.
     var mapOpen by rememberWalkMapOpen()
-    val end = walk?.let { walkNavigationTarget(it, change.next) }
-    val navigate = walk != null && end != null && offersWalkNavigation(end, over)
 
     // The words of the card.
     val stopName = pageStopName(change.stop.name, railwayNames)
@@ -247,7 +243,7 @@ internal fun BlueChangeEntry(
                         // The calm views: a tap on the card opens its small map in place.
                         map != null -> Modifier.clickable(onClickLabel = mapLabel) { mapOpen = !mapOpen }
                         // Over the big map: a tap shows the walk there (as "Karte öffnen" below, #191).
-                        style == WalkCardStyle.Map && walk != null -> Modifier.clickable(onClickLabel = showLabel) { onFocusWalk(walk) }
+                        style == WalkCardStyle.Map && walk != null -> Modifier.clickable(onClickLabel = showLabel) { openBig?.invoke() ?: onFocusWalk(walk) }
                         style == WalkCardStyle.Map && openBig != null -> Modifier.clickable(onClickLabel = showLabel, onClick = openBig)
                         else -> Modifier
                     },
@@ -276,7 +272,15 @@ internal fun BlueChangeEntry(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    RatingChip(text = ratingText, tone = time.tone, made = made, animate = animate, check = { madeShown.value })
+                    RatingChip(
+                        text = ratingText,
+                        tone = time.tone,
+                        made = made,
+                        animate = animate,
+                        check = { madeShown.value },
+                        level = if (time.possible) time.tightness.ordinal else -1,
+                        comfort = if (time.possible) transferComfort(time.tightness) else null,
+                    )
                 },
             ) { measurables, constraints ->
                 val loose = constraints.copy(minWidth = 0, minHeight = 0)
@@ -345,17 +349,25 @@ internal fun BlueChangeEntry(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-            // "Karte zeigen ▾", "Karte öffnen" and Google Maps, visible in every blue card (#191).
+            // "Umstiegskarte" 1A (the owner 20.11.): a change has only "Karte zeigen ⌄" / "Karte ausblenden ⌃";
+            // the big map is the round button in the corner of the small map once it is open, and
+            // Google Maps stays with the first and the last walk. Where no small map is drawn here
+            // (the card over the big map), "Karte öffnen" stays as it was, so nothing is lost.
             BlueWalkActions(
                 mapOpen = mapOpen,
                 onToggleMap = if (map != null) ({ mapOpen = !mapOpen }) else null,
-                onOpenMap = openBig,
-                onNavigate = if (navigate && end != null) ({ openWalkNavigation(context, end, cycling) }) else null,
+                onOpenMap = changeOpenBigAction(hasSmallMap = map != null, openBig = openBig),
+                onNavigate = null,
                 modifier = Modifier.padding(top = 4.dp),
             )
             if (map != null) {
                 MapFold(open = mapOpen) {
-                    Box(modifier = Modifier.padding(top = 8.dp)) { map() }
+                    Box(modifier = Modifier.padding(top = 8.dp)) {
+                        map()
+                        if (openBig != null) {
+                            MapFullScreenButton(onClick = openBig, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+                        }
+                    }
                 }
             }
         }
@@ -363,9 +375,25 @@ internal fun BlueChangeEntry(
     }
 }
 
-/** The rating of a change once, as a small chip in the colours of its tone ("knapp", "relaxed", "Sprint"). */
+/**
+ * The rating of a change once, as a small chip in the colours of its tone ("Knapp", "Relaxed",
+ * "Sprint"). It pops when it appears and when its [level] (the ordinal of the tightness, below 0
+ * for none) changes, not once the change is made (see levelPop). Before the text the small stick
+ * figure of its [comfort] level (see LevelGaitFigure: coffee at relaxed, walking at normal,
+ * jogging at knapp, running with wind lines at Sprint), in the ink of the chip; it plays each
+ * time the chip comes into view (scrolled back in too) and when the level changes, and rests with animations off. A made
+ * change shows its tick instead.
+ */
 @Composable
-private fun RatingChip(text: String, tone: WaitTone, made: Boolean, animate: Boolean, check: () -> Float) {
+private fun RatingChip(
+    text: String,
+    tone: WaitTone,
+    made: Boolean,
+    animate: Boolean,
+    check: () -> Float,
+    level: Int,
+    comfort: TransferComfort?,
+) {
     // A change made: the chip turns green ("Umstieg geschafft") with a tick drawing in; the colours move softly.
     val spec = if (animate) spring<Color>(stiffness = Spring.StiffnessMediumLow) else snap()
     val ground by animateColorAsState(
@@ -380,6 +408,7 @@ private fun RatingChip(text: String, tone: WaitTone, made: Boolean, animate: Boo
     val chipInk by animateColorAsState(if (made) AppColors.CalmInk else toneInk(tone), spec, label = "ratingInk")
     Row(
         modifier = Modifier
+            .levelPop(level, enabled = !made)
             .clip(RoundedCornerShape(10.dp))
             .background(ground)
             .padding(horizontal = 8.dp, vertical = 3.dp),
@@ -388,6 +417,9 @@ private fun RatingChip(text: String, tone: WaitTone, made: Boolean, animate: Boo
     ) {
         if (made) {
             CheckMark(color = chipInk, modifier = Modifier.size(12.dp), progress = check())
+        } else if (comfort != null) {
+            // As tall as the text, so the chip keeps its height.
+            LevelGaitFigure(level = comfort, ink = chipInk, size = RATING_FIGURE, playInView = true)
         }
         Text(
             text = text,
@@ -400,9 +432,12 @@ private fun RatingChip(text: String, tone: WaitTone, made: Boolean, animate: Boo
     }
 }
 
+// The stick figure in the rating chip: as tall as its 12 sp text, so the chip keeps its height.
+private val RATING_FIGURE = 14.dp
+
 /** The next line as the step names it: "Bus 285", "Tram M10", else as its badge ("S1", "RE1"). */
 @Composable
-private fun changeLineText(next: Leg): String? {
+internal fun changeLineText(next: Leg): String? {
     val short = shortLine(next.line) ?: return null
     return when (next.product) {
         "bus" -> stringResource(R.string.r6b_bus_line, short)

@@ -4,19 +4,25 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import io.github.jnbp.nextstop.wear.data.letterRows
+import io.github.jnbp.nextstop.wear.data.letterItemIndices
+import io.github.jnbp.nextstop.wear.data.letterAt
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,14 +31,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.rotary.onRotaryScrollEvent
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.jnbp.nextstop.wear.data.letterWindow
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -41,6 +49,7 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import java.text.Normalizer
 import java.util.Locale
@@ -60,7 +69,7 @@ import io.github.jnbp.nextstop.wear.data.indexLetter
 fun AllRecentScreen(onDestination: (Place) -> Unit) {
     val places by WatchStore.places.collectAsState()
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
         ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
             item { ListHeader { Text(stringResource(R.string.recent)) } }
             if (places.recent.isEmpty()) item { Note(stringResource(R.string.no_results)) }
@@ -72,15 +81,15 @@ fun AllRecentScreen(onDestination: (Place) -> Unit) {
 /**
  * All contacts of the phone with an address, by name and filed under their first letter.
  * At the top a search (typed or spoken, as the destination) narrows the list by name or
- * address. The crown jumps from letter to letter, the letter shown big in the middle while it
- * turns. A tap looks the address up and opens the journeys there ([onDestination]); the
+ * address, below it the letters as an index (a tap jumps to the letter, a tap on a letter's
+ * header back to the index). Touch and crown scroll the list as any other (r31wear), the rail
+ * of letters beside the crown shows where it is. A tap looks the address up and opens the journeys there ([onDestination]); the
  * contact counts as used ([ContactUsage]).
  */
 @Composable
 fun AllContactsScreen(onDestination: (Place) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     val places by WatchStore.places.collectAsState()
     var filter by rememberSaveable { mutableStateOf("") }
     // The contact whose address is being looked up, and those whose address was not found.
@@ -94,22 +103,28 @@ fun AllContactsScreen(onDestination: (Place) -> Unit) {
     val shown = remember(places.contacts, filter) { ContactUsage.byName(places.contacts.filter { matches(it, filter) }) }
     // By letter in the order of the names; names without a letter at the end.
     val groups = remember(shown) { shown.groupBy { indexLetter(it.name) }.toList().sortedBy { it.first == '#' } }
-    // The items before the first letter: title, search, and the button that clears it or the note.
+    // The items before the index: title, search, and the button that clears it or the note.
     val lead = 2 + (if (filter.isNotEmpty()) 1 else 0) + (if (shown.isEmpty()) 1 else 0)
-    val headers = remember(groups, lead) {
-        var index = lead
-        groups.map { (letter, members) -> (letter to index).also { index += 1 + members.size } }
-    }
+    // The letters as an index at the top (r31wear), in rows; then the letters with their contacts.
+    val indexRows = remember(groups) { letterRows(groups.size, INDEX_PER_ROW) }
+    val headers = remember(groups, lead, indexRows) { letterItemIndices(lead + indexRows.size, groups.map { it.second.size }) }
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    // The crown: one letter per [SCRUB_PIXELS_PER_LETTER] turned, shown while it turns.
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubIndex by remember { mutableIntStateOf(0) }
-    var turned by remember { mutableFloatStateOf(0f) }
-    var lastTurn by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(lastTurn) {
-        if (lastTurn == 0L) return@LaunchedEffect
-        delay(SCRUB_HIDE_MILLIS)
-        scrubbing = false
+    val animate = rememberWatchAnimationsOn()
+    fun jumpTo(item: Int) {
+        scope.launch { if (animate) listState.animateScrollToItem(item) else listState.scrollToItem(item) }
+    }
+    // The rail of letters beside the crown while the list scrolls (by touch or crown) and a moment after.
+    val letterNow by remember(headers, listState) { derivedStateOf { letterAt(headers, listState.centerItemIndex) } }
+    var railShown by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collectLatest { scrolling ->
+            if (scrolling) {
+                railShown = true
+            } else {
+                delay(RAIL_HIDE_MILLIS)
+                railShown = false
+            }
+        }
     }
     fun open(contact: SyncedContact) {
         if (looking != null) return
@@ -129,41 +144,17 @@ fun AllContactsScreen(onDestination: (Place) -> Unit) {
             if (found != null) onDestination(found) else notFound = notFound + key
         }
     }
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    val toIndex = stringResource(R.string.r31wear_to_letter_index)
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
         Box(modifier = Modifier.fillMaxSize()) {
+            // An ordinary list (r31wear): touch and crown both scroll it to its end.
             ScalingLazyColumn(
                 state = listState,
                 contentPadding = contentPadding,
-                // The crown scrubs through the letters instead of scrolling.
-                rotaryScrollableBehavior = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .fadeUnderTimeText(contentPadding.calculateTopPadding())
-                    .onRotaryScrollEvent { event ->
-                        if (headers.isEmpty()) return@onRotaryScrollEvent false
-                        if (!scrubbing) {
-                            // Starts at the letter in the middle of the screen.
-                            val centre = listState.centerItemIndex
-                            scrubIndex = headers.indexOfLast { it.second <= centre }.coerceAtLeast(0)
-                            turned = 0f
-                            scrubbing = true
-                        }
-                        turned += event.verticalScrollPixels
-                        val steps = (turned / SCRUB_PIXELS_PER_LETTER).toInt()
-                        if (steps != 0) {
-                            turned -= steps * SCRUB_PIXELS_PER_LETTER
-                            val next = (scrubIndex + steps).coerceIn(0, headers.lastIndex)
-                            if (next != scrubIndex) {
-                                scrubIndex = next
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { listState.scrollToItem(headers[next].second) }
-                            }
-                        }
-                        lastTurn = System.nanoTime()
-                        true
-                    }
-                    .crownFocus()
-                    .focusable(),
+                    .crownFocus(),
             ) {
                 item { ListHeader { Text(stringResource(R.string.contacts)) } }
                 item {
@@ -185,8 +176,39 @@ fun AllContactsScreen(onDestination: (Place) -> Unit) {
                     item { SmallAction(stringResource(R.string.clear_search), onClick = { filter = "" }, icon = R.drawable.ic_close) }
                 }
                 if (shown.isEmpty()) item { Note(stringResource(R.string.no_contact_found)) }
+                indexRows.forEach { row ->
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(INDEX_GAP, Alignment.CenterHorizontally),
+                        ) {
+                            for (letter in row) {
+                                val shownLetter = groups[letter].first.toString()
+                                Box(
+                                    modifier = Modifier
+                                        .size(INDEX_KEY)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .clickable(role = Role.Button) { jumpTo(headers[letter]) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(shownLetter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
                 groups.forEach { (letter, members) ->
-                    item { ListHeader { Text(letter.toString()) } }
+                    item {
+                        // A tap on the letter goes back to the index (where there is one).
+                        ListHeader(
+                            modifier = if (indexRows.isNotEmpty()) {
+                                Modifier.clickable(onClickLabel = toIndex, role = Role.Button) { jumpTo(lead) }
+                            } else {
+                                Modifier
+                            },
+                        ) { Text(letter.toString()) }
+                    }
                     items(members) { contact ->
                         val key = ContactUsage.keyOf(contact)
                         ContactButton(
@@ -201,24 +223,24 @@ fun AllContactsScreen(onDestination: (Place) -> Unit) {
                     }
                 }
             }
+            // The rail of letters at the edge beside the crown (r30wear): the current one in lime; shown only, not touched.
+            val current = letterNow
             AnimatedVisibility(
-                visible = scrubbing && scrubIndex in headers.indices,
+                visible = railShown && current in headers.indices && headers.size > 1,
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.Center),
+                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(SCRUB_BADGE_SIZE)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        headers.getOrNull(scrubIndex)?.first?.toString() ?: "",
-                        style = MaterialTheme.typography.displayLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    for (index in letterWindow(headers.size, current, RAIL_LETTERS)) {
+                        Text(
+                            groups[index].first.toString(),
+                            fontSize = if (index == current) 15.sp else 11.sp,
+                            fontWeight = if (index == current) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (index == current) Brand.Lime else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -237,7 +259,13 @@ private fun folded(text: String): String =
 
 private val MARKS = Regex("\\p{M}+")
 
-// Crown pixels per letter: about one notch of a rotating bezel.
-private const val SCRUB_PIXELS_PER_LETTER = 40f
-private const val SCRUB_HIDE_MILLIS = 900L
-private val SCRUB_BADGE_SIZE = 76.dp
+// How long the rail of letters stays after the list stopped.
+private const val RAIL_HIDE_MILLIS = 900L
+
+// The keys of the letter index: their size, the room between them and how many in a row.
+private val INDEX_KEY = 36.dp
+private val INDEX_GAP = 6.dp
+private const val INDEX_PER_ROW = 4
+
+// How many letters the rail beside the crown shows at once.
+private const val RAIL_LETTERS = 7

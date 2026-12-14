@@ -49,4 +49,27 @@ class MapLifeTest {
         assertFalse(MapAlive.alive(first))
         assertTrue(MapAlive.alive(second))
     }
+
+    // rv98: opening the setup (or "Deine Region" after an update) over the running app took the app
+    // with its drawing map out at once; the walkthrough crashed in MapRenderer::render (#284).
+    @Test
+    fun theMapRestsBeforeTheAppGivesWayToAnotherScreen() {
+        assertEquals(AppScreen.Setup, appScreen(setupOpen = true, upgradeOpen = true))
+        assertEquals(AppScreen.RegionUpgrade, appScreen(setupOpen = false, upgradeOpen = true))
+        assertEquals(AppScreen.App, appScreen(setupOpen = false, upgradeOpen = false))
+        // Asked for: the map rests in that same frame ...
+        assertTrue(mapRestsFor(AppScreen.Setup))
+        assertTrue(mapRestsFor(AppScreen.RegionUpgrade))
+        assertFalse(mapRestsFor(AppScreen.App))
+        // ... while the app stays on screen for that frame.
+        assertEquals(AppScreen.App, screenToShow(shown = AppScreen.App, wanted = AppScreen.Setup))
+        assertEquals(AppScreen.App, screenToShow(shown = AppScreen.App, wanted = AppScreen.RegionUpgrade))
+        // Then the other screen; every other change (back to the app, setup to the screen after an update) at once.
+        assertEquals(AppScreen.Setup, screenToShow(shown = AppScreen.Setup, wanted = AppScreen.Setup))
+        assertEquals(AppScreen.App, screenToShow(shown = AppScreen.Setup, wanted = AppScreen.App))
+        assertEquals(AppScreen.App, screenToShow(shown = AppScreen.RegionUpgrade, wanted = AppScreen.App))
+        assertEquals(AppScreen.RegionUpgrade, screenToShow(shown = AppScreen.Setup, wanted = AppScreen.RegionUpgrade))
+        // A hidden map rests whatever its screen does.
+        assertEquals(MapRunLevel.Idle, wantedMapRun(shown = !mapRestsFor(AppScreen.Setup), destroyed = false, started = true, resumed = true))
+    }
 }

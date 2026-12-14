@@ -34,3 +34,16 @@ fun changeNear(journey: Journey, nowMillis: Long, windowMillis: Long = FASTER_NE
 /** How long (ms) the watch waits between two searches: [changeIsNear] and [foreground] keep the short pace. */
 fun fasterRoundMillis(changeIsNear: Boolean, foreground: Boolean): Long =
     if (changeIsNear && foreground) FASTER_NEAR_ROUND_MILLIS else FASTER_CALM_ROUND_MILLIS
+
+/** "Jede Minute zählt" asks for the live times of the followed trip at most this often (ms). */
+const val EVERY_MINUTE_MIN_REFRESH_MILLIS = 15_000L
+
+/**
+ * The wait (ms) before the next refresh of the live times of the followed trip: [millis] as
+ * usual, half of it with "Jede Minute zählt" ([everyMinute]) but not below
+ * [EVERY_MINUTE_MIN_REFRESH_MILLIS] (a wait already shorter stays as it is). Only for the
+ * loops that run while the trip does (the trip service, the companion in front): the battery
+ * rule allows nothing else.
+ */
+fun everyMinuteRefreshMillis(millis: Long, everyMinute: Boolean): Long =
+    if (everyMinute) maxOf(millis / 2, minOf(millis, EVERY_MINUTE_MIN_REFRESH_MILLIS)) else millis

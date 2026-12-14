@@ -76,12 +76,63 @@ object WalkAccess {
      * What of a walk to keep when fresh live data comes for it while its way stays the known one
      * ([known]): the way, the target and the exit belong together, so they are taken as one,
      * from [known]; only where [known] was never led anywhere (no target, no exit; the station
-     * data was not there yet) and [fresh] was, from [fresh]. Rides keep the known way as before.
+     * data was not there yet) and [fresh] was, from [fresh], and where [fresh] takes a door
+     * learned since to be the shorter one, but not once the walk has begun by [now] (null: no
+     * time known): a door that changes under the traveller's feet would read as a mistake.
+     * Rides keep the known way as before.
      */
-    fun keptWay(fresh: Leg, known: Leg): Leg = when {
-        !fresh.walking || !known.walking -> fresh.copy(path = known.path)
+    fun keptWay(fresh: Leg, known: Leg, now: java.time.OffsetDateTime? = null): Leg = when {
+        // rv140: a fresh ride without its way (a refresh without polylines) cannot tell the side of the
+        // street its stops are on: it keeps the stop positions chosen with the way, unless the
+        // provider names another position number since.
+        !fresh.walking || !known.walking -> fresh.copy(
+            path = known.path,
+            boardingSpot = keptSpot(fresh, known, fresh.boardingSpot, known.boardingSpot),
+            alightingSpot = keptSpot(fresh, known, fresh.alightingSpot, known.alightingSpot),
+        )
         known.walkTarget == null && known.walkExit == null && (fresh.walkTarget != null || fresh.walkExit != null) -> fresh
+        // A door the real ways have shown to be shorter since (see ExitContest.kt): the fresh walk, led through it,
+        // as one. Only for a walk known as a straight line, whose way comes from the foot router by its ends.
+        known.path.size == 2 && notBegun(known, now) && learnedSince(fresh.walkExit, known.walkExit) -> fresh
+        known.path.size == 2 && notBegun(known, now) && learnedSince(fresh.walkTarget, known.walkTarget) -> fresh
         else -> fresh.copy(path = known.path, walkTarget = known.walkTarget, walkExit = known.walkExit)
+    }
+
+    // The stop position of a ride with a fresh answer: [known] where the fresh ride has no way and the known one had, and
+    // the fresh one carries no other number.
+    private fun keptSpot(fresh: Leg, known: Leg, freshSpot: WalkTarget?, knownSpot: WalkTarget?): WalkTarget? =
+        if (knownSpot != null && fresh.path.isEmpty() && known.path.isNotEmpty() && (freshSpot == null || freshSpot.label == knownSpot.label)) {
+            knownSpot
+        } else {
+            freshSpot
+        }
+
+    // True where the walk [walk] has not begun by [now] (or no time is given).
+    private fun notBegun(walk: Leg, now: java.time.OffsetDateTime?): Boolean = now == null || walk.departure.isAfter(now)
+
+    // True where the fresh walk is led through another door than the known one, one learned by the real ways.
+    private fun learnedSince(fresh: WalkTarget?, known: WalkTarget?): Boolean =
+        fresh != null && known != null && fresh.kind == WalkTargetKind.Entrance && fresh.position != known.position &&
+            ExitMemory.isLearned(fresh.position)
+
+    /**
+     * The legs of a journey with fresh live data ([fresh]) and the ways known for them ([known],
+     * leg by leg, see [keptWay]). A walk to a bus or tram and the ride after it name one stop
+     * position: where the fresh ride is boarded at another one than the kept walk leads to (the
+     * provider named another position since), the walk leads to the ride's. A door learned since
+     * is taken only for a walk not begun by [now] (see [keptWay]).
+     */
+    fun keptWays(fresh: List<Leg>, known: List<Leg>, now: java.time.OffsetDateTime? = java.time.OffsetDateTime.now()): List<Leg> {
+        val kept = fresh.mapIndexed { index, leg -> known.getOrNull(index)?.let { keptWay(leg, it, now) } ?: leg }.toMutableList()
+        for (index in 0 until kept.size - 1) {
+            val walk = kept[index]
+            val ride = kept[index + 1]
+            val target = walk.walkTarget ?: continue
+            val spot = ride.boardingSpot ?: continue
+            if (!walk.walking || ride.walking || target.kind != WalkTargetKind.StopPosition || target.position == spot.position) continue
+            kept[index] = walk.copy(walkTarget = spot, path = if (walk.path.size >= 2) walk.path.dropLast(1) + spot.position else walk.path)
+        }
+        return kept
     }
 
     /** The distance from [point] to [path] in metres and the metres along [path] to its nearest point. */

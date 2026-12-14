@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r38wlevel_hint_buffer">%1$d′ Puffer je Umstieg</string>
+    <string name="r38wlevel_hint_tight">auch knappe Anschlüsse</string>
+    <string name="r38wlevel_hint_sprint">jeder Anschluss, Rennen inklusive</string>
+    <string name="r38wlevel_picker_spoken">Umstiegsstufe: %1$s. Krone drehen oder auf den Bogen tippen.</string>
+</resources>

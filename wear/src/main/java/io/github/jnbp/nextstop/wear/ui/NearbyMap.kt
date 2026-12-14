@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import androidx.compose.ui.graphics.StrokeCap
+import io.github.jnbp.nextstop.wear.data.lineArgb
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -33,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -60,11 +61,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+import androidx.wear.compose.foundation.AmbientMode
+import androidx.wear.compose.foundation.LocalAmbientModeManager
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import android.util.Log
 import kotlin.coroutines.cancellation.CancellationException
@@ -101,6 +105,9 @@ private val mapClient = BvgClient()
  * A stop of the map with where it lies from the centre of the load, in metres east and north
  * (for distances), and in Web Mercator units (for drawing, as the map picture of the phone).
  */
+// The most line strokes under a stop sign of the map.
+private const val MAP_LINE_STROKES = 5
+
 private class MapStop(val place: Place, val east: Double, val north: Double, val x: Double, val y: Double)
 
 /** Metres east and north of ([latitude0], [longitude0]): flat, good enough for the surroundings. */
@@ -123,7 +130,7 @@ private fun mapStopsOf(centre: Position, places: List<Place>): List<MapStop> = p
 
 /**
  * The map of the surroundings, north up: the stops nearby (from the BVG nearby request,
- * Transitous when BVG fails) as "H" signs and the user as a blue dot, with a scale bar. Under
+ * Transitous when BVG fails) as "H" signs and the user as a blue dot in a faint distance ring. Under
  * them the map picture the phone draws for the view (see [rememberMapImage]); without the
  * phone a sketch on black. The crown
  * and a pinch zoom, a drag moves it, a double tap centres it on the user again. A tap on
@@ -134,6 +141,8 @@ private fun mapStopsOf(centre: Position, places: List<Place>): List<MapStop> = p
 @Composable
 fun MapScreen(onStop: (Place) -> Unit) {
     val context = LocalContext.current
+    // rv142: "Karte heller anzeigen" while the map is in front (the manager only read: this page does not ask for always-on).
+    MapBrightnessEffect(ambient = LocalAmbientModeManager.current?.currentAmbientMode is AmbientMode.Ambient)
     // Where the stops were loaded around (the origin of the map), the latest position, the stops.
     var centre by remember { mutableStateOf<Position?>(null) }
     var own by remember { mutableStateOf<Position?>(null) }
@@ -218,7 +227,7 @@ fun MapScreen(onStop: (Place) -> Unit) {
     val origin = centre
     if (origin == null || stops.isEmpty()) {
         val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-        ScreenScaffold(scrollState = listState) { contentPadding ->
+        ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
             ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
                 item { ListHeader { Text(stringResource(R.string.map)) } }
                 if (loading) {
@@ -376,10 +385,12 @@ private fun StopsMap(
     }
     val mapImage = rememberMapImage(MAP_IMAGE_SLOT, view)
     val image = mapImage.image
+    // r39wui: the credit of the map data (see MapCredit.kt), its five seconds from when the
+    // map picture (the OpenStreetMap data) is there; at the bottom edge under the foot (rv142, MapCreditEdge).
+    val credit = rememberMapCredit(pictured = image != null)
     // On the light map dark ink; on the dark map and on black (the sketch) the ink of the theme.
     val lightMap = image != null && !image.frame.dark
     val ink = if (lightMap) MAP_INK else MaterialTheme.colorScheme.onSurface
-    val attribution = stringResource(R.string.map_attribution)
     // The hint at the foot, whole inside the round screen: raised a little where needed, else smaller.
     val hint = stringResource(R.string.map_hint)
     val hintStyle = MaterialTheme.typography.labelSmall
@@ -397,6 +408,7 @@ private fun StopsMap(
                     .onSizeChanged { canvasSize = it }
                     .onRotaryScrollEvent { event ->
                         val before = span
+                        credit.touched()
                         span = (span * exp(event.verticalScrollPixels / ROTARY_PIXELS_PER_E)).coerceIn(MIN_SPAN, MAX_SPAN)
                         // A tick of the haptics per notch of the crown, none at the ends of the zoom (#144).
                         val (notches, rest) = MapZoom.notches(crownRest + event.verticalScrollPixels)
@@ -427,6 +439,7 @@ private fun StopsMap(
                                     moving = zoomMotion > viewConfiguration.touchSlop || panSum.getDistance() > viewConfiguration.touchSlop
                                 }
                                 if (moving) {
+                                    credit.touched()
                                     val perUnit = pixelsPerUnit(span, viewY, size.width, size.height)
                                     viewX -= pan.x / perUnit
                                     viewY -= pan.y / perUnit
@@ -439,12 +452,14 @@ private fun StopsMap(
                     .pointerInput(origin) {
                         detectTapGestures(
                             onDoubleTap = {
+                                credit.touched()
                                 ownState.value?.let { position ->
                                     viewX = WebMercator.x(position.longitude)
                                     viewY = WebMercator.y(position.latitude)
                                 }
                             },
                             onTap = { tap ->
+                                credit.touched()
                                 val perUnit = pixelsPerUnit(span, viewY, size.width, size.height)
                                 fun distance(stop: MapStop): Double {
                                     val dx = size.width / 2.0 + (stop.x - viewX) * perUnit - tap.x
@@ -469,13 +484,14 @@ private fun StopsMap(
                 )
                 // The map of the phone below everything, in the same projection.
                 image?.let { drawMapImage(it, viewX, viewY, perUnit) }
-                // A faint ring around the user at the length of the scale bar, for a feel of distance.
+                // A faint ring around the user at a round length (about a third of the radius), for a feel of distance.
                 val bar = scaleBarMetres(span)
                 val ownAt = own?.let { project(WebMercator.x(it.longitude), WebMercator.y(it.latitude)) }
                 ownAt?.let {
                     drawCircle(ink.copy(alpha = 0.15f), radius = (bar / metresPerPixel).toFloat(), center = it, style = Stroke(1.dp.toPx()))
                 }
-                // The stops: "H" signs, the chosen one larger and ringed white.
+                // The stops: "H" signs (a yellow disc with a green H, no green ring since r40wear),
+                // the chosen one larger and ringed white.
                 val sign = textMeasurer.measure("H", TextStyle(color = signGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold))
                 stops.forEach { stop ->
                     val at = project(stop.x, stop.y)
@@ -484,34 +500,29 @@ private fun StopsMap(
                     val radius = (if (on) 10.dp else 8.dp).toPx()
                     if (on) drawCircle(Color.White, radius = radius + 2.dp.toPx(), center = at)
                     drawCircle(signYellow, radius = radius, center = at)
-                    drawCircle(signGreen, radius = radius, center = at, style = Stroke(1.5.dp.toPx()))
                     drawText(sign, topLeft = Offset(at.x - sign.size.width / 2f, at.y - sign.size.height / 2f))
+                    // Its lines as small strokes in their colours under the sign (r30wear), at most five.
+                    val lines = stop.place.lines.take(MAP_LINE_STROKES)
+                    if (lines.isNotEmpty()) {
+                        val stroke = 5.dp.toPx()
+                        val gap = 1.5.dp.toPx()
+                        val width = lines.size * stroke + (lines.size - 1) * gap
+                        val y = at.y + radius + 3.dp.toPx()
+                        lines.forEachIndexed { index, line ->
+                            val x = at.x - width / 2 + index * (stroke + gap)
+                            drawLine(Color(lineArgb(line.name, line.product)), Offset(x, y), Offset(x + stroke, y), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                    }
                 }
                 // The user.
                 ownAt?.let {
                     drawCircle(Color.White, radius = 7.dp.toPx(), center = it)
                     drawCircle(if (lightMap) OWN_BLUE_ON_MAP else OWN_BLUE, radius = 5.dp.toPx(), center = it)
                 }
-                // North up: a small arrow at the top, the scale bar below it; both below the
-                // time of the watch at the top edge, so they do not run into it.
-                val top = NORTH_TOP.toPx()
-                val arrow = Path().apply {
-                    moveTo(size.width / 2, top - 7.dp.toPx())
-                    lineTo(size.width / 2 - 5.dp.toPx(), top + 4.dp.toPx())
-                    lineTo(size.width / 2 + 5.dp.toPx(), top + 4.dp.toPx())
-                    close()
-                }
-                drawPath(arrow, ink)
-                val barPixels = (bar / metresPerPixel).toFloat()
-                val barY = top + 16.dp.toPx()
-                val left = size.width / 2 - barPixels / 2
-                drawLine(ink, Offset(left, barY), Offset(left + barPixels, barY), strokeWidth = 2.dp.toPx())
-                drawLine(ink, Offset(left, barY - 3.dp.toPx()), Offset(left, barY + 3.dp.toPx()), strokeWidth = 2.dp.toPx())
-                drawLine(ink, Offset(left + barPixels, barY - 3.dp.toPx()), Offset(left + barPixels, barY + 3.dp.toPx()), strokeWidth = 2.dp.toPx())
-                val label = textMeasurer.measure(distanceLabel(bar), TextStyle(color = ink, fontSize = 10.sp))
-                drawText(label, topLeft = Offset(size.width / 2 - label.size.width / 2f, barY + 3.dp.toPx()))
-                // The map data is OpenStreetMap's (tiles of OpenFreeMap): named on the map.
-                image?.let { drawMapAttribution(textMeasurer.measureAttribution(attribution, dark = it.frame.dark), dark = it.frame.dark) }
+                // r39wui: no north arrow and no scale bar any more. The map is always north up
+                // (it does not turn), so the arrow said nothing, and the bar ("200 m") under it
+                // read as "200 m to the north". The faint ring above keeps the feel of distance;
+                // the chosen stop says how far it is.
             }
             // The chosen stop by name with its distance: a tap opens its departures.
             Column(
@@ -522,6 +533,7 @@ private fun StopsMap(
             ) {
                 // While the phone has sent no picture: how it is coming along, not a silent sketch.
                 if (image == null) MapImageStatusLine(mapImage.status, modifier = Modifier.padding(bottom = 4.dp), onRetry = mapImage.retry)
+                // The map data is OpenStreetMap's (tiles of OpenFreeMap): named at the foot (r39wui).
                 if (chosen != null) {
                     val distance = own?.let { position ->
                         val east = chosen.east - eastOf(origin.latitude, origin.longitude, position.longitude)
@@ -535,6 +547,8 @@ private fun StopsMap(
                         primary = true,
                         compact = true,
                     )
+                    // Its lines under the pill (r30wear), as many as fit, the rest "+N".
+                    if (chosen.place.lines.isNotEmpty()) BadgeRow(chosen.place.lines, modifier = Modifier.padding(top = 3.dp))
                 } else {
                     // A short hint, narrow enough for the bottom of a round screen, that fades
                     // out after a few seconds; it shows again when a chosen stop is let go.
@@ -561,6 +575,8 @@ private fun StopsMap(
                     }
                 }
             }
+            // The credit, once faded the (i), small at the bottom edge under the foot (rv142; before: the (i) at the right edge).
+            MapCreditEdge(credit, visible = image != null)
         }
     }
 }
@@ -606,7 +622,7 @@ private fun fitSpan(origin: Position, own: Position?, stops: List<MapStop>): Dou
     return (reach * 1.3).coerceIn(MIN_SPAN, MAX_SPAN)
 }
 
-/** A round length for the scale bar: about a third of the radius of the screen. */
+/** A round length for the distance ring around the user: about a third of the radius of the screen. */
 private fun scaleBarMetres(span: Double): Double {
     val wanted = span / 2.5
     return SCALE_STEPS.lastOrNull { it <= wanted } ?: SCALE_STEPS.first()
@@ -640,19 +656,21 @@ private val HIT_RADIUS = 22.dp
 
 // Drags that start in this part of the width at the left edge go back, not move the map.
 private const val EDGE_FRACTION = 0.15f
+// The round lengths of the distance ring.
 private val SCALE_STEPS = listOf(10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0)
 private const val METRES_PER_DEGREE = 111_320.0
 private val OWN_BLUE = Color(0xFF4FC3F7)
 
-// On the light map of the phone: a deeper blue for the user, dark grey for arrow and scale.
+// On the light map of the phone: a deeper blue for the user, dark grey for the distance ring.
 private val OWN_BLUE_ON_MAP = Color(0xFF1E88E5)
 private val MAP_INK = Color(0xFF37474F)
 
 // The hint at the foot of the map fades out after this long.
 private const val HINT_MILLIS = 4_000L
 
+
 // The foot of the map: the chosen stop's chip and the hint, above the lowest point of the screen.
-private val FOOT_BOTTOM = 14.dp
+private val FOOT_BOTTOM = MAP_CREDIT_CLEAR
 private val MAX_HINT_BOTTOM = 26.dp
 private val HINT_PAD = 8.dp
 private val HINT_MARGIN = 4.dp
@@ -667,5 +685,3 @@ private const val MAX_MAP_STOPS = 300
 // The slot of the map pictures of this page (see MapImages).
 private const val MAP_IMAGE_SLOT = "map"
 
-// The top of the north arrow's base line: below the time text of the watch.
-private val NORTH_TOP = 44.dp

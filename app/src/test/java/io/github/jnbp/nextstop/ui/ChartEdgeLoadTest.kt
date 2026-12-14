@@ -2,7 +2,6 @@ package io.github.jnbp.nextstop.ui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -135,12 +134,80 @@ class ChartEdgeLoadTest {
     }
 
     @Test
-    fun theNoteAtTheEdgeAfterALoad() {
-        assertNull(edgeNoteOf(PageOutcome.Added, edgeBefore = "a", edgeNow = "z"))
-        // Added, but the filters hide every new one: nothing changed at the edge.
-        assertEquals(EdgeNote.Hidden, edgeNoteOf(PageOutcome.Added, edgeBefore = "a", edgeNow = "a"))
-        assertEquals(EdgeNote.Nothing, edgeNoteOf(PageOutcome.Nothing, "a", "a"))
-        assertEquals(EdgeNote.Failed, edgeNoteOf(PageOutcome.Failed, "a", "a"))
-        assertEquals(EdgeNote.End, edgeNoteOf(PageOutcome.End, "a", "a"))
+    fun aNewJourneyCountsAtTheEdgeOnlyBeyondIt() {
+        val before = setOf("a", "b", "c")
+        // Behind the last one: news at the end.
+        assertTrue(newAtEdge(before, "c", listOf("a", "b", "c", "d"), later = true))
+        // Put in the middle of the row (another level's page of an earlier hour): none at the end.
+        assertFalse(newAtEdge(before, "c", listOf("a", "x", "b", "c"), later = true))
+        assertFalse(newAtEdge(before, "c", listOf("a", "b", "c"), later = true))
+        // In front of the first one: news at the start, not at the end.
+        assertTrue(newAtEdge(before, "a", listOf("z", "a", "b", "c"), later = false))
+        assertFalse(newAtEdge(before, "c", listOf("z", "a", "b", "c"), later = true))
+        // The edge journey itself went (a filter, the clock): any new one counts.
+        assertTrue(newAtEdge(before, "c", listOf("a", "b", "x"), later = true))
+        assertFalse(newAtEdge(before, "c", listOf("a", "b"), later = true))
+    }
+
+    @Test
+    fun aPageWithNothingNewAtTheEdgeIsFollowedByTheNextOneQuietly() {
+        // The bug of 0.3.1: a fling to the end loaded a page whose journeys were all hidden, and
+        // the chart told the user to pull again although nobody pulled.
+        for (outcome in listOf(PageOutcome.Added, PageOutcome.Nothing)) {
+            for (chained in 0 until EDGE_CHAIN_PAGES) {
+                assertEquals(EdgeFollowUp(true, null), edgeFollowUp(outcome, newShown = false, pulled = false, chained = chained))
+                assertEquals(EdgeFollowUp(true, null), edgeFollowUp(outcome, newShown = false, pulled = true, chained = chained))
+            }
+        }
+    }
+
+    @Test
+    fun aReachedEdgeNeverAsksForAPull() {
+        // Only hidden journeys after the whole chain: said, with the hint to swipe on, not to pull.
+        assertEquals(EdgeFollowUp(false, EdgeNote.HiddenSwipe), edgeFollowUp(PageOutcome.Added, newShown = false, pulled = false, chained = EDGE_CHAIN_PAGES))
+        assertEquals(EdgeFollowUp(false, null), edgeFollowUp(PageOutcome.Nothing, newShown = false, pulled = false, chained = EDGE_CHAIN_PAGES))
+    }
+
+    @Test
+    fun aSwipeThatRunsIntoTheEdgeIsNoPull() {
+        // The bug of r38chart: a swipe at the edge while the pages came (after the app was back
+        // from Home, with the chain still on its way) made the chain ask for another pull.
+        assertFalse(pullOnPurpose(startedAtEdge = true, pageOnItsWay = true))
+        // A fast swipe pulls past the edge before the edge counts as reached.
+        assertFalse(pullOnPurpose(startedAtEdge = false, pageOnItsWay = false))
+        assertFalse(pullOnPurpose(startedAtEdge = false, pageOnItsWay = true))
+        // A drag from the edge with nothing on its way is a pull on purpose.
+        assertTrue(pullOnPurpose(startedAtEdge = true, pageOnItsWay = false))
+    }
+
+    @Test
+    fun aChainThatEndsAfterHomeDoesNotAskToSwipeOn() {
+        // Left with Home while the pages came: on return the hint to swipe on is about nothing the user did.
+        assertEquals(null, edgeNoteAfter(EdgeNote.HiddenSwipe, away = true))
+        assertEquals(EdgeNote.HiddenSwipe, edgeNoteAfter(EdgeNote.HiddenSwipe, away = false))
+        // A failure and the end are still said.
+        assertEquals(EdgeNote.Failed, edgeNoteAfter(EdgeNote.Failed, away = true))
+        assertEquals(EdgeNote.End, edgeNoteAfter(EdgeNote.End, away = true))
+        assertEquals(null, edgeNoteAfter(null, away = true))
+    }
+
+    @Test
+    fun aPulledEdgeSaysSoOnceTheChainRanOut() {
+        assertEquals(EdgeFollowUp(false, EdgeNote.Hidden), edgeFollowUp(PageOutcome.Added, newShown = false, pulled = true, chained = EDGE_CHAIN_PAGES))
+        assertEquals(EdgeFollowUp(false, EdgeNote.Nothing), edgeFollowUp(PageOutcome.Nothing, newShown = false, pulled = true, chained = EDGE_CHAIN_PAGES))
+    }
+
+    @Test
+    fun newJourneysAtTheEdgeEndTheChainSilently() {
+        assertEquals(EdgeFollowUp(false, null), edgeFollowUp(PageOutcome.Added, newShown = true, pulled = true, chained = 0))
+        assertEquals(EdgeFollowUp(false, null), edgeFollowUp(PageOutcome.Added, newShown = true, pulled = false, chained = 2))
+    }
+
+    @Test
+    fun failureAndEndAreAlwaysSaid() {
+        for (pulled in listOf(false, true)) {
+            assertEquals(EdgeFollowUp(false, EdgeNote.Failed), edgeFollowUp(PageOutcome.Failed, false, pulled, 0))
+            assertEquals(EdgeFollowUp(false, EdgeNote.End), edgeFollowUp(PageOutcome.End, false, pulled, 1))
+        }
     }
 }

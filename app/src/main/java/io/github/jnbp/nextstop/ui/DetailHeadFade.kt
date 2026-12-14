@@ -65,13 +65,40 @@ private class HeadFadeProbe(
         }
         if (own == Int.MIN_VALUE || headIndex < 0 || height <= 0f) return false
         if (!headCoversContent(headIndex, headOffset, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)) return false
-        val zeroAt = headOffset + headSize / 2f
-        val oneAt = headOffset + headSize + clear
+        // rv99: where the end of its card has taken the head up (see cardEndLift).
+        val lift = cardEndLift(items, headIndex, headOffset + headSize, headType)
+        val zeroAt = headOffset + headSize / 2f - lift
+        val oneAt = headOffset + headSize + clear - lift
         // The item starts below the band: nothing of it fades.
         if (own >= oneAt) return false
         zero = zeroAt - own
         band = oneAt - zeroAt
         return band > 0f
+    }
+
+    /**
+     * r62: the opacity of the item as one piece beneath the pinned head (see wholeUnderHeadAlpha):
+     * 1 where no head covers content or the item lies [clearWhole] or more below it.
+     */
+    fun wholeAlpha(clearWhole: Float): Float {
+        val items = list.layoutInfo.visibleItemsInfo
+        var own = Int.MIN_VALUE
+        var headIndex = -1
+        var headOffset = 0
+        var headSize = 0
+        for (i in items.indices) {
+            val item = items[i]
+            if (own == Int.MIN_VALUE && item.key == key) own = item.offset
+            if (headIndex < 0 && item.contentType == headType && item.offset <= 0) {
+                headIndex = item.index
+                headOffset = item.offset
+                headSize = item.size
+            }
+        }
+        if (own == Int.MIN_VALUE || headIndex < 0) return 1f
+        if (!headCoversContent(headIndex, headOffset, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)) return 1f
+        val lift = cardEndLift(items, headIndex, headOffset + headSize, headType)
+        return wholeUnderHeadAlpha(own.toFloat(), headOffset + headSize - lift, clearWhole)
     }
 
     /** The mask over the band: transparent at its top, opaque at its bottom and below (underHeadAlpha, linear). */
@@ -111,5 +138,21 @@ internal fun rememberHeadFade(list: LazyListState, key: Any, headType: Any): Mod
             }
             // The content in a layer of its own: redrawing the mask does not draw it anew.
             .graphicsLayer()
+    }
+}
+
+// r62: a row that fades as one piece is gone once its top reaches the head, fully there this far below it.
+private val WHOLE_FADE_CLEAR = 24.dp
+
+/**
+ * r62: the modifier of the item [key] of [list] that fades out as one piece beneath a pinned head
+ * (see wholeUnderHeadAlpha), for a row that must never show cut by the head; read while drawing.
+ */
+@Composable
+internal fun rememberWholeHeadFade(list: LazyListState, key: Any, headType: Any): Modifier {
+    val clear = with(LocalDensity.current) { WHOLE_FADE_CLEAR.toPx() }
+    return remember(list, key, headType, clear) {
+        val probe = HeadFadeProbe(list, key, headType, 0f)
+        Modifier.graphicsLayer { alpha = probe.wholeAlpha(clear) }
     }
 }

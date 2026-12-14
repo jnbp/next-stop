@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: the chart selection of the open search as JSON (see SelectionCapture.kt). -->
+    <string name="r47fix_selection_copy">Copy chart selection</string>
+    <string name="r47fix_selection_copy_text">Every journey of the open search with its times, lines and trips, the departures boards, the settings and why each column shows or is hidden, as JSON to the clipboard. Nothing is sent.</string>
+    <string name="r47fix_selection_copied">Chart selection copied</string>
+    <string name="r47fix_selection_none">No search shown yet</string>
+    <string name="r47fix_selection_copied_less">Chart selection copied, without some details because of its size</string>
+    <string name="r47fix_selection_too_large">The search is too large for the clipboard</string>
+    <string name="r47fix_selection_failed">The chart selection could not be copied</string>
+</resources>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings > Advanced > Data sources: realtime part. -->
+    <string name="r30src_large_hint">Large file for all of Germany (several 10 MB per download): off by default, only over Wi-Fi.</string>
+    <string name="r30src_timetable">Timetable and search</string>
+    <string name="r30src_realtime">Realtime</string>
+    <string name="r30src_realtime_text">No order here: for each ride the most recent plausible value wins.</string>
+    <string name="r30src_group_berlin">Berlin and Brandenburg</string>
+    <string name="r30src_group_open">Open feeds of other regions</string>
+    <string name="r30src_group_efa">Transit associations (EFA)</string>
+    <string name="r30src_group_notices">Disruptions</string>
+    <string name="r30src_official">official</string>
+    <string name="r30src_unofficial">unofficial</string>
+    <string name="r30src_credit_efa">%1$s · no open licence</string>
+    <string name="r30src_group_own_key">With your own key</string>
+    <string name="r30src_rmv_title">RMV (HAFAS)</string>
+    <string name="r30src_rmv_text">Rhein-Main-Verkehrsverbund, official API. Your own key, kept on this device only. Not asked yet: the key is kept until the connection is checked.</string>
+</resources>

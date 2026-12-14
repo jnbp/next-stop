@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The connection as a text to share (journeyPlainText): date, duration, changes, rides and walks. -->
+    <string name="share_text_date_pattern">EEEE, d MMM</string>
+    <string name="share_text_minutes">%1$d min</string>
+    <string name="share_text_hours">%1$d h</string>
+    <string name="share_text_hours_minutes">%1$d h %2$d min</string>
+    <string name="share_text_no_change">no changes</string>
+    <string name="share_text_one_change">1 change</string>
+    <string name="share_text_changes">%1$d changes</string>
+    <string name="share_text_departs">%1$s from %2$s</string>
+    <string name="share_text_arrives">%1$s at %2$s</string>
+    <string name="share_text_walk_to_stop">%1$s walk to %2$s</string>
+    <string name="share_text_walk_to_line">%1$s walk to the %2$s</string>
+    <string name="share_text_walk_to_end">%1$s walk to the destination</string>
+    <string name="share_text_cycle_to_stop">%1$s by bike to %2$s</string>
+    <string name="share_text_cycle_to_line">%1$s by bike to the %2$s</string>
+    <string name="share_text_cycle_to_end">%1$s by bike to the destination</string>
+    <string name="share_text_stay_seated">Stay seated, continues as %1$s</string>
+    <string name="share_text_rail_replacement_for">rail replacement for %1$s</string>
+</resources>

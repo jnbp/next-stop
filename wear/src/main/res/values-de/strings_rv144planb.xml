@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv144watchplanb: Plan B of the phone under the next change of the watch's overview. -->
+    <string name="rv144_head_full">Plan B · ab %1$s · %2$s</string>
+    <string name="rv144_head_short">Plan B · ab %1$s</string>
+    <string name="rv144_head_plain">Plan B</string>
+    <plurals name="rv144_ways">
+        <item quantity="one">%d Weg</item>
+        <item quantity="other">%d Wege</item>
+    </plurals>
+    <string name="rv144_age_now">jetzt</string>
+    <string name="rv144_age_seconds">vor %1$d s</string>
+    <string name="rv144_age_minutes">vor %1$d min</string>
+    <string name="rv144_show">Plan B zeigen</string>
+    <string name="rv144_hide">Plan B verbergen</string>
+    <string name="rv144_own">Dein Plan</string>
+    <string name="rv144_times">%1$s → an %2$s</string>
+    <string name="rv144_dep">ab %1$s</string>
+    <string name="rv144_arr_delta">an %1$s · %2$s</string>
+    <string name="rv144_exit">Umstieg in %1$s</string>
+    <string name="rv144_details">Details</string>
+    <string name="rv144_take">Diesen nehmen</string>
+    <string name="rv144_back">Zurück</string>
+    <string name="rv144_later_spoken">%1$d Minuten später</string>
+    <string name="rv144_sooner_spoken">%1$d Minuten früher</string>
+    <string name="rv144_same_spoken">gleich schnell</string>
+</resources>

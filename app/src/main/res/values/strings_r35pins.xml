@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, map: night lines of the stop positions only at night (off by default). -->
+    <string name="r35_night_lines_title">Night lines only at night</string>
+    <string name="r35_night_lines_text">From 6 am to 10 pm the map leaves out night lines such as N9 at the stop positions. OpenStreetMap lists every line that stops there, whatever the hour.</string>
+</resources>

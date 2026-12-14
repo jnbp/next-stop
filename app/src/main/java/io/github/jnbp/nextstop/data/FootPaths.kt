@@ -53,7 +53,7 @@ object FootPaths {
     // The car router of the same servers, for the streets of a bus that has no way of its own (a
     // rail replacement, see [roadWay]): through all its stops at once, one request per ride.
     private const val ROAD_URL = "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
-    private const val USER_AGENT = "NextStop/0.1"
+    // FOSSGIS asks for an identifying User-Agent: the app's own (AppUserAgent), with the project page as contact.
     private const val MIN_PAUSE_MILLIS = 1_000L
     private const val TIMEOUT_MILLIS = 8_000
     private const val MAX_CACHED = 256
@@ -76,7 +76,18 @@ object FootPaths {
     // Guarded by [cache]: the ways that gave up (when), those waiting or being asked for.
     private val failedAt = HashMap<String, Long>()
     private val queued = HashSet<String>()
+    // The ways on foot whose answer was not believed (see doubtedFootWay): drawn straight, not asked again.
+    private val doubted = HashSet<String>()
     private val queue = ArrayDeque<Way>()
+    // The walks whose door of a station may not be the shortest (see ExitContest.kt), by their key in
+    // ExitMemory, and the walks looked at for it already (by door, place and direction). Guarded by [cache].
+    private const val MAX_CONTESTS = 16
+    private val contests = object : LinkedHashMap<String, DoorContest>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, DoorContest>?): Boolean = size > MAX_CONTESTS
+    }
+    private val contestSeen = HashSet<String>()
+    // The walks of changes whose measured way through the station is drawn instead (see want). Guarded by [cache].
+    private val stationWalks = HashSet<String>()
     private var worker: Job? = null
     private var lastRequest = 0L
 
@@ -87,8 +98,17 @@ object FootPaths {
     // The walk re-routed from where the traveller left its way (see [setDetour]), by [detourKey], and its new way.
     @Volatile private var detour: Pair<String, List<Pair<Double, Double>>>? = null
 
-    /** Counts up whenever a new way came in or one was given up, so maps can draw their walks again. */
+    /**
+     * Counts up whenever a new way came in or one was given up, so maps can draw their walks
+     * again; also when a measured way through a station was read (StationPaths), which the
+     * walks of changes are drawn along (see walkPathFor).
+     */
     val version: StateFlow<Int> get() = changes
+
+    init {
+        // Waits without work between reads: no cost while nothing is read.
+        scope.launch { StationPaths.version.collect { changes.value = changes.value + 1 } }
+    }
 
     /**
      * The way of [leg] to draw: a known real way for a walk with only its two ends, from its
@@ -138,6 +158,16 @@ object FootPaths {
         wantWays(listOf(Way(stops.first(), stops.last(), stops = stops)), urgent = false)
     }
 
+    /**
+     * True where the router's way for the walk [leg] was not believed (far longer than its
+     * straight line, see [doubtedFootWay]): it is drawn straight, and its minutes are about right only.
+     */
+    fun doubted(leg: Leg): Boolean {
+        if (!leg.walking || leg.cycling || leg.path.size != 2) return false
+        val key = key(leg.path.first(), leg.path.last())
+        return synchronized(cache) { doubted.contains(key) }
+    }
+
     /** How the walk [leg] is drawn now (see [FootWay]). */
     fun status(leg: Leg): FootWay = when {
         detourOf(leg) != null -> FootWay.Real
@@ -155,6 +185,7 @@ object FootPaths {
         return synchronized(cache) {
             when {
                 cache.containsKey(key) -> FootWay.Real
+                doubted.contains(key) -> FootWay.Straight
                 queued.contains(key) -> FootWay.Pending
                 failedAt.containsKey(key) -> FootWay.Straight
                 // Not asked for yet: about to be, by the screen that shows it.
@@ -202,19 +233,117 @@ object FootPaths {
      * asked again. Returns at once: the ways come in one after another (see [version]).
      */
     fun want(journeys: List<Journey>, urgent: Boolean = false) {
-        val walks = journeys.flatMap { it.legs }
-            .filter { it.walking && it.path.size == 2 }
-            .map { Way(it.path.first(), it.path.last(), it.cycling) }
+        // rv116: the walks of a simulated trip are drawn straight: nothing is asked for them.
+        if (journeys.any { simulatedJourney(it) }) return want(journeys.filterNot { simulatedJourney(it) }, urgent)
+        // A walk of a change whose way through the station the bundled data has is not asked for
+        // (see ChangeWalkWays.kt): its measured way is drawn and timed. It is noted, so that a
+        // small map or the walk under way does not ask for it either (see wantWalk).
+        val walks = journeys.flatMap { journey ->
+            journey.legs.filter { leg ->
+                if (!leg.walking || leg.path.size != 2) return@filter false
+                val measured = !leg.cycling && hasMeasuredChangeWay(journey.legs, leg)
+                if (measured) synchronized(cache) { if (stationWalks.size > 512) stationWalks.clear(); stationWalks.add(walkKey(leg)) }
+                !measured
+            }
+        }.map { Way(it.path.first(), it.path.last(), it.cycling) }
         wantWays(walks + journeys.flatMap { changeLinks(it) }.map { Way(it.first, it.second) }, urgent)
+        noteContests(journeys)
     }
 
-    /** Asks for the real way of the walk (or ride by bike) [leg] before all others (see [want]). */
-    fun wantWalk(leg: Leg) {
-        if (leg.walking && leg.path.size == 2) wantWays(listOf(Way(leg.path.first(), leg.path.last(), leg.cycling)), urgent = true)
+    // Notes the first and the last walk of each of [journeys] whose door of a station was chosen by
+    // straight lines, so the real ways can show whether another door is shorter (see ExitContest.kt).
+    private fun noteContests(journeys: List<Journey>) {
+        val found = ArrayList<DoorContest>()
+        for (journey in journeys) {
+            val legs = journey.legs
+            if (legs.size < 2) continue
+            for (leaving in listOf(true, false)) {
+                val walk = if (leaving) legs.last() else legs.first()
+                val ride = if (leaving) legs[legs.size - 2] else legs[1]
+                if (!walk.walking || walk.path.size != 2 || (if (leaving) walk.walkExit else walk.walkTarget) == null) continue
+                val seen = key(walk.path.first(), walk.path.last()) + if (leaving) "|out" else "|in"
+                if (!synchronized(cache) { contestSeen.add(seen) }) continue
+                try {
+                    OsmStations.doorContest(walk, ride, leaving)?.let { found.add(it) }
+                } catch (e: RuntimeException) {
+                    DiagLog.w(LOG_TAG, e) { "door contest" }
+                }
+            }
+        }
+        if (found.isEmpty()) return
+        synchronized(cache) {
+            if (contestSeen.size > 512) contestSeen.clear()
+            for (contest in found) if (ExitMemory.doorFor(contest.key) == null && !contests.containsKey(contest.key)) contests[contest.key] = contest
+        }
+        settleContests()
     }
+
+    // The ends of the way outside between [door] and the place of [contest], in the direction walked.
+    private fun contestWay(contest: DoorContest, door: Pair<Double, Double>): Way =
+        if (contest.leaving) Way(door, contest.place) else Way(contest.place, door)
+
+    /**
+     * Looks at the walks noted for their door (see [noteContests]) with the ways known by now:
+     * once the way from the chosen door is there, the doors that could be shorter are asked for
+     * (see [doorRivals]; usually none), and once theirs are there the shortest in all is
+     * remembered (see [ExitMemory]) where it is another door. A way too short to ask for counts
+     * as its straight line; one the router had none for, or one not believed, counts as none.
+     */
+    private fun settleContests() {
+        val ask = ArrayList<Way>()
+        var learned = false
+        synchronized(cache) {
+            if (contests.isEmpty()) return
+            fun gaveUp(way: Way) = doubted.contains(way.key) || failedAt.containsKey(way.key)
+            fun meters(way: Way): Double? {
+                val straight = distance(way.start, way.end)
+                if (straight < MIN_METERS) return straight
+                return cache[way.key]?.let { routeMeters(listOf(way.start) + it + listOf(way.end)) }
+            }
+            val each = contests.values.iterator()
+            while (each.hasNext()) {
+                val contest = each.next()
+                val chosenWay = contestWay(contest, contest.chosen.door)
+                val chosenMeters = meters(chosenWay)
+                if (chosenMeters == null) {
+                    if (gaveUp(chosenWay)) each.remove()
+                    continue
+                }
+                val chosen = contest.chosen.withWay(chosenMeters)
+                val rivals = doorRivals(chosen, contest.others).map { it to contestWay(contest, it.door) }
+                val open = rivals.filter { (_, way) -> meters(way) == null && !gaveUp(way) }
+                if (open.isNotEmpty()) {
+                    open.forEach { ask.add(it.second) }
+                    continue
+                }
+                val best = shortestDoor(chosen, rivals.map { (rival, way) -> rival.withWay(meters(way)) })
+                if (best != chosen.door) {
+                    ExitMemory.learn(contest.key, best)
+                    learned = true
+                }
+                each.remove()
+            }
+        }
+        if (ask.isNotEmpty()) wantWays(ask, urgent = false)
+        if (learned) changes.value = changes.value + 1
+    }
+
+    /** Asks for the real way of the walk (or ride by bike) [leg] before all others (see [want]); not for a walk with a measured station way. */
+    fun wantWalk(leg: Leg) {
+        if (!leg.walking || leg.path.size != 2) return
+        // rv116: a walk of the simulated trip is drawn straight (see TripSimulation).
+        if (simId(leg.fromPlace?.id) || simId(leg.toPlace?.id)) return
+        if (synchronized(cache) { stationWalks.contains(walkKey(leg)) }) return
+        wantWays(listOf(Way(leg.path.first(), leg.path.last(), leg.cycling)), urgent = true)
+    }
+
+    // A walk by its places and the ends of its way, for [stationWalks].
+    private fun walkKey(leg: Leg): String = leg.from + ">" + leg.to + "|" + key(leg.path.first(), leg.path.last(), leg.cycling)
 
     /** Asks for the real way from [start] to [end] before all others (see [want]). */
     fun wantWay(start: Pair<Double, Double>, end: Pair<Double, Double>) {
+        // rv116: the walk under way of a simulated trip starts at a made-up position: not asked.
+        if (SimulatedSource.answers != null) return
         wantWays(listOf(Way(start, end)), urgent = true)
     }
 
@@ -248,7 +377,7 @@ object FootPaths {
             var added = false
             for (way in (if (urgent) wanted.asReversed() else wanted)) {
                 val wayKey = way.key
-                if (cache.containsKey(wayKey)) continue
+                if (cache.containsKey(wayKey) || doubted.contains(wayKey)) continue
                 val failed = failedAt[wayKey]
                 if (failed != null && now - failed < RETRY_MILLIS) continue
                 if (queued.contains(wayKey)) {
@@ -271,9 +400,15 @@ object FootPaths {
             val way = synchronized(cache) { queue.removeFirstOrNull().also { if (it == null) worker = null } } ?: break
             val key = way.key
             val path = fetch(way)
+            // A way on foot far longer than its straight line is not believed (see doubtedFootWay).
+            val unlikely = path != null && way.stops == null && !way.bike &&
+                doubtedFootWay(distance(way.start, way.end), routeMeters(listOf(way.start) + path + listOf(way.end)))
             synchronized(cache) {
                 queued.remove(key)
-                if (path != null) {
+                if (unlikely) {
+                    doubted.add(key)
+                    failedAt.remove(key)
+                } else if (path != null) {
                     cache[key] = path
                     failedAt.remove(key)
                 } else {
@@ -281,6 +416,7 @@ object FootPaths {
                 }
             }
             changes.value = changes.value + 1
+            settleContests()
         }
     }
 
@@ -334,7 +470,7 @@ object FootPaths {
         try {
             connection.connectTimeout = TIMEOUT_MILLIS
             connection.readTimeout = TIMEOUT_MILLIS
-            connection.setRequestProperty("User-Agent", USER_AGENT)
+            connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             // Busy or broken for a moment: worth another try. Any other refusal stays one.
             if (code == 429 || code >= 500) {

@@ -31,8 +31,8 @@ object CompanionLayout {
     var mode by mutableStateOf(CompanionLayoutMode.Auto)
         private set
 
-    /** "Anschluss unterwegs wählen" (#138, #201), as chosen; the next one open by default (#203). */
-    var pickers by mutableStateOf(PickerMode.NextOpen)
+    /** "Anschluss unterwegs wählen" (#138, #201), as chosen; rv132: always folded by default (before, #203: the next one open). */
+    var pickers by mutableStateOf(PickerMode.Folded)
         private set
 
     /** Where the traveller stands on the followed trip (see [follow]); null before any. */
@@ -86,8 +86,9 @@ object CompanionLayout {
         private set
 
     /**
-     * True while a new companion view is the page in front: the root of the app lets the tab
-     * bar sink away then. Set by the view itself, so the root takes along nothing new.
+     * True while a new companion view is the page in front, or the classic one on a phone held
+     * sideways (see tripPanelLayout): the root of the app lets the tab bar sink away then. Set by
+     * the view itself, so the root takes along nothing new.
      */
     var onScreen by mutableStateOf(false)
         internal set

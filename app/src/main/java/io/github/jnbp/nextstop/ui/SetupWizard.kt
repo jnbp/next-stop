@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -129,11 +130,13 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import io.github.jnbp.nextstop.BuildConfig
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.Accessibility
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.WakeAlarmMode
 import io.github.jnbp.nextstop.data.TransferComfort
+import io.github.jnbp.nextstop.data.regionsFeatureOn
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import io.github.jnbp.nextstop.ui.theme.Appearance
 import io.github.jnbp.nextstop.ui.theme.ColorChoice
@@ -157,7 +160,12 @@ object SetupState {
  */
 internal enum class SetupStep {
     Welcome, Connections, Delays, Transfers, StepFree, ConnectionChoice, Start, Places, Vehicles, CompanionView, Comfort, Notifications,
-    ShortcutAlert, DisruptionCheck, Colors, LiveName, Permissions, Watch, Done,
+    ShortcutAlert, DisruptionCheck, Colors, LiveName, Permissions,
+
+    // "Deine Region": the station data of the user's region to download (see SetupRegionPage.kt);
+    // after the position was asked for, so the region where the phone is can be suggested.
+    Region,
+    Watch, Done,
 
     // The quick path ("Quick start" on the welcome page): the view of the connections, then
     // the two permissions that matter most (position and notifications) on one page.
@@ -169,17 +177,21 @@ private val QUICK_ONLY_STEPS = setOf(SetupStep.QuickView, SetupStep.QuickBasics)
 
 /**
  * The pages of a path through the setup. The quick one: welcome, the view of the connections,
- * position and notifications, done; everything else keeps its defaults. The detailed one:
- * every step in the order of [SetupStep], the watch always before "Done" (with a watch its
- * options, without one a short note; it never blocks). Both start with the welcome page, so
- * choosing a path there never moves the page under the finger.
+ * position and notifications, the region, done; everything else keeps its defaults. The
+ * detailed one: every step in the order of [SetupStep], the watch always before "Done" (with a
+ * watch its options, without one a short note; it never blocks). Both start with the welcome
+ * page, so choosing a path there never moves the page under the finger. [regions]: the build
+ * can load station packs (regionsFeatureOn); only then is "Deine Region" a step of both paths.
  */
-internal fun setupSteps(quick: Boolean): List<SetupStep> =
+internal fun setupSteps(quick: Boolean, regions: Boolean = false): List<SetupStep> =
     if (quick) {
-        listOf(SetupStep.Welcome, SetupStep.QuickView, SetupStep.QuickBasics, SetupStep.Done)
+        listOfNotNull(SetupStep.Welcome, SetupStep.QuickView, SetupStep.QuickBasics, SetupStep.Region.takeIf { regions }, SetupStep.Done)
     } else {
-        SetupStep.entries.filter { it !in QUICK_ONLY_STEPS }
+        SetupStep.entries.filter { it !in QUICK_ONLY_STEPS && (regions || it != SetupStep.Region) }
     }
+
+// Whether the setup offers the step "Deine Region": a build that names a pack server (as regionsFeatureOn without the developer option).
+internal fun setupRegionsOn(): Boolean = regionsFeatureOn(BuildConfig.REGION_PACKS_BASE_URL.trim().startsWith("https://"), developerPreview = false)
 
 /**
  * The setup on first launch: one page per topic on glass cards over a slowly drifting ground,
@@ -195,8 +207,11 @@ fun SetupWizard(onDone: () -> Unit) {
     val watch = rememberWatchStatus()
     // Chosen on the welcome page: the quick path asks only for the view and two permissions.
     var quick by rememberSaveable { mutableStateOf(false) }
-    val steps = remember(quick) { setupSteps(quick) }
+    val steps = remember(quick) { setupSteps(quick, regions = setupRegionsOn()) }
     val pager = rememberPagerState(pageCount = { steps.size })
+    // "Deine Region": the one "Weiter" below applies its choice ("Automatisch" or what is ticked).
+    val regionChoice = remember { RegionStepChoice() }
+    ApplyRegionStepOnLeave(pager, steps, regionChoice)
     LaunchedEffect(pager.currentPage) {
         // Once the page for the name was seen, the first live link does not ask again.
         if (steps.getOrNull(pager.currentPage) == SetupStep.LiveName) prefs.liveNameAsked = true
@@ -204,6 +219,9 @@ fun SetupWizard(onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
 
     fun finish() {
+        // A setup with the step "Deine Region" in it (seen, or skipped with the rest): the screen
+        // of that step for those who set up before it (RegionUpgradePage) never comes.
+        if (SetupStep.Region in steps) prefs.regionStepSeen = true
         prefs.setupDone = true
         onDone()
     }
@@ -239,6 +257,8 @@ fun SetupWizard(onDone: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Its tags are told to UI tests (the walkthrough steps through the region page).
+            .uiTagsAsIds()
             .background(AppColors.PlainGround)
             .driftingGround(),
     ) {
@@ -268,6 +288,7 @@ fun SetupWizard(onDone: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                     fontSize = 15.sp,
                     modifier = Modifier
+                        .testTag(UiTags.SETUP_SKIP)
                         .clip(RoundedCornerShape(16.dp))
                         .clickable { finish() }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -290,7 +311,7 @@ fun SetupWizard(onDone: () -> Unit) {
                     // what lies below it.
                     val info = SetupPageInfo(compact = maxHeight < SETUP_COMPACT_HEIGHT, active = pager.settledPage == page)
                     CompositionLocalProvider(LocalSetupPage provides info) {
-                        SetupPageContent(steps[page], prefs, watch) { short ->
+                        SetupPageContent(steps[page], prefs, watch, regionChoice, onNext = { scope.launch { pager.animateScrollToPage(page + 1) } }) { short ->
                             // The path is chosen, then the next page of it comes in.
                             quick = short
                             scope.launch { pager.animateScrollToPage(1) }
@@ -325,8 +346,11 @@ fun SetupWizard(onDone: () -> Unit) {
                         PrimaryButton(
                             text = stringResource(if (last) R.string.setup_finish else R.string.setup_next),
                             onClick = {
+                                // On "Deine Region" this is the step's own way on too: it applies the choice there.
+                                if (steps.getOrNull(pager.currentPage) == SetupStep.Region) regionChoice.leave()
                                 if (last) finish() else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
                             },
+                            modifier = Modifier.testTag(UiTags.SETUP_NEXT),
                             minHeight = 48.dp,
                         )
                     }
@@ -338,7 +362,7 @@ fun SetupWizard(onDone: () -> Unit) {
 
 /** One page of the setup, by its step. */
 @Composable
-private fun SetupPageContent(step: SetupStep, prefs: AppPrefs, watch: WatchStatus?, onPath: (quick: Boolean) -> Unit) {
+private fun SetupPageContent(step: SetupStep, prefs: AppPrefs, watch: WatchStatus?, regionChoice: RegionStepChoice, onNext: () -> Unit, onPath: (quick: Boolean) -> Unit) {
     when (step) {
         SetupStep.Welcome -> WelcomePage(onPath)
         SetupStep.QuickView -> QuickViewPage(prefs)
@@ -360,6 +384,7 @@ private fun SetupPageContent(step: SetupStep, prefs: AppPrefs, watch: WatchStatu
         SetupStep.Colors -> ColorsPage()
         SetupStep.LiveName -> LiveNamePage(prefs)
         SetupStep.Permissions -> PermissionsPage()
+        SetupStep.Region -> SetupRegionContent(active = LocalSetupPage.current.active, onLater = onNext, step = regionChoice)
         SetupStep.Watch -> WatchPage(watch)
         SetupStep.Done -> DonePage()
     }
@@ -383,9 +408,19 @@ private val PEEK_DISTANCE = 48.dp
 private val MORE_STEP = 240.dp
 
 /**
+ * rv99regions: whether "more ↓" shows: the page is measured, holds more below, and was not yet
+ * scrolled past its peek ([scrolled], [peek] in px). Once the user scrolled, it fades out: it
+ * never stands over rows they scrolled to.
+ */
+internal fun setupMoreVisible(measured: Boolean, canScrollForward: Boolean, scrolled: Int, peek: Int): Boolean =
+    measured && canScrollForward && scrolled <= peek
+
+/**
  * A column that scrolls when it is taller than its room, and then says so: its bottom edge
- * fades softly, a small "more ↓" sits on the fade (tapped, it scrolls on), and once the page
- * has settled it peeks down a little and back, unless animations are off.
+ * fades softly, a small "more ↓" sits below it (tapped, it scrolls on), and once the page
+ * has settled it peeks down a little and back, unless animations are off. rv99regions: the
+ * pill has a strip of its own under the column (it covered a row before, "Gemessene
+ * Umstiegswege") and goes once the page was scrolled (setupMoreVisible).
  */
 @Composable
 private fun ScrollWithHint(
@@ -402,7 +437,8 @@ private fun ScrollWithHint(
     val scope = rememberCoroutineScope()
     // Before the first layout maxValue is Int.MAX_VALUE: no hint until it is known.
     val measured by remember { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
-    val more by remember { derivedStateOf { measured && scroll.canScrollForward } }
+    val peekPx = with(density) { PEEK_DISTANCE.roundToPx() }
+    val more by remember(peekPx) { derivedStateOf { setupMoreVisible(measured, scroll.canScrollForward, scroll.value, peekPx) } }
     var peeked by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(page.active, measured) {
         if (!page.active || !measured || peeked || !animate || scroll.value != 0) return@LaunchedEffect
@@ -414,9 +450,10 @@ private fun ScrollWithHint(
         // Back up, unless the user took over in the meantime.
         if (!scroll.isScrollInProgress && scroll.value == peek) scroll.animateScrollTo(0, tween(420))
     }
-    Box(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
                 .fillMaxWidth()
                 .fadeEdges(scroll, horizontal = false, length = 40.dp)
                 .verticalScroll(scroll)
@@ -427,11 +464,11 @@ private fun ScrollWithHint(
         )
         AnimatedVisibility(
             visible = more,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 6.dp),
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 2.dp, bottom = 6.dp),
         ) {
             Text(
                 text = stringResource(R.string.setup_more_below),
@@ -541,23 +578,56 @@ private fun SetupProgress(progress: () -> Float, description: String, modifier: 
  * and shows that there is more (see ScrollWithHint). Tighter on a small phone.
  */
 @Composable
-internal fun SetupCard(title: String, text: String, more: String? = null, content: @Composable ColumnScope.() -> Unit = {}) {
+internal fun SetupCard(
+    title: String,
+    text: String,
+    more: String? = null,
+    lead: String? = null,
+    bottom: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit = {},
+) {
     val compact = LocalSetupPage.current.compact
     GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp)) {
-        ScrollWithHint(
-            inner = Modifier.padding(horizontal = 18.dp, vertical = if (compact) 14.dp else 20.dp),
-            spacing = if (compact) 10.dp else 14.dp,
-        ) {
+        // [bottom]: the card's own buttons, fixed under what scrolls, so they never scroll out of sight.
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SetupCardBody(compact, title, text, more, lead, Modifier.weight(1f, fill = false), bottom != null, content)
+            if (bottom != null) {
+                Box(modifier = Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = if (compact) 12.dp else 16.dp)) { bottom() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupCardBody(
+    compact: Boolean,
+    title: String,
+    text: String,
+    more: String?,
+    lead: String?,
+    modifier: Modifier,
+    above: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    ScrollWithHint(
+        modifier = modifier,
+        inner = Modifier.padding(start = 18.dp, end = 18.dp, top = if (compact) 14.dp else 20.dp, bottom = if (above) 8.dp else if (compact) 14.dp else 20.dp),
+        spacing = if (compact) 10.dp else 14.dp,
+    ) {
+        // An empty [title]: the page draws its own header (SetupRegionContent).
+        if (title.isNotEmpty()) {
             Text(
                 text = title,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = if (compact) 22.sp else 26.sp,
                 lineHeight = if (compact) 26.sp else 30.sp,
             )
-            if (text.isNotEmpty()) Text(text = text, color = AppColors.Muted, fontSize = 15.sp, lineHeight = 20.sp)
-            if (more != null) MoreText(more)
-            content()
         }
+        // [lead]: one line before the text, for a card shown outside the setup (RegionUpgradePage).
+        if (lead != null) Text(text = lead, color = AppColors.Ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp)
+        if (text.isNotEmpty()) Text(text = text, color = AppColors.Muted, fontSize = 15.sp, lineHeight = 20.sp)
+        if (more != null) MoreText(more)
+        content()
     }
 }
 
@@ -605,6 +675,8 @@ private fun SetupChoice(
     selected: Int,
     onSelect: (Int) -> Unit,
     preview: (@Composable () -> Unit)? = null,
+    // A FeatureTag inside the card, above its title: it belongs to this setting alone.
+    tag: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -614,6 +686,7 @@ private fun SetupChoice(
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (tag != null) FeatureTag(text = tag)
         SetupText(title, text)
         preview?.invoke()
         SegmentedToggle(
@@ -805,7 +878,7 @@ private fun WelcomePage(onPath: (quick: Boolean) -> Unit) {
             PrimaryButton(
                 text = stringResource(R.string.setup_quick_start),
                 onClick = { onPath(true) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag(UiTags.SETUP_QUICK),
                 minHeight = 52.dp,
             )
         }
@@ -924,32 +997,16 @@ private fun ComfortPage() {
     }
 }
 
-/** Chart or list, each as a small sketch; stored at once. */
+/**
+ * Chart or list, each as a tile with a small picture of the real thing; stored at once. rv95: no
+ * line "Verbindungen als" above them, the title of the page already asks (see ViewChoiceTiles.kt).
+ */
 @Composable
 private fun ConnectionsViewChoice(prefs: AppPrefs) {
     var list by remember { mutableStateOf(prefs.connectionsList) }
-    val compact = LocalSetupPage.current.compact
-    VisualChoice(title = stringResource(R.string.view_title), text = "") {
-        VisualOption(
-            label = stringResource(R.string.view_chart),
-            selected = !list,
-            onClick = {
-                list = false
-                prefs.connectionsList = false
-            },
-            modifier = Modifier.weight(1f),
-            previewHeight = if (compact) 64.dp else 96.dp,
-        ) { chartSketch(0f, 0f, size.width, size.height) }
-        VisualOption(
-            label = stringResource(R.string.view_list),
-            selected = list,
-            onClick = {
-                list = true
-                prefs.connectionsList = true
-            },
-            modifier = Modifier.weight(1f),
-            previewHeight = if (compact) 64.dp else 96.dp,
-        ) { listSketch(0f, 0f, size.width, size.height) }
+    ConnectionsViewTiles(list = list, compact = LocalSetupPage.current.compact) { pick ->
+        list = pick
+        prefs.connectionsList = pick
     }
 }
 
@@ -1001,44 +1058,19 @@ private fun ColorsPage() {
 }
 
 /**
- * How connections are shown: as the chart or as the list, and whether a connection opens in
- * a card below the overview or on a page of its own. The delays have their own step.
+ * How connections are shown: as the chart or as the list. The delays have their own step.
+ * rv83 (the owner): whether a connection opens in a card below the overview or on a page of its own
+ * ("Zwei Karten" / "Einzelseiten") is no question of the setup any more; its default stays, and
+ * the option is in the settings.
  */
 @Composable
 private fun ConnectionsPage(prefs: AppPrefs) {
-    var full by remember { mutableStateOf(prefs.connectionsFull) }
-    val compact = LocalSetupPage.current.compact
     SetupCard(
         title = stringResource(R.string.setup_connections_title),
         text = stringResource(R.string.setup_connections_text),
-        more = stringResource(R.string.setup_full_text),
     ) {
         // No line of its own: the text of the card already says what this is.
         ConnectionsViewChoice(prefs)
-        VisualChoice(title = stringResource(R.string.connections_full_title), text = "") {
-            val splitReveal = rememberReveal(!full)
-            VisualOption(
-                label = stringResource(R.string.setup_full_off),
-                selected = !full,
-                onClick = {
-                    full = false
-                    prefs.connectionsFull = false
-                },
-                modifier = Modifier.weight(1f),
-                previewHeight = if (compact) 84.dp else 120.dp,
-            ) { splitSketch(splitReveal.value) }
-            val singleReveal = rememberReveal(full)
-            VisualOption(
-                label = stringResource(R.string.setup_full_on),
-                selected = full,
-                onClick = {
-                    full = true
-                    prefs.connectionsFull = true
-                },
-                modifier = Modifier.weight(1f),
-                previewHeight = if (compact) 84.dp else 120.dp,
-            ) { singleSketch(singleReveal.value) }
-        }
     }
 }
 
@@ -1143,6 +1175,20 @@ private fun StepFreePage(prefs: AppPrefs) {
                 prefs.searchOptions = prefs.searchOptions.let { if (value) it.copy(slower = true) else it.copy(slower = false, ownWalkFactor = null) }
             },
         )
+        // rv149: without step-free search, whether broken lifts and escalators matter at all;
+        // with it they always do, so the question is not asked.
+        if (level == Accessibility.None) {
+            var barrier by remember { mutableStateOf(prefs.barrierNotices) }
+            SetupSwitch(
+                title = stringResource(R.string.rv149_barrier_title),
+                text = stringResource(R.string.rv149_barrier_text),
+                checked = barrier,
+                onChange = { value ->
+                    barrier = value
+                    prefs.barrierNotices = value
+                },
+            )
+        }
     }
 }
 
@@ -1291,11 +1337,14 @@ private fun MapStyleChoiceGrid(previewHeight: Dp) {
                             onClick = { Appearance.changeMapStyle(context, style) },
                             modifier = Modifier.weight(1f),
                             previewHeight = previewHeight,
+                            // The only style with buildings in 3D.
+                            note = null,
                         ) { mapStyleSketch(style, reveal.value) }
                     }
                 }
             }
         }
+        MoreMapStyles(previewHeight = previewHeight, gap = 10.dp)
     }
 }
 
@@ -1312,10 +1361,7 @@ internal fun VehicleMapSketch(level: MapVehiclesChoice, sketchHeight: Dp = MAP_S
     val animate = rememberAnimationsOn()
     val drive = if (animate) rememberLoopPhase(LocalSetupPage.current.active, WIDE_SKETCH_LOOP_MILLIS, MAP_SKETCH_REST) else null
     val dark = AppColors.palette.dark
-    val style = when (Appearance.mapStyle) {
-        MapStyleChoice.Auto -> if (dark) MapStyleChoice.Dark else MapStyleChoice.Light
-        else -> Appearance.mapStyle
-    }
+    val style = Appearance.shownMapStyle(dark)
     val colors = mapStyleColors(style)
     Crossfade(
         targetState = level,
@@ -1444,10 +1490,7 @@ private fun CloseVehicleSketch() {
     val drive = if (animate) rememberLoopPhase(LocalSetupPage.current.active, MAP_SKETCH_LOOP_MILLIS, MAP_SKETCH_REST) else null
     // The map's own colours: those of the chosen style, light or dark as the app is for "automatic".
     val dark = AppColors.palette.dark
-    val style = when (Appearance.mapStyle) {
-        MapStyleChoice.Auto -> if (dark) MapStyleChoice.Dark else MapStyleChoice.Light
-        else -> Appearance.mapStyle
-    }
+    val style = Appearance.shownMapStyle(dark)
     val colors = mapStyleColors(style)
     val measurer = rememberTextMeasurer()
     val signLetter = remember(measurer) {
@@ -1779,10 +1822,14 @@ private fun ShortcutAlertPage() {
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                 )
+                // It is switched on for one trip; the tag of the setting belongs to "Wann" below.
+                Box(modifier = Modifier.padding(top = 4.dp)) {
+                    FeatureTag(text = stringResource(R.string.r34f_setup_tag_one_trip))
+                }
             }
         }
-        FeatureTag(text = stringResource(R.string.setup_tag_remembered))
         SetupChoice(
+            tag = stringResource(R.string.setup_tag_remembered),
             title = stringResource(R.string.setup_shortcut_when),
             text = stringResource(R.string.setup_shortcut_when_text),
             labels = listOf(stringResource(R.string.setup_shortcut_on_demand), stringResource(R.string.setup_shortcut_always)),
@@ -1819,7 +1866,8 @@ private fun DisruptionCheckPage() {
         text = stringResource(R.string.setup_disruption_short),
         more = stringResource(R.string.disruption_check_text),
     ) {
-        FeatureTag(text = stringResource(R.string.setup_tag_remembered))
+        // The check runs on its own times, apart from any trip.
+        FeatureTag(text = stringResource(R.string.r34f_setup_tag_always))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2097,6 +2145,17 @@ private fun DonePage() {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
+        // No step for countries: station data of other regions is offered where the user is (see RegionHereCard).
+        if (setupRegionsOn()) {
+            Text(
+                text = stringResource(R.string.r61_setup_regions),
+                color = AppColors.Muted,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
         Spacer(modifier = Modifier.width(1.dp))
     }
 }
@@ -2146,6 +2205,8 @@ internal fun VisualOption(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     previewHeight: Dp = 96.dp,
+    // A short note under the label (e.g. "mit 3D-Gebäuden"), muted.
+    note: String? = null,
     preview: DrawScope.() -> Unit,
 ) {
     val scale by animateFloatAsState(
@@ -2186,6 +2247,18 @@ internal fun VisualOption(
             textAlign = TextAlign.Center,
             maxLines = 2,
         )
+        if (note != null) {
+            Text(
+                text = note,
+                color = AppColors.Muted,
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                // Close under the label: the column's spacing is for the sketch.
+                modifier = Modifier.offset(y = (-4).dp),
+            )
+        }
     }
 }
 
@@ -2618,17 +2691,24 @@ internal fun LiveNamePreview(name: String) {
     }
 }
 
+/**
+ * One building of the sketch, standing up: its front at ([x], [y]) (shares of the sketch), [w]
+ * wide and [h] high, with its roof and one side drawn at a slant, lit from the top.
+ */
+
 /** The colours of a map style in the little sketch: ground, water, park, roads. */
 internal fun mapStyleColors(style: MapStyleChoice): List<Color> = when (style) {
     MapStyleChoice.Light -> listOf(Color(0xFFF2F3F5), Color(0xFFCBD5E0), Color(0xFFDDE5DA), Color.White)
     MapStyleChoice.Colorful -> listOf(Color(0xFFF4F1EA), Color(0xFF8EC5FF), Color(0xFFA8DB94), Color.White)
     MapStyleChoice.Dark -> listOf(Color(0xFF1E2128), Color(0xFF2B3A4F), Color(0xFF26372B), Color(0xFF3A3F4A))
     MapStyleChoice.Auto -> listOf(Color(0xFFF2F3F5), Color(0xFFCBD5E0), Color(0xFFDDE5DA), Color.White)
+    MapStyleChoice.Fiord -> listOf(Color(0xFF45516E), Color(0xFF38435C), Color(0xFF4A5C68), Color(0xFF5A678C))
+    MapStyleChoice.ThreeD -> listOf(Color(0xFFF4F1EA), Color(0xFF8EC5FF), Color(0xFFA8DB94), Color.White)
 }
 
 /**
  * A tiny map in [style]: ground, a river, a park, two roads and a line of the app that draws
- * itself ([reveal]) when the style is picked. Automatic is light on the left, dark on the right.
+ * itself ([reveal]) when the style is picked. Automatic is its light style on the left, its dark one on the right.
  */
 internal fun DrawScope.mapStyleSketch(style: MapStyleChoice, reveal: Float) {
     fun scene(colors: List<Color>) {
@@ -2639,11 +2719,13 @@ internal fun DrawScope.mapStyleSketch(style: MapStyleChoice, reveal: Float) {
         drawLine(colors[3], Offset(size.width * 0.35f, 0f), Offset(size.width * 0.45f, size.height), strokeWidth = 3.dp.toPx())
     }
     if (style == MapStyleChoice.Auto) {
-        clipRect(right = size.width / 2) { scene(mapStyleColors(MapStyleChoice.Light)) }
-        clipRect(left = size.width / 2) { scene(mapStyleColors(MapStyleChoice.Dark)) }
+        // The light and dark styles picked for "automatic" (Positron and dark unless changed).
+        clipRect(right = size.width / 2) { scene(mapStyleColors(resolveMapStyle(style, false, Appearance.mapStyleAutoLight))) }
+        clipRect(left = size.width / 2) { scene(mapStyleColors(resolveMapStyle(style, true, autoDark = Appearance.mapStyleAutoDark))) }
     } else {
         scene(mapStyleColors(style))
     }
+    if (style == MapStyleChoice.ThreeD) mapSketchBuildings(reveal)
     val start = Offset(size.width * 0.08f, size.height * 0.85f)
     val end = Offset(size.width * 0.9f, size.height * 0.15f)
     val tip = start + (end - start) * reveal.coerceIn(0f, 1f)

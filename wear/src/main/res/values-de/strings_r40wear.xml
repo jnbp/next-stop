@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r40wear: the label above the card of a running trip on the start page -->
+    <string name="r40wear_live_trip_section">Live-Fahrt</string>
+</resources>

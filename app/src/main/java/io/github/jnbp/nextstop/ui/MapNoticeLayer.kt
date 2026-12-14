@@ -49,9 +49,6 @@ private const val NOTICE_NAMED_LAYER = "ns-notice-marks-named"
 private const val NOTICE_NAME_LAYER = "ns-notice-marks-name"
 private const val NOTICE_IMAGE = "ns-notice-"
 
-// Over this many zoom levels the signs fade in above MAP_NOTICE_ZOOM.
-private const val NOTICE_FADE = 0.6
-
 /**
  * A sign of a stop on the map that a sign of disruptions can sit on: the stop's [id] and
  * [name], where it is, and half its width and height in dp as the map draws it. A stop shown by
@@ -139,12 +136,9 @@ private fun noticeLayer(id: String, offset: String): SymbolLayer = SymbolLayer(i
 
 private val NOTICE_LAYERS = arrayOf(NOTICE_LAYER, NOTICE_NAMED_LAYER, NOTICE_NAME_LAYER)
 
-private fun noticeOpacity(appear: Float): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(MAP_NOTICE_ZOOM, 0f),
-    Expression.stop(MAP_NOTICE_ZOOM + NOTICE_FADE, appear.coerceIn(0f, 1f)),
-)
+// rv163: fades in over 0.6 zoom levels from MAP_NOTICE_ZOOM with the signs they sit on (see
+// ZoomTiers.kt); [appear] is their own soft appearance in time.
+internal fun noticeOpacity(appear: Float): Expression = zoomFade(MAP_NOTICE_ZOOM to 0f, MAP_NOTICE_ZOOM + 0.6 to appear.coerceIn(0f, 1f))
 
 /** How far the signs have come in, 0 to 1, for their soft appearance (none with animations off). */
 fun setNoticeAppear(style: Style, appear: Float) {

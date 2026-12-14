@@ -5,9 +5,13 @@ import android.content.Context
 import android.content.Intent
 import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.ProgressPin
+import io.github.jnbp.nextstop.data.TripProgressPin
+import io.github.jnbp.nextstop.data.pinExpired
 import io.github.jnbp.nextstop.data.resumableTrip
 import io.github.jnbp.nextstop.data.tripMarkJson
 import io.github.jnbp.nextstop.data.tripMarkOf
+import io.github.jnbp.nextstop.data.tripMarkPinOf
 import java.io.File
 import java.time.OffsetDateTime
 
@@ -22,12 +26,12 @@ internal object TripMark {
 
     private fun file(context: Context) = File(context.applicationContext.filesDir, FILE_NAME)
 
-    /** Keeps [journey] as the followed trip. Call off the main thread. */
-    fun write(context: Context, journey: Journey) {
+    /** Keeps [journey] as the followed trip, with the traveller's [pin] ("Wo bin ich?", rv96). Call off the main thread. */
+    fun write(context: Context, journey: Journey, pin: ProgressPin? = null) {
         val file = file(context)
         val temp = File(file.parentFile, "$FILE_NAME.tmp")
         try {
-            temp.writeText(tripMarkJson(journey, System.currentTimeMillis()))
+            temp.writeText(tripMarkJson(journey, System.currentTimeMillis(), pin))
             if (!temp.renameTo(file)) {
                 file.delete()
                 temp.renameTo(file)
@@ -55,6 +59,15 @@ internal object TripMark {
     } catch (e: Exception) {
         null
     }
+
+    /** rv96: the traveller's pin kept with the mark for the resumed [journey], where it still holds. */
+    fun pin(context: Context, journey: Journey): ProgressPin? = try {
+        val file = file(context)
+        val now = System.currentTimeMillis()
+        (if (file.exists()) tripMarkPinOf(file.readText(), journey) else null)?.takeIf { !pinExpired(it, journey, now) }
+    } catch (e: Exception) {
+        null
+    }
 }
 
 /**
@@ -71,6 +84,8 @@ class TripResumeReceiver : BroadcastReceiver() {
             TripMark.clear(context)
             return
         }
+        // rv96: "Wo bin ich?" as the traveller left it, before the trip shows again.
+        TripProgressPin.restore(TripMark.pin(context, trip))
         TripState.journey.value = trip
         val started = startTripService(context)
         DiagLog.i("TripResume") { "followed trip resumed after update, service started: $started" }

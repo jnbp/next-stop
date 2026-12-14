@@ -3,6 +3,7 @@ package io.github.jnbp.nextstop.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -25,6 +26,11 @@ import kotlinx.coroutines.SupervisorJob
 internal object HereAddress {
     val fromResolving = mutableStateOf(false)
     val toResolving = mutableStateOf(false)
+
+    // True while the start or the destination is "Aktueller Standort": its fields put the sign of
+    // "my position" in front of the address, which reads like a stop of that name otherwise (see HereMark.kt).
+    val fromHere = mutableStateOf(false)
+    val toHere = mutableStateOf(false)
 
     // Rounded position -> label; null where nothing was found. Only in memory, a few at most.
     val labels = mutableStateMapOf<String, String?>()
@@ -50,7 +56,9 @@ private const val HERE_LABELS_KEPT = 16
 @Composable
 fun hereLabel(place: Stop?, currentId: String, enabled: Boolean, resolving: MutableState<Boolean>): String? {
     val context = LocalContext.current
-    val position = place?.takeIf { it.id == currentId && enabled }?.position
+    val here = place?.id == currentId
+    SideEffect { (if (resolving === HereAddress.toResolving) HereAddress.toHere else HereAddress.fromHere).value = here }
+    val position = place?.takeIf { here && enabled }?.position
     val key = position?.let { hereKey(it) }
     // The key shown now: a lookup cancelled for a newer one must not end the newer one's "searching".
     val shownKey = rememberUpdatedState(key)

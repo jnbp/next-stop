@@ -28,6 +28,7 @@ import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.ownServerUrl
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.suggestionIsPlan
 import io.github.jnbp.nextstop.data.KnownWays
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.RoutingSource
@@ -74,6 +75,9 @@ data class FasterOffer(
 
 private val FASTER_CHANNEL = AppChannel.of(NotifyFeature.Shortcut).id
 private const val FASTER_NOTIFICATION = 2
+
+// rv99: the trip id of the made-up earlier run of the developer simulation (see simulatedOffer).
+private const val SIMULATED_RUN = "simulation-run:"
 internal const val ACTION_FASTER_TAKE = "io.github.jnbp.nextstop.FASTER_TAKE"
 internal const val ACTION_FASTER_IGNORE = "io.github.jnbp.nextstop.FASTER_IGNORE"
 internal const val EXTRA_FASTER_KEY = "key"
@@ -299,7 +303,8 @@ object FasterWatch {
                             val best = found?.first
                             if (TripState.journey.value?.id != current.id) {
                                 // Another journey was chosen meanwhile: the next round searches for it.
-                            } else if (found == null || best == null) {
+                            } else if (found == null || best == null || suggestionIsPlan(current, found.second)) {
+                                // rv99 review: also a way on the plan's very vehicles (no suggestion, see suggestionIsPlan).
                                 drop(context)
                             } else {
                                 val action = best.action
@@ -346,24 +351,40 @@ object FasterWatch {
     }
 
     /**
-     * A made-up faster way for testing: the last ride of [journey] arrives 1 to 3 minutes
-     * sooner (the same number for the same journey), and so does everything after it. Null
-     * when the last ride is over or too short to win the minutes.
+     * A made-up faster way for testing: an earlier run of the line of the last ride of [journey],
+     * 3 to 5 minutes earlier from the same stop (the same number for the same journey), and
+     * everything after it as much sooner. rv99: another run (its own trip id, and planned
+     * minutes far enough apart to be another vehicle, see sameVehicle), so the suggestion view
+     * shows a real change ("Statt S8 um 13:13: S8 um 13:09"); before, the same run with an
+     * earlier arrival was offered, the plan itself. Null when the last ride is over, too short,
+     * or that earlier run could not be caught (the leg before it arrives later).
      */
-    private fun simulatedOffer(journey: Journey, now: OffsetDateTime): FasterOffer? {
+    internal fun simulatedOffer(journey: Journey, now: OffsetDateTime): FasterOffer? {
         val last = journey.legs.indexOfLast { !it.walking }
         if (last < 0) return null
         val ride = journey.legs[last]
-        val gain = (journey.id.hashCode() and Int.MAX_VALUE) % 3 + 1L
-        if (!ride.arrival.isAfter(now) || !ride.arrival.minusMinutes(gain).isAfter(ride.departure)) return null
+        // As much earlier as the leg before it leaves room for, but 3 minutes at least (another vehicle).
+        val room = journey.legs.getOrNull(last - 1)?.let { java.time.Duration.between(it.arrival, ride.departure).toMinutes() } ?: Long.MAX_VALUE
+        val gain = minOf((journey.id.hashCode() and Int.MAX_VALUE) % 3 + 3L, room)
+        val leaves = ride.departure.minusMinutes(gain)
+        if (gain < 3 || !ride.arrival.isAfter(now) || !leaves.isAfter(now)) return null
+        val run = ride.copy(
+            departure = leaves,
+            plannedDeparture = ride.plannedDeparture?.minusMinutes(gain),
+            arrival = ride.arrival.minusMinutes(gain),
+            plannedArrival = ride.plannedArrival?.minusMinutes(gain),
+            tripId = SIMULATED_RUN + (ride.tripId ?: journey.id),
+            stopovers = emptyList(),
+        )
         val legs = journey.legs.mapIndexed { index, leg ->
             when {
-                index == last -> leg.copy(arrival = leg.arrival.minusMinutes(gain))
+                index == last -> run
                 index > last -> leg.copy(departure = leg.departure.minusMinutes(gain), arrival = leg.arrival.minusMinutes(gain))
                 else -> leg
             }
         }
         val faster = journey.copy(legs = legs)
+        if (suggestionIsPlan(journey, faster)) return null
         return FasterOffer(
             key = "simulation:" + journey.id,
             journey = faster,
@@ -375,7 +396,7 @@ object FasterWatch {
             arrival = faster.arrival,
             before = journey.arrival,
             simulated = true,
-            time = ride.departure,
+            time = leaves,
         )
     }
 
@@ -476,7 +497,8 @@ object FasterWatch {
     @SuppressLint("MissingPermission")
     private fun notifyOffer(context: Context, offer: FasterOffer, alert: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        // The channel of suggestions: shown, but without sound, vibration or pop-up (see ChannelKind.Suggestions).
+        // The channel of suggestions: with sound and as a pop-up (see ChannelKind.Suggestions);
+        // an offer that is only brought up to date stays quiet (setOnlyAlertOnce).
         ensureChannel(context, AppChannel.of(NotifyFeature.Shortcut))
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -503,7 +525,7 @@ object FasterWatch {
             .setContentTitle(title)
             .setContentText("$text · $arrival")
             .setStyle(NotificationCompat.BigTextStyle().bigText("$text\n$arrival"))
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
             .setOnlyAlertOnce(!alert)
             .setAutoCancel(true)

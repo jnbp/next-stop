@@ -116,8 +116,9 @@ fun statusLead(state: TripState, kind: StepKind, leave: Boolean, line: String?):
  * The short status ("U3 · 6'", "Aussteigen 2'"): [count] the minutes or the clock time, the
  * words for getting off, changing and setting off as the app says them.
  */
-fun statusText(lead: StatusLead, line: String?, count: String, getOff: String, change: String, leave: String): String = when (lead) {
-    StatusLead.Line -> "$line · $count"
+fun statusText(lead: StatusLead, line: String?, count: String, getOff: String, change: String, leave: String, platform: String? = null): String = when (lead) {
+    // Waiting to board: the platform after the minutes (r30wear, "U2 · 4' · Gl. 2").
+    StatusLead.Line -> listOfNotNull(line, count, platform).joinToString(" · ")
     StatusLead.GetOff -> "$getOff $count"
     StatusLead.Change -> "$change $count"
     StatusLead.Leave -> "$leave · $count"

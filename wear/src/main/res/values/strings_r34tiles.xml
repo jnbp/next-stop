@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r34tiles: the new tiles (live trip, way home, nearby, next appointment, automatic) and the automatic complication -->
+    <string name="r34_live_tile_label">Live trip</string>
+    <string name="r34_live_tile_description">The next step of your trip, big, with a ring counting down to it.</string>
+    <string name="r34_home_tile_label">Way home</string>
+    <string name="r34_home_tile_description">When to leave for home, work or a favourite, with the lines, and Start for the live trip.</string>
+    <string name="r34_nearby_tile_label">Nearby</string>
+    <string name="r34_nearby_tile_description">The nearest stop with its next three departures.</string>
+    <string name="r34_appointment_tile_label">Next appointment</string>
+    <string name="r34_appointment_tile_description">Your next appointment with a place and when to leave (with the calendar shared on the phone).</string>
+    <string name="r34_auto_tile_label">Automatic</string>
+    <string name="r34_auto_tile_description">Your trip, an appointment, the way to work or home, or departures nearby: whatever fits now.</string>
+    <string name="r34_complication_label">Automatic: trip, appointment, way or departures</string>
+    <string name="r34_head_board">Board</string>
+    <string name="r34_head_change">Change to</string>
+    <string name="r34_head_get_off">Get off at</string>
+    <string name="r34_head_walk">Walk to</string>
+    <string name="r34_head_cycle">Cycle to</string>
+    <string name="r34_head_arrived">Arrived</string>
+    <string name="r34_minutes">%d min</string>
+    <string name="r34_no_trip">No trip running</string>
+    <string name="r34_go_home">Home</string>
+    <string name="r34_route">Route</string>
+    <string name="r34_leave_in">Leave in %s</string>
+    <string name="r34_leave_now">Leave now</string>
+    <string name="r34_leave_at">Leave %s</string>
+    <string name="r34_arrive">arr. %s</string>
+    <string name="r34_start">Start</string>
+    <string name="r34_more">More</string>
+    <string name="r34_to_work">To work</string>
+    <string name="r34_then">then %s</string>
+    <string name="r34_leave_exact">leave %s</string>
+    <string name="r34_leave_about">leave ~%s</string>
+    <string name="r34_leave_late">leave %s, late</string>
+    <string name="r34_no_appointment">No appointment with a place in the next days.</string>
+    <string name="r34_reason_appointment">Appointment at %s</string>
+    <string name="r34_reason_morning_work">Morning, to work</string>
+    <string name="r34_reason_evening_home">Evening, home</string>
+    <string name="r34_home_tile_target">Destination of \"Way home\"</string>
+    <string name="r34_comp_home">Home</string>
+    <string name="r34_comp_work">Work</string>
+    <string name="r34_comp_leave">leave</string>
+</resources>

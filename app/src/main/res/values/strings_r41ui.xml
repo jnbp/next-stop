@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sheet "How transfers are rated", under "Adjust": one line on the relaxed buffer shown there too. -->
+    <string name="r41ui_relaxed_note">How much later a more relaxed journey may arrive and still show; the same setting as in the settings.</string>
+</resources>

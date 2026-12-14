@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import io.github.jnbp.nextstop.wear.data.lineArgb
 import io.github.jnbp.nextstop.wear.data.minutesUntil
+import io.github.jnbp.nextstop.wear.data.watchCountdownText
 import io.github.jnbp.nextstop.wear.data.DelayTone
 import io.github.jnbp.nextstop.wear.data.MinutesTone
 import io.github.jnbp.nextstop.wear.data.delayTone
@@ -185,18 +186,13 @@ fun ModeMark(mode: TravelMode, color: Color, size: Dp, modifier: Modifier = Modi
     }
 }
 
-/** "now", "5 min", or from an hour on "2:23 h" until [time] (see [hoursAndMinutes]). */
+/** "now", "5′", or from an hour on the clock time ("10:34") until [time] (see [watchCountdownText]). */
 @Composable
 fun minutesLabel(time: Long?): String {
     if (time == null) return "–"
-    val minutes = minutesUntil(time)
-    if (minutes <= 0) return stringResource(R.string.now)
-    val (hours, rest) = hoursAndMinutes(minutes)
-    return when {
-        hours == null -> stringResource(R.string.in_min, minutes.toInt())
-        rest == null -> stringResource(R.string.in_whole_hours, hours.toInt())
-        else -> stringResource(R.string.in_hours, hours.toInt(), rest.toInt())
-    }
+    val nowText = stringResource(R.string.now)
+    val pattern = stringResource(R.string.in_min)
+    return watchCountdownText(time, System.currentTimeMillis(), nowText, ::clock) { pattern.format(it.toInt()) }
 }
 
 /** "5 min", or from an hour on "2:23 h", for [minutes], outside of the interface (a tile). */
@@ -209,12 +205,13 @@ fun spanText(context: Context, minutes: Long): String {
     }
 }
 
-/** "now" or "5'" until [time] at [now]: the big minutes of the start page and the board (see [DepartureRow]). */
+/** "now", "5'" or from an hour on the clock time ("10:34") until [time] at [now]: the big minutes of the start page and the board (see [DepartureRow]). */
 @Composable
 fun bigMinutesLabel(time: Long?, now: Long): String {
     if (time == null) return "–"
-    val minutes = minutesUntil(time, now)
-    return if (minutes <= 0) stringResource(R.string.now) else stringResource(R.string.minutes_short, minutes.toInt())
+    val nowText = stringResource(R.string.now)
+    val pattern = stringResource(R.string.minutes_short)
+    return watchCountdownText(time, now, nowText, ::clock) { pattern.format(it.toInt()) }
 }
 
 private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
@@ -343,14 +340,12 @@ fun DepartureRow(departure: Departure, now: Long, details: Boolean = false, modi
         } else {
             LineBadge(departure.line, departure.product, color = departure.color)
             Spacer(Modifier.width(6.dp))
-            Text(
-                text = departure.direction,
+            // r37wear: short where the full name does not fit ("Berlin Hbf", not "S+U Berlin Hau…").
+            StopNameLine(
+                departure.direction,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodySmall,
-                textDecoration = struck,
+                style = MaterialTheme.typography.bodySmall.copy(textDecoration = struck),
                 color = if (departure.cancelled) muted else Color.Unspecified,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             // A late or early run says by how much, as on the phone.
             if (delayText != null) {
@@ -368,13 +363,14 @@ fun DepartureRow(departure: Departure, now: Long, details: Boolean = false, modi
         Spacer(Modifier.width(6.dp))
         // The minutes roll as they count down (see WatchSwap).
         val bigText = !departure.cancelled || details
+        val nowText = stringResource(R.string.now)
         WatchSwap(
             target = if (bigText) bigMinutesLabel(counted, now) else stringResource(R.string.cancelled),
             roll = !departure.cancelled,
             contentAlignment = Alignment.CenterEnd,
             modifier = Modifier.widthIn(min = MINUTES_MIN_WIDTH),
         ) { label ->
-            Text(
+            PrimeText(
                 text = label,
                 color = minutesColor,
                 style = if (bigText) MaterialTheme.typography.numeralExtraSmall else MaterialTheme.typography.labelMedium,
@@ -383,6 +379,8 @@ fun DepartureRow(departure: Departure, now: Long, details: Boolean = false, modi
                 textAlign = TextAlign.End,
                 maxLines = 1,
                 softWrap = false,
+                // "now" breathes gently in the list.
+                modifier = rememberWatchNowPulse(on = !departure.cancelled && label == nowText),
             )
         }
     }
@@ -395,6 +393,9 @@ private const val HEADER_EDGE_FRACTION = 0.12f
 
 // The size the name of a header may shrink to before it is cut with "…", in sp.
 private const val HEADER_MIN_SP = 12
+
+// The most line dots under the name of a stop header.
+private const val STOP_DOTS_MAX = 8
 
 // The least height of a header that can be tapped (Wear's touch target).
 private val HEADER_MIN_HEIGHT = 48.dp
@@ -416,6 +417,7 @@ fun StopHeader(
     onClick: (() -> Unit)? = null,
     framed: Boolean = false,
     kicker: String? = null,
+    lines: List<io.github.jnbp.nextstop.wear.data.StopLine> = emptyList(),
 ) {
     val parts = stopNameParts(name)
     val plain = listOfNotNull(parts.part, detail?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
@@ -457,8 +459,16 @@ fun StopHeader(
             overflow = TextOverflow.Ellipsis,
             autoSize = TextAutoSize.StepBased(minFontSize = HEADER_MIN_SP.sp, maxFontSize = titleStyle.fontSize),
         )
+        // The lines of the stop as small dots in their colours (r30wear), at most eight.
+        if (lines.isNotEmpty()) {
+            Row(modifier = Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                lines.take(STOP_DOTS_MAX).forEach { line ->
+                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(lineArgb(line.name, line.product))))
+                }
+            }
+        }
         if (small != null) {
-            Text(
+            PrimeText(
                 text = small,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -546,7 +556,7 @@ fun SmallAction(
 /** A short centred note, for empty and loading states. */
 @Composable
 fun Note(text: String, modifier: Modifier = Modifier) {
-    Text(
+    PrimeText(
         text = text,
         modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
         textAlign = TextAlign.Center,

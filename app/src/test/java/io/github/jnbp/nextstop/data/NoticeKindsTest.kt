@@ -61,7 +61,7 @@ class NoticeKindsTest {
         assertTrue(warningAlerts(lift, stepFree = true))
         assertTrue(warningAlerts(detour, stepFree = false))
         assertEquals(listOf(detour), alertingWarnings(listOf(lift, detour), stepFree = false))
-        assertEquals(listOf(lift), quietWarnings(listOf(lift, detour), stepFree = false))
+        assertEquals(listOf(lift), quietWarnings(listOf(lift, detour), stepFree = false, shown = true))
         assertEquals(listOf(lift, detour), alertingWarnings(listOf(lift, detour), stepFree = true))
         assertEquals(emptyList<Warning>(), quietWarnings(listOf(lift, detour), stepFree = true))
     }

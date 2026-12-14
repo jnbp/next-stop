@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r33wear_departure_position">Abfahrtsposition</string>
+    <string name="r33wear_line_course">Linienverlauf</string>
+    <string name="r33wear_show_actions">Aktionen zeigen</string>
+    <string name="r33wear_hide_actions">Aktionen ausblenden</string>
+    <string name="r33wear_departs_here">Abfahrt hier</string>
+    <string name="r33wear_departs_here_at">Abfahrt hier · %s</string>
+    <string name="r33wear_stop_skipped">entfällt</string>
+    <string name="r33wear_course_loading">Lade Linienverlauf…</string>
+    <string name="r33wear_course_failed">Linienverlauf nicht verfügbar</string>
+    <string name="r33wear_stop_departures">Abfahrten</string>
+    <string name="r33wear_spot_stop_only">Genaue Position unbekannt: Haltestelle gezeigt</string>
+    <string name="r33wear_spot_described">Abfahrtsposition von %s</string>
+    <string name="r33wear_spot_walk">%1$d′ zu Fuß · %2$d m</string>
+    <string name="r33wear_spot_none">Für diese Abfahrt ist keine Position bekannt</string>
+</resources>

@@ -1,5 +1,8 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.Leg
+import io.github.jnbp.nextstop.data.Stopover
 import io.github.jnbp.nextstop.data.StopRowSpec
 import io.github.jnbp.nextstop.ui.companion.JourneyRidePhase
 import io.github.jnbp.nextstop.ui.companion.JourneyRow
@@ -34,20 +37,26 @@ sealed class DetailStopRow {
         override val key: String get() = "s$index"
     }
 
-    /** The stops [from] to [to] folded into one row ("3 weitere Halte"). */
+    /**
+     * The stops [from] to [to] folded into one row ("3 weitere Halte"). r64: the same key as a
+     * [Note], so "Zwischenhalte werden geladen …" turns into "5 Zwischenhalte" in place.
+     */
     data class Folded(val from: Int, val to: Int) : DetailStopRow() {
         val count: Int get() = to - from + 1
-        override val key: String get() = "f$from-$to"
+        override val key: String get() = MIDDLE_KEY
     }
 
     /** In place of the stops between the ends: loading, failed, or none there. */
     data class Note(val kind: StopsNote) : DetailStopRow() {
-        override val key: String get() = "n"
+        override val key: String get() = MIDDLE_KEY
     }
 }
 
 /** What stands between the two ends of an unfolded ride whose stops are not shown. */
 enum class StopsNote { Loading, Failed, None }
+
+// r64: the key of the one row between the ends of a folded ride (folded stops or a note).
+private const val MIDDLE_KEY = "mid"
 
 /**
  * The stop rows of a ride with [count] stops in the detail: folded, the first and the last
@@ -56,15 +65,19 @@ enum class StopsNote { Loading, Failed, None }
  * unfolded the note that they load or [failed] between them; a ride without stops between its
  * ends says so when unfolded.
  */
-fun detailStopRows(count: Int, known: Boolean, expanded: Boolean, failed: Boolean): List<DetailStopRow> {
+fun detailStopRows(count: Int, known: Boolean, expanded: Boolean, failed: Boolean, unknown: StopsNote? = null): List<DetailStopRow> {
     if (count < 2) return (0 until count).map { DetailStopRow.Stop(it) }
     val last = count - 1
     if (!known || count == 2) {
-        if (!expanded) return listOf(DetailStopRow.Stop(0), DetailStopRow.Stop(last))
+        // r64: a folded ride whose stops are not known yet says so between its ends ([unknown]).
+        if (!expanded) {
+            if (!known && unknown != null) return listOf(DetailStopRow.Stop(0), DetailStopRow.Note(unknown), DetailStopRow.Stop(last))
+            return listOf(DetailStopRow.Stop(0), DetailStopRow.Stop(last))
+        }
         val note = when {
             known -> StopsNote.None
             failed -> StopsNote.Failed
-            else -> StopsNote.Loading
+            else -> unknown ?: StopsNote.Loading
         }
         return listOf(DetailStopRow.Stop(0), DetailStopRow.Note(note), DetailStopRow.Stop(last))
     }
@@ -75,6 +88,78 @@ fun detailStopRows(count: Int, known: Boolean, expanded: Boolean, failed: Boolea
         }
     }
 }
+
+/**
+ * r45fb: whether a ride of [legs] lacks its stops between (the search leaves them out), so the
+ * detail asks for them once it shows: a U-Bahn ride with five stops between no longer looks
+ * direct. A cancelled ride is not asked for.
+ */
+fun rideStopsMissing(legs: List<Leg>): Boolean = legs.any { !it.walking && !it.cancelled && it.stopovers.size < 2 }
+
+/** r45fb: the rides of [legs] as one key (run, line and planned departure), the same for a journey loaded again. */
+fun rideStopsKey(legs: List<Leg>): String =
+    legs.filter { !it.walking }.joinToString("|") { leg -> "${leg.tripId ?: leg.line.orEmpty()}@${leg.plannedDeparture ?: leg.departure}" }
+
+/**
+ * r64: whether [leg] likely passes stops between its ends, before they are known: a ride, not
+ * cancelled, of at least [MIN_MINUTES_WITH_STOPS] planned minutes (two stops next to each other
+ * are one or two minutes apart in a city). Such a ride shows a row between its ends at once.
+ */
+fun rideMayHaveStopsBetween(leg: Leg): Boolean {
+    if (leg.walking || leg.cancelled) return false
+    val minutes = java.time.Duration.between(leg.plannedDeparture ?: leg.departure, leg.plannedArrival ?: leg.arrival).toMinutes()
+    return minutes >= MIN_MINUTES_WITH_STOPS
+}
+
+private const val MIN_MINUTES_WITH_STOPS = 3L
+
+/** r64: how the request for the stops of a journey's rides went (see RideStopsFetch). */
+enum class StopsFetchState { Pending, Answered, Failed }
+
+/** r64: the last request for the stops of a journey's rides, at [at] (ms); [complete]: the answer had the stops of every ride. */
+data class StopsFetch(val state: StopsFetchState, val at: Long, val complete: Boolean = false)
+
+/**
+ * r64: whether the detail asks for the stops of rides that lack them, after [last] (null: never
+ * asked). Every opening asks, not once in the life of the app (r45fb): a new search brings the
+ * same rides without their stops again. Not while a request runs (unless it hangs), and a
+ * provider that sent none for a ride, or failed, is asked again only after a while.
+ */
+fun stopsFetchDue(last: StopsFetch?, now: Long): Boolean = when {
+    last == null -> true
+    last.state == StopsFetchState.Pending -> now - last.at >= STOPS_PENDING_STALE_MILLIS
+    last.state == StopsFetchState.Answered && last.complete -> true
+    else -> now - last.at >= STOPS_RETRY_MILLIS
+}
+
+/**
+ * r64: what stands between the ends of a folded ride whose stops are not known: nothing for a
+ * ride that likely has none ([spans] false) or where nothing is asked ([failed] without a request,
+ * as in a preview); "werden geladen" while a request runs or is about to; "nicht verfügbar" once
+ * it failed or the answer brought none for this ride.
+ */
+fun unknownStopsNote(spans: Boolean, fetch: StopsFetch?, failed: Boolean): StopsNote? = when {
+    !spans -> null
+    fetch == null -> if (failed) null else StopsNote.Loading
+    fetch.state == StopsFetchState.Pending -> StopsNote.Loading
+    // The stops came once and were lost with a new search: asked again as the page opens.
+    fetch.state == StopsFetchState.Answered && fetch.complete && !failed -> StopsNote.Loading
+    else -> StopsNote.Failed
+}
+
+/**
+ * r64: the stops of the ride at [index] to keep where a fresh answer ([fresh], that ride as it
+ * came) brings none: those of the journey as it is now ([current]), else those of [old], the
+ * journey the request was made for. A refresh without stops that left before the stops arrived
+ * no longer takes them away again. rv64: only while it is still the same ride (see sameRideForStops):
+ * the stops of a ride that was replaced or routed anew are not put on the new one.
+ */
+fun keptStopovers(current: Journey, old: Journey, index: Int, fresh: Leg): List<Stopover> =
+    listOfNotNull(current.legs.getOrNull(index), old.legs.getOrNull(index))
+        .firstOrNull { it.stopovers.isNotEmpty() && sameRideForStops(it, fresh) }?.stopovers.orEmpty()
+
+private const val STOPS_PENDING_STALE_MILLIS = 30_000L
+private const val STOPS_RETRY_MILLIS = 60_000L
 
 /** One item of the lazy list of the detail body. [key] tells the items apart for Compose. */
 sealed class DetailItem {
@@ -112,7 +197,9 @@ sealed class DetailItem {
 
     /** One stop row of a ride; [first] and [last] row of its rail. */
     data class RideStop(val legIndex: Int, val row: DetailStopRow, val first: Boolean, val last: Boolean) : DetailItem() {
-        override val key: String get() = "stop$legIndex:${row.key}"
+        // r64: the stop of getting off keeps its key whatever the number of stops, so it does not
+        // fade out and in a row lower when the stops between arrive (it glides instead).
+        override val key: String get() = "stop$legIndex:" + if (last && !first && row is DetailStopRow.Stop) "end" else row.key
     }
 
     /** The foot of a ride's card (the link to the line's course while unfolded). */
@@ -130,6 +217,20 @@ sealed class DetailItem {
     data object Foot : DetailItem() {
         override val key: String get() = "end"
     }
+}
+
+/**
+ * rv160: the index in the lazy list of the detail body of the head of the ride [legIndex], for
+ * [items] as emitted there: every item one row, a change one more (its earlier start, see
+ * TimelineJourneyBody); null where the ride has no head.
+ */
+fun rideHeadItemIndex(items: List<DetailItem>, legIndex: Int): Int? {
+    var row = 0
+    for (item in items) {
+        if (item is DetailItem.RideHead && item.legIndex == legIndex) return row
+        row += if (item is DetailItem.Change) 2 else 1
+    }
+    return null
 }
 
 /**

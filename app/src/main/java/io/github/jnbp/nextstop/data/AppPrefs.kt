@@ -19,6 +19,9 @@ import io.github.jnbp.nextstop.widget.WidgetColorChoice
  * Where the connections chart shows the total time of each journey, door to door: nowhere,
  * right above or below its column (moving with it), or on one line pinned to the top or the
  * bottom edge of the chart, where all of them can be compared (moving sideways with their columns).
+ * The word of the level of each column always stands with it; [Off] hides only the total time,
+ * the word stays below the arrival. Since rv130 the app always uses [PinnedTop] (the owner's decision:
+ * no longer a setting, see LocalChartTotalTime); the other layouts stay for the chart's own code.
  */
 enum class ChartTotalTime {
     Off, Above, Below, PinnedTop, PinnedBottom;
@@ -58,6 +61,8 @@ class AppPrefs(context: Context) {
                 .remove(KEY_DELAY_SEPARATE)
                 .apply()
         }
+        // rv130: the total time and level of the chart are always pinned to the top; the old choice goes.
+        if (prefs.contains(LEGACY_KEY_CHART_TOTAL_TIME)) prefs.edit().remove(LEGACY_KEY_CHART_TOTAL_TIME).apply()
         // The address of an own DB server, a setting the app no longer has.
         if (prefs.contains(LEGACY_KEY_DB_SERVER)) prefs.edit().remove(LEGACY_KEY_DB_SERVER).apply()
         // The departures card of the start page is off for new installs. An install from before
@@ -202,6 +207,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getString(KEY_START_SHEET_STAGE, null)
         set(value) = prefs.edit().putString(KEY_START_SHEET_STAGE, value).apply()
 
+    /**
+     * True: rides of ICE, IC, EC and RE show their formation from the unofficial source of
+     * bahn.de (see TrainFormations). Off by default.
+     */
+    var trainFormation: Boolean
+        get() = prefs.getBoolean(KEY_TRAIN_FORMATION, false)
+        set(value) = prefs.edit().putBoolean(KEY_TRAIN_FORMATION, value).apply()
+
     /** True: changes say where to board the arriving train, in the app and in the notification. */
     var boardingHints: Boolean
         get() = prefs.getBoolean(KEY_BOARDING_HINTS, true)
@@ -214,6 +227,25 @@ class AppPrefs(context: Context) {
     var transferChoice: Boolean
         get() = prefs.getBoolean(KEY_TRANSFER_CHOICE, false)
         set(value) = prefs.edit().putBoolean(KEY_TRANSFER_CHOICE, value).apply()
+
+    /**
+     * With a fixed level chosen ([transferChoice]): the minutes a more relaxed journey may arrive
+     * after the best one of that level and still show (see withinRelaxedBuffer); 0 (off) to
+     * [RELAXED_BUFFER_MAX_MINUTES], [RELAXED_BUFFER_DEFAULT_MINUTES] unless set.
+     */
+    var relaxedBufferMinutes: Int
+        get() = relaxedBufferOf(prefs.getInt(KEY_RELAXED_BUFFER, RELAXED_BUFFER_DEFAULT_MINUTES))
+        set(value) = prefs.edit().putInt(KEY_RELAXED_BUFFER, relaxedBufferOf(value)).apply()
+
+    /**
+     * rv134: "Frühere Verbindungen zeigen": a search from now also shows the journeys whose walk
+     * was due up to this many minutes ago while they can still be made by hurrying (see
+     * hurryPace); 0 (off) to [HURRY_EARLIER_MAX_MINUTES], [HURRY_EARLIER_DEFAULT_MINUTES] unless
+     * set (also for everyone who had the app before: nothing is stored until it is changed).
+     */
+    var hurryEarlierMinutes: Int
+        get() = storedHurryEarlier(if (prefs.contains(KEY_HURRY_EARLIER)) prefs.getInt(KEY_HURRY_EARLIER, HURRY_EARLIER_DEFAULT_MINUTES) else null)
+        set(value) = prefs.edit().putInt(KEY_HURRY_EARLIER, hurryEarlierOf(value)).apply()
 
     /** True: a search first shows its options on the map; false: it opens the connections at once. */
     var planFirst: Boolean
@@ -251,10 +283,19 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_CHART_CHANGE_STOPS, false)
         set(value) = prefs.edit().putBoolean(KEY_CHART_CHANGE_STOPS, value).apply()
 
-    /** Where the chart shows the total time of each journey (see ChartTotalTime); below the arrival time unless changed. */
-    var chartTotalTime: ChartTotalTime
-        get() = ChartTotalTime.fromStored(prefs.getString(KEY_CHART_TOTAL_TIME, null))
-        set(value) = prefs.edit().putString(KEY_CHART_TOTAL_TIME, value.name).apply()
+    /** True: the chart shows journeys that cannot be done (a change missed by the live times, a cancelled ride), greyed; false (default): left out. */
+    var chartMissed: Boolean
+        get() = prefs.getBoolean(KEY_CHART_MISSED, false)
+        set(value) = prefs.edit().putBoolean(KEY_CHART_MISSED, value).apply()
+
+    /**
+     * True (default): at Knapp and Sprint a journey that is only the fallback of a better one (the
+     * same way after a missed change) shows as that column's tail, not as a column of its own
+     * ("Gleiche Wege zusammenfassen", r44 rule 3); false: each variant its own column.
+     */
+    var chartFoldSameWays: Boolean
+        get() = prefs.getBoolean(KEY_CHART_FOLD_SAME_WAYS, true)
+        set(value) = prefs.edit().putBoolean(KEY_CHART_FOLD_SAME_WAYS, value).apply()
 
     /** How the chart draws short rides (see ChartShortLegs); each by itself unless changed. */
     var chartShortLegs: ChartShortLegs
@@ -266,10 +307,28 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_CONNECTIONS_LIST, false)
         set(value) = prefs.edit().putBoolean(KEY_CONNECTIONS_LIST, value).apply()
 
+    /** rv148: how Plan B shows its ways unfolded ("Plan B anzeigen als"); the list unless changed. */
+    var planBView: PlanBView
+        get() = PlanBView.entries.firstOrNull { it.name == prefs.getString(KEY_PLAN_B_VIEW, null) } ?: PlanBView.List
+        set(value) = prefs.edit().putString(KEY_PLAN_B_VIEW, value.name).apply()
+
+    /** rv156: the form of Plan B's compact rows chosen for comparing in a debug build (see planBRowStyleInUse). */
+    var planBRowStyleTest: PlanBRowStyle
+        get() = PlanBRowStyle.entries.firstOrNull { it.name == prefs.getString(KEY_PLAN_B_ROW_STYLE_TEST, null) } ?: PlanBRowStyle.B
+        set(value) = prefs.edit().putString(KEY_PLAN_B_ROW_STYLE_TEST, value.name).apply()
+
     /** True once the setup on first launch was finished or skipped. */
     var setupDone: Boolean
         get() = prefs.getBoolean(KEY_SETUP_DONE, false)
         set(value) = prefs.edit().putBoolean(KEY_SETUP_DONE, value).apply()
+
+    /**
+     * True once the step "Deine Region" was seen: in the setup (where it was one of its steps), or
+     * on its own screen once after an update for those who finished the setup before it (rv69).
+     */
+    var regionStepSeen: Boolean
+        get() = prefs.getBoolean(KEY_REGION_STEP_SEEN, false)
+        set(value) = prefs.edit().putBoolean(KEY_REGION_STEP_SEEN, value).apply()
 
     /** True: a followed trip alerts one stop before the user gets off, and again shortly before arrival. */
     var alightReminders: Boolean
@@ -285,6 +344,15 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_COMPANION_LOCATION, true)
         set(value) = prefs.edit().putBoolean(KEY_COMPANION_LOCATION, value).apply()
 
+    /**
+     * r65, "Anschluss automatisch nach GPS-Ankunft prüfen": during an active live trip only, the
+     * way on from a change is searched once from the own GPS arrival when it is 2 minutes or
+     * more later than shown, and offered quietly; nothing is switched by it. Off by default.
+     */
+    var gpsReplanAuto: Boolean
+        get() = prefs.getBoolean(KEY_GPS_REPLAN_AUTO, false)
+        set(value) = prefs.edit().putBoolean(KEY_GPS_REPLAN_AUTO, value).apply()
+
     /** The wake-up alarm ("Aufwach-Alarm") of long rides: off, by itself from 60 min (default) or always. */
     var wakeAlarmMode: WakeAlarmMode
         get() = WakeAlarmMode.entries.firstOrNull { it.name == prefs.getString(KEY_WAKE_MODE, null) } ?: WakeAlarmMode.Auto
@@ -295,6 +363,14 @@ class AppPrefs(context: Context) {
         get() = prefs.getInt(KEY_WAKE_MINUTES, WAKE_DEFAULT_LEAD_MINUTES)
         set(value) = prefs.edit().putInt(KEY_WAKE_MINUTES, value).apply()
 
+    /**
+     * The sound of the wake-up alarm: null (never chosen) rings the device's alarm sound, an
+     * empty text only vibrates, else the address of the sound chosen (see WakeSoundChoice).
+     */
+    var wakeAlarmSound: String?
+        get() = if (prefs.contains(KEY_WAKE_SOUND)) prefs.getString(KEY_WAKE_SOUND, null) else null
+        set(value) = prefs.edit().apply { if (value == null) remove(KEY_WAKE_SOUND) else putString(KEY_WAKE_SOUND, value) }.apply()
+
     /** A change of platform on a followed trip is notified. On by default. */
     var platformAlerts: Boolean
         get() = prefs.getBoolean(KEY_PLATFORM_ALERTS, true)
@@ -304,6 +380,11 @@ class AppPrefs(context: Context) {
     var plannedLeadMinutes: Int
         get() = prefs.getInt(KEY_PLANNED_LEAD, PLANNED_DEFAULT_LEAD_MINUTES)
         set(value) = prefs.edit().putInt(KEY_PLANNED_LEAD, value).apply()
+
+    /** rv74: planned trips are checked in the background before leaving (see PlannedTripWatch). On by default. */
+    var plannedWatch: Boolean
+        get() = prefs.getBoolean(KEY_PLANNED_WATCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_PLANNED_WATCH, value).apply()
 
     /** True once the developer options were unlocked by tapping the version. */
     var developerOptions: Boolean
@@ -363,6 +444,34 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_SHOW_APPROACHES, false)
         set(value) = prefs.edit().putBoolean(KEY_SHOW_APPROACHES, value).apply()
 
+    /** "Nachtlinien nur nachts": the map leaves out night lines of OSM stop positions by day (see NightLineSetting); off by default. */
+    var nightLinesOnlyAtNight: Boolean
+        get() = prefs.getBoolean(KEY_NIGHT_LINES_ONLY_AT_NIGHT, false)
+        set(value) = prefs.edit().putBoolean(KEY_NIGHT_LINES_ONLY_AT_NIGHT, value).apply()
+
+    /**
+     * "Haltestelle beim Öffnen vorauswählen": the nearest stop is marked on the map by itself
+     * (see PreselectStopSetting); on by default, as before. Off, a stop is marked only once picked.
+     */
+    var preselectStop: Boolean
+        get() = prefs.getBoolean(KEY_PRESELECT_STOP, true)
+        set(value) = prefs.edit().putBoolean(KEY_PRESELECT_STOP, value).apply()
+
+    /** What "Von" holds when the app starts (see StartFrom); the nearest stop by default. */
+    var startFrom: StartFrom
+        get() = startFromOf(prefs.getString(KEY_START_FROM, null))
+        set(value) = prefs.edit().putString(KEY_START_FROM, value.name).apply()
+
+    /** What happens to a fixed start when the app opens again (see StartOnOpen); "Klug zurücksetzen" by default. */
+    var startOnOpen: StartOnOpen
+        get() = startOnOpenOf(prefs.getString(KEY_START_ON_OPEN, null))
+        set(value) = prefs.edit().putString(KEY_START_ON_OPEN, value.name).apply()
+
+    /** The hint "Du bist jetzt am … Als Start nehmen?" by a fixed start far away; on by default. */
+    var startFarHint: Boolean
+        get() = prefs.getBoolean(KEY_START_FAR_HINT, true)
+        set(value) = prefs.edit().putBoolean(KEY_START_FAR_HINT, value).apply()
+
     /** True once the dialog about the mode "Every minute counts" was shown. */
     var everyMinuteHintSeen: Boolean
         get() = prefs.getBoolean(KEY_EVERY_MINUTE_HINT, false)
@@ -391,18 +500,47 @@ class AppPrefs(context: Context) {
                 vbbAccessId = keys.getString(KEY_VBB_ACCESS_ID, "") ?: "",
                 pteAuthorization = keys.getString(KEY_PTE_AUTHORIZATION, "") ?: "",
                 builtInVbbAccessId = BuiltInKeys.vbbAccessId,
-            )
+                // Which system of the VBB API this build asks (docs/keys.md); the demo system only once switched on.
+                vbbBaseUrl = io.github.jnbp.nextstop.BuildConfig.VBB_BASE_URL.trim().ifEmpty { VbbHafasSource.TEST_URL },
+                vbbTestOn = prefs.getBoolean(KEY_VBB_TEST_ON, false),
+            ).also { LogSecrets.note(it.vbbKey) }
         }
         set(value) {
             prefs.edit()
                 .putString(KEY_SOURCE_ORDER, value.ordered.joinToString(",") { it.key })
                 .putString(KEY_SOURCES_ENABLED, value.enabled.joinToString(",") { it.key })
+                .putBoolean(KEY_VBB_TEST_ON, value.vbbTestOn)
                 .apply()
             keys.edit()
                 .putString(KEY_VBB_ACCESS_ID, value.vbbAccessId)
                 .putString(KEY_PTE_AUTHORIZATION, value.pteAuthorization)
                 .apply()
         }
+
+    /**
+     * The keys of the realtime overlays switched off by hand (see OverlaySource, overlayOn): a
+     * source starts as its OverlaySource.defaultOn says.
+     */
+    var overlayOff: Set<String>
+        get() = prefs.getString(KEY_OVERLAY_OFF, null)?.split(",")?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putString(KEY_OVERLAY_OFF, value.sorted().joinToString(",")).apply()
+
+    /** The keys of the realtime overlays switched on by hand: those that start off (gtfs.de, VBN, the EFA servers, see OverlaySource.defaultOn). */
+    var overlayOn: Set<String>
+        get() = prefs.getString(KEY_OVERLAY_ON, null)?.split(",")?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putString(KEY_OVERLAY_ON, value.sorted().joinToString(",")).apply()
+
+    /**
+     * The user's own access key for the official RMV API (HAFAS ReST, see RMV_OVERLAY_KEY):
+     * kept with the other keys, on this device only and in no backup. Empty while none is entered.
+     */
+    var rmvAccessId: String
+        get() = keys.getString(KEY_RMV_ACCESS_ID, "") ?: ""
+        set(value) = keys.edit().putString(KEY_RMV_ACCESS_ID, value.trim()).apply()
+
+    /** The keys of every realtime overlay that is off now (see disabledOverlays): for RealtimeOverlays.disabled. */
+    val overlaysDisabled: Set<String>
+        get() = disabledOverlays(overlayOff, overlayOn)
 
     /** The backends switched on by the settings of before the ordered list. */
     private fun legacyEnabled(): Set<Backend> {
@@ -429,6 +567,16 @@ class AppPrefs(context: Context) {
         get() = MapStyleChoice.entries.firstOrNull { it.name == prefs.getString(KEY_MAP_STYLE, null) } ?: MapStyleChoice.Auto
         set(value) = prefs.edit().putString(KEY_MAP_STYLE, value.name).apply()
 
+    /** The style "Automatisch" shows while the app is light (Positron when nothing was chosen; checked in resolveMapStyle). */
+    var mapStyleAutoLight: MapStyleChoice
+        get() = MapStyleChoice.entries.firstOrNull { it.name == prefs.getString(KEY_MAP_STYLE_AUTO_LIGHT, null) } ?: MapStyleChoice.Light
+        set(value) = prefs.edit().putString(KEY_MAP_STYLE_AUTO_LIGHT, value.name).apply()
+
+    /** The style "Automatisch" shows while the app is dark (dark when nothing was chosen; checked in resolveMapStyle). */
+    var mapStyleAutoDark: MapStyleChoice
+        get() = MapStyleChoice.entries.firstOrNull { it.name == prefs.getString(KEY_MAP_STYLE_AUTO_DARK, null) } ?: MapStyleChoice.Dark
+        set(value) = prefs.edit().putString(KEY_MAP_STYLE_AUTO_DARK, value.name).apply()
+
     /** Whether the vehicles on the map show the way they head; off when nothing was chosen. */
     var vehicleDirection: VehicleDirectionChoice
         get() = VehicleDirectionChoice.entries.firstOrNull { it.name == prefs.getString(KEY_VEHICLE_DIRECTION, null) }
@@ -454,8 +602,9 @@ class AppPrefs(context: Context) {
 
     /** The colours of the home screen widgets that follow the common setting. */
     var widgetColors: WidgetColorChoice
+        // Material You by default: the widget look of 0.3 (tonal cards in the colours of the wallpaper).
         get() = WidgetColorChoice.entries.firstOrNull { it.name == prefs.getString(KEY_WIDGET_COLORS, null) }
-            ?: WidgetColorChoice.NextStop
+            ?: WidgetColorChoice.MaterialYou
         set(value) = prefs.edit().putString(KEY_WIDGET_COLORS, value.name).apply()
 
     /**
@@ -605,6 +754,22 @@ class AppPrefs(context: Context) {
     fun applyTransferTuning() = setTransferTuning(transferTuning)
 
     /**
+     * "Alle Einstellungen zurücksetzen": removes the stored settings of this file (see
+     * settingsKeysToReset), so each reads its default again; favourites, places, routes, history,
+     * the live link and the access keys (a file of their own) stay, the data sources and the own
+     * server too unless [withSources]. Written at once (commit), so a reload right after reads the
+     * defaults. Returns how many keys went.
+     */
+    fun resetSettings(withSources: Boolean = false): Int {
+        val gone = settingsKeysToReset(prefs.all.keys, withSources)
+        if (gone.isEmpty()) return 0
+        val edit = prefs.edit()
+        gone.forEach { edit.remove(it) }
+        edit.commit()
+        return gone.size
+    }
+
+    /**
      * Makes everything stored that the rating of changes and the walks depend on the one in use:
      * the [transferTuning], "Langsamer unterwegs" ([walkSpeedFactor]) and step-free walks
      * ([stepFreeWalks]). Called once when the process starts (NextStopApp), so a widget, the
@@ -614,11 +779,25 @@ class AppPrefs(context: Context) {
     fun applyRatingSettings() {
         applyTransferTuning()
         applyWalkSettings(searchOptions)
+        barrierNoticesWanted = barrierNotices
     }
+
+    /**
+     * rv149: "Hinweise zu Aufzügen und Barrieren": notices about lifts, escalators and step-free
+     * access without step-free travel (with it they show always, see accessNoticesShown). Off
+     * by default, also for an install of before (no key): a broken lift is no news to most.
+     */
+    var barrierNotices: Boolean
+        get() = prefs.getBoolean(KEY_BARRIER_NOTICES, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_BARRIER_NOTICES, value).apply()
+            barrierNoticesWanted = value
+        }
 
     private fun applyWalkSettings(options: SearchOptions) {
         walkSpeedFactor = options.walkFactorInUse
         stepFreeWalks = options.accessibility != Accessibility.None
+        slowerWalksChosen = options.slower || options.ownWalkFactor != null
     }
 
     fun loadPlaces(key: String): List<Stop> {
@@ -783,6 +962,20 @@ class AppPrefs(context: Context) {
 
     fun saveSearchHistory(places: List<Stop>) = savePlaces(KEY_SEARCH_HISTORY, places)
 
+    /**
+     * Changes the history as it is stored now (not as a screen last read it) and returns it:
+     * read, [change] and write under [SEARCH_HISTORY_LOCK], which the places picked on the watch
+     * take too (PhoneBridge.takeWatchPicks), so neither writes over the other (r39whint).
+     */
+    fun updateSearchHistory(change: (List<Stop>) -> List<Stop>): List<Stop> = synchronized(SEARCH_HISTORY_LOCK) {
+        change(loadSearchHistory()).also { saveSearchHistory(it) }
+    }
+
+    /** Up to when (the watch's clock) the places picked on the watch are taken into the history (r39whint, see WatchRecents.kt); 0 for none yet. */
+    var watchPicksAt: Long
+        get() = prefs.getLong(KEY_WATCH_PICKS_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_WATCH_PICKS_AT, value).apply()
+
     /** The saved places beyond the favourite places, in the order the user put them. */
     fun loadSavedPlaces(): List<SavedPlace> {
         val text = prefs.getString(KEY_SAVED_PLACES, null) ?: return emptyList()
@@ -874,6 +1067,7 @@ class AppPrefs(context: Context) {
 
         // Home and work as an earlier version of the app saved them; read once for the favourite places.
         private const val KEY_HOME = "home"
+        private const val KEY_BARRIER_NOTICES = "barrierNotices"
         private const val KEY_LIVE_BASE_URL = "liveBaseUrl"
         private const val KEY_LIVE_NAME = "liveName"
         private const val KEY_LIVE_NAME_ASKED = "liveNameAsked"
@@ -884,17 +1078,22 @@ class AppPrefs(context: Context) {
         private const val KEY_FAVORITE_PLACES = "favoritePlaces"
         private const val KEY_SAVED_PLACES = "savedPlaces"
         private const val KEY_SEARCH_HISTORY = "searchHistory"
+        private const val KEY_WATCH_PICKS_AT = "watchPicksAt"
         private const val KEY_ROUTES = "routes"
         private const val KEY_RECENT_ROUTES = "recentRoutes"
         private const val KEY_PATTERNS = "savedPatterns"
         private const val KEY_PLAN_FIRST = "planFirst"
         private const val KEY_CONNECTIONS_LIST = "connectionsList"
+        private const val KEY_PLAN_B_VIEW = "planBView"
+        private const val KEY_PLAN_B_ROW_STYLE_TEST = "planBRowStyleTest"
         private const val KEY_CONNECTION_CHOICE = "connectionChoice"
         private const val KEY_WALK_MAPS_OPEN = "walkMapsOpen"
         private const val KEY_WALK_MAPS_MODE = "walkMapsMode"
         private const val KEY_CONNECTIONS_FULL = "connectionsFull"
         private const val KEY_CHART_CHANGE_STOPS = "chartChangeStops"
-        private const val KEY_CHART_TOTAL_TIME = "chartTotalTime"
+        private const val KEY_CHART_MISSED = "chartMissed"
+        private const val KEY_CHART_FOLD_SAME_WAYS = "chartFoldSameWays"
+        private const val LEGACY_KEY_CHART_TOTAL_TIME = "chartTotalTime"
         private const val KEY_CHART_SHORT_LEGS = "chartShortLegs"
         private const val KEY_DELAY_SEPARATE = "delaySeparate"
         private const val KEY_DELAY_DISPLAY = "delayDisplay"
@@ -914,7 +1113,10 @@ class AppPrefs(context: Context) {
         // Set once the defaults of new installs (the departures card off) were settled for this install.
         private const val KEY_DEFAULTS_2 = "defaults2"
         private const val KEY_BOARDING_HINTS = "boardingHints"
+        private const val KEY_TRAIN_FORMATION = "trainFormation"
         private const val KEY_TRANSFER_CHOICE = "transferChoice"
+        private const val KEY_RELAXED_BUFFER = "relaxedBufferMinutes"
+        internal const val KEY_HURRY_EARLIER = "hurryEarlierMinutes"
         private const val KEY_START_CALENDAR = "startCalendar"
         private const val KEY_OWN_SERVER = "ownServer"
         private const val KEY_NEARBY_RADIUS = "nearbyRadius"
@@ -927,12 +1129,16 @@ class AppPrefs(context: Context) {
         private const val KEY_VERY_RISKY_HINT = "veryRiskyHintSeen"
         private const val KEY_DEVELOPER = "developerOptions"
         private const val KEY_SETUP_DONE = "setupDone"
+        private const val KEY_REGION_STEP_SEEN = "regionStepSeen"
         private const val KEY_ALIGHT_REMINDERS = "alightReminders"
         private const val KEY_COMPANION_LOCATION = "companionLocation"
+        private const val KEY_GPS_REPLAN_AUTO = "gpsReplanAuto"
         private const val KEY_WAKE_MODE = "wakeAlarmMode"
         private const val KEY_WAKE_MINUTES = "wakeAlarmMinutes"
+        private const val KEY_WAKE_SOUND = "wakeAlarmSound"
         private const val KEY_PLATFORM_ALERTS = "platformAlerts"
         private const val KEY_PLANNED_LEAD = "plannedLeadMinutes"
+        private const val KEY_PLANNED_WATCH = "plannedWatch"
         private const val KEY_SIMULATE_FASTER = "simulateFaster"
         private const val KEY_EVERY_MINUTE_HINT = "everyMinuteHintSeen"
         private const val KEY_SHORTCUT_ALERT = "shortcutAlert"
@@ -941,6 +1147,11 @@ class AppPrefs(context: Context) {
         private const val KEY_SHORTCUT_MINUTES = "shortcutMinutes"
         private const val KEY_VEHICLE_HINT = "vehicleHint"
         private const val KEY_SHOW_APPROACHES = "showApproaches"
+        private const val KEY_NIGHT_LINES_ONLY_AT_NIGHT = "nightLinesOnlyAtNight"
+        private const val KEY_START_FROM = "startFrom"
+        private const val KEY_START_ON_OPEN = "startOnOpen"
+        private const val KEY_START_FAR_HINT = "startFarHint"
+        private const val KEY_PRESELECT_STOP = "preselectStop"
         private const val KEY_PRODUCTS = "products"
         private const val KEY_WALKING = "walkingSpeed"
         private const val KEY_SLOWER = "slowerWalking"
@@ -961,13 +1172,19 @@ class AppPrefs(context: Context) {
         const val KEYS_PREFS_NAME = "source_keys"
         private const val KEY_SOURCE_ORDER = "sourceOrder"
         private const val KEY_SOURCES_ENABLED = "sourcesEnabled"
+        private const val KEY_OVERLAY_OFF = "overlayOff"
+        private const val KEY_OVERLAY_ON = "overlayOn"
+        private const val KEY_RMV_ACCESS_ID = "rmvAccessId"
         private const val KEY_VBB_ACCESS_ID = "vbbAccessId"
+        private const val KEY_VBB_TEST_ON = "vbbTestOn"
         private const val KEY_PTE_AUTHORIZATION = "pteAuthorization"
         private const val LEGACY_DB_PREFIX = "db:"
         private const val LEGACY_KEY_DB_SERVER = "dbServer"
         private const val KEY_COLOR_CHOICE = "colorChoice"
         private const val KEY_DARK_CHOICE = "darkChoice"
         private const val KEY_MAP_STYLE = "mapStyle"
+        private const val KEY_MAP_STYLE_AUTO_LIGHT = "mapStyleAutoLight"
+        private const val KEY_MAP_STYLE_AUTO_DARK = "mapStyleAutoDark"
         private const val KEY_VEHICLE_DIRECTION = "vehicleDirection"
         private const val KEY_ACCENT = "accentColor"
         private const val KEY_NOTIFICATION_LOOK = "notificationLook"

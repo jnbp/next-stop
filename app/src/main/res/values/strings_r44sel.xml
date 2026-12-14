@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r44: settings, connections: a journey that is only the fallback of a better one (rule 3). -->
+    <string name="r44_fold_title">Combine same ways</string>
+    <string name="r44_fold_text">At Tight and Sprint, a connection that is only what you get when a change of a better one does not work (the same way with the next run) is not a column of its own. Where that change is tight, the better one says small under its arrival when you get there then ("else 20:42"). At Normal, the same connection started one run earlier (a more relaxed change, the same arrival) is not a column of its own either: the later one says small under its arrival when to leave for it ("Relaxed: leave 14:26"). When off, each variant has its own column.</string>
+    <!-- Connection details: per change. -->
+    <string name="r44_detail_fallback">If the change does not work: arr. %1$s</string>
+    <!-- A column that shows the fallback because the change of the better one is missed (station, line, time). -->
+    <string name="r44_slot_note">Change at %1$s missed, continue with %2$s at %3$s</string>
+</resources>

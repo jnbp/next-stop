@@ -77,6 +77,8 @@ internal fun staySeated(ride: Leg, walks: List<Leg>, next: Leg): Leg {
     } else {
         ride.path + next.path
     }
+    // rv111: why the times from the change on are estimates: those of the vehicle behind.
+    val seated = EstimateBasis.StaySeated(line = ride.line ?: next.line, changeStop = ride.to, behindDeparture = next.departure)
     return ride.copy(
         to = next.to,
         toPlace = next.toPlace,
@@ -87,8 +89,9 @@ internal fun staySeated(ride: Leg, walks: List<Leg>, next: Leg): Leg {
         arrivalPlatform = next.arrivalPlatform,
         plannedArrivalPlatform = next.plannedArrivalPlatform,
         arrivalEstimated = true,
+        arrivalBasis = seated,
         path = path,
-        stopovers = firstStops + onward.map { it.copy(estimated = true, delaySeconds = null, plannedArrival = null, plannedDeparture = null) },
+        stopovers = firstStops + onward.map { it.copy(estimated = true, basis = seated, delaySeconds = null, plannedArrival = null, plannedDeparture = null) },
         warnings = (ride.warnings + next.warnings).distinct(),
         alightingSpot = next.alightingSpot,
         seatedParts = parts,
@@ -141,6 +144,7 @@ fun withSeatedTimes(journeys: List<Journey>): List<Journey> {
                         arrivalPlatform = own.arrivalPlatform,
                         plannedArrivalPlatform = own.plannedArrivalPlatform,
                         arrivalEstimated = own.arrivalEstimated,
+                        arrivalBasis = own.arrivalBasis,
                         stopovers = own.stopovers.ifEmpty { leg.stopovers },
                         path = own.path.ifEmpty { leg.path },
                         alightingSpot = own.alightingSpot ?: leg.alightingSpot,
@@ -193,5 +197,5 @@ fun withKnownSeating(fresh: Journey, known: Journey): Journey {
     }
     // The counts of legs of the parts of a journey put together from two are those of [known].
     val split = known.split?.let { shape -> fresh.split?.copy(headLegs = shape.headLegs, tailJoined = shape.tailJoined) ?: shape }
-    return fresh.copy(legs = legs, split = split, via = known.via)
+    return fresh.copy(legs = legs, split = split, via = known.via, userSwap = known.userSwap)
 }

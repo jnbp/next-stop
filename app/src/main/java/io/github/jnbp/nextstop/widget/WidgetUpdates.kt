@@ -38,6 +38,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import io.github.jnbp.nextstop.ui.BatterySaver
+import io.github.jnbp.nextstop.data.PlannedTrips
+import io.github.jnbp.nextstop.data.nextPlannedTrip
 import io.github.jnbp.nextstop.ui.TripState
 import io.github.jnbp.nextstop.ui.minutesBetween
 import io.github.jnbp.nextstop.ui.tripStep
@@ -90,6 +92,7 @@ object WidgetUpdates {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val drawing = Mutex()
     @Volatile private var tripSignature: String? = null
+    @Volatile private var plannedSignature: String? = null
     @Volatile private var watching = false
     @Volatile private var periodicRetired = false
     // When the last minute redraw found the screen on (epoch ms; 0: not yet).
@@ -235,6 +238,33 @@ object WidgetUpdates {
         }
     }
 
+    /**
+     * rv88plan: the planned trips changed (planned, cancelled, checked): where what the trip and
+     * automatic widgets show of the next one changed, they are drawn again (no load). True
+     * where it changed.
+     */
+    fun plannedChanged(context: Context): Boolean {
+        val now = OffsetDateTime.now()
+        val next = nextPlannedTrip(PlannedTrips.trips.value, now, TRIP_WIDGET_PLANNED_MINUTES)
+        val signature = next?.let { "${it.id}/${it.leaveAt}/${it.checkedAt}/${it.planB != null}/${it.journey.id}" }
+        val app = context.applicationContext
+        if (signature == plannedSignature) {
+            // rv88plan review: the same trip, now within the minutes of its countdown (the reminder's
+            // alarm, a check): the minute redraw starts here, not only when the trip itself changes.
+            if (next != null && !next.leaveAt.isAfter(now.plusMinutes(WIDGET_COUNTDOWN_MINUTES))) {
+                scope.launch { if (anyPlaced(app)) evaluateTicks(app) }
+            }
+            return false
+        }
+        plannedSignature = signature
+        scope.launch {
+            if (!anyPlaced(app)) return@launch
+            redraw(app) { it == WidgetKind.Trip || it == WidgetKind.Auto }
+            evaluateTicks(app)
+        }
+        return true
+    }
+
     /** One load: the widgets whose data is older than [maxAgeMillis]. */
     internal suspend fun refreshAll(context: Context, maxAgeMillis: Long) {
         val widgets = placed(context)
@@ -325,7 +355,10 @@ object WidgetUpdates {
     private suspend fun evaluateTicks(context: Context) {
         val now = System.currentTimeMillis()
         val trip = TripState.journey.value != null && !TripState.serviceRunning.value
-        val near = trip || placed(context).any { (_, id) ->
+        // rv88plan: a planned trip within the minutes of its countdown on a trip or automatic widget.
+        val plannedNear = nextPlannedTrip(PlannedTrips.trips.value, OffsetDateTime.now(), WIDGET_COUNTDOWN_MINUTES) != null &&
+            placed(context).any { (kind, _) -> kind == WidgetKind.Trip || kind == WidgetKind.Auto }
+        val near = trip || plannedNear || placed(context).any { (_, id) ->
             val state: Preferences = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
             val next = snapshotFromText(state[WidgetKeys.SNAPSHOT])?.nextTime(now)
             next != null && next - now <= NEAR_MINUTES * 60_000

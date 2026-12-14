@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv79: the appointment tile while the way there is searched, and where none was found. -->
+    <string name="rv79_leave_searching">Searching …</string>
+    <string name="rv79_leave_open">See connections</string>
+    <string name="rv79_leave_open_spoken">No connection found in time. See connections</string>
+</resources>

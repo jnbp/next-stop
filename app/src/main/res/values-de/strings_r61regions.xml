@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r61: the card "Hier", the page "Regionen" by country with operators, the download manager. -->
+    <string name="r61_here">Hier</string>
+    <string name="r61_here_title_position">Du bist hier: %1$s</string>
+    <string name="r61_here_title_looked">%1$s: das geht hier</string>
+    <string name="r61_here_live">Abfahrten und Verbindungen mit Echtzeit</string>
+    <string name="r61_here_partly">Abfahrten und Verbindungen; Echtzeit nur teilweise</string>
+    <string name="r61_here_timetable">Abfahrten und Verbindungen nach Fahrplan; keine Echtzeit</string>
+    <string name="r61_here_unknown">Abfahrten und Verbindungen, wo eine Quelle antwortet</string>
+    <string name="r61_walks_measured">Wege im Bahnhof sind vermessen</string>
+    <string name="r61_walks_after">Wege im Bahnhof erst nach dem Laden</string>
+    <string name="r61_walks_stations">Bahnhöfe mit Eingängen und Aufzügen, Umstiegswege nach Faustregeln</string>
+    <string name="r61_walks_thumb">Wege im Bahnhof nach Faustregeln</string>
+    <string name="r61_here_sentence">%1$s. %2$s.</string>
+    <string name="r61_here_load">Laden (%1$s MB)</string>
+    <string name="r61_here_ok">OK</string>
+    <string name="r61_here_all">Alle Regionen</string>
+    <string name="r61_here_nowhere">Die App kennt die Region gerade nicht. Suche eine Verbindung oder schiebe die Karte dorthin, dann steht hier, was dort geht.</string>
+    <string name="r61_job_queued">In der Warteschlange</string>
+    <string name="r61_job_paused">Angehalten · %1$s von %2$s MB</string>
+    <string name="r61_job_wait_background">Geht weiter, sobald die App offen ist</string>
+    <string name="r61_job_wait_offline">Wartet auf Netz</string>
+    <string name="r61_job_failed_storage">Die Datei konnte nicht gespeichert werden.</string>
+    <string name="r61_pause">Anhalten</string>
+    <string name="r61_resume">Fortsetzen</string>
+    <string name="r61_retry">Erneut versuchen</string>
+    <string name="r61_manager">Geladene Stationsdaten</string>
+    <string name="r61_manager_none">Noch nichts geladen</string>
+    <string name="r61_manager_one">1 Region · %1$s MB auf dem Handy</string>
+    <string name="r61_manager_many">%1$d Regionen · %2$s MB auf dem Handy</string>
+    <string name="r61_update_all">Alle aktualisieren</string>
+    <string name="r61_delete_all">Alles löschen</string>
+    <string name="r61_delete_all_ask">Alle geladenen Stationsdaten löschen? Berlin und die Daten, die in der App stecken, bleiben.</string>
+    <string name="r61_countries">Länder</string>
+    <string name="r61_country_loaded">%1$s von %2$s MB auf dem Handy</string>
+    <string name="r61_country_available">Stationsdaten zum Laden · %1$s MB</string>
+    <string name="r61_country_regions">%1$d Regionen</string>
+    <string name="r61_operators">Verkehrsunternehmen und Datenquellen</string>
+    <string name="r61_operators_more">… und %1$d weitere</string>
+    <string name="r61_operators_note">Laut Feed-Liste von Transitous; die Namen sind die der Datensätze.</string>
+    <string name="r61_operators_none">Die Feed-Liste von Transitous nennt hier keine.</string>
+    <string name="r61_op_alerts">Meldungen</string>
+    <string name="r61_sources_own">In Berlin und Brandenburg fragt die App direkt: %1$s.</string>
+    <string name="r61_sources_vbb_on">Die offizielle VBB-Schnittstelle ist eingeschaltet.</string>
+    <string name="r61_sources_vbb_off">Die offizielle VBB-Schnittstelle ist nicht eingeschaltet.</string>
+    <string name="r61_sources_standin">Antwortet keine davon, springt Transitous ein; im übrigen Deutschland ist es die Quelle.</string>
+    <string name="r61_sources_link">Datenquellen unter Erweitert</string>
+    <string name="r61_regions_intro">Fahrpläne gibt es fast überall. Hier siehst du, was die App wo kann, und lädst Stationsdaten für unterwegs.</string>
+    <string name="r61_no_host">In dieser Version lassen sich noch keine Stationsdaten nachladen. Was in der App steckt, funktioniert wie immer.</string>
+    <string name="r61_regions_summary">Was die App wo kann, und wer die Daten liefert</string>
+    <string name="r61_setup_regions">Bist du in einer anderen Region unterwegs, bietet dir die App die Stationsdaten für dort an.</string>
+    <string name="r61_source_hint_open">Regionen öffnen</string>
+    <string name="r61_folded">zugeklappt</string>
+    <string name="r61_unfolded">aufgeklappt</string>
+</resources>

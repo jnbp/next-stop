@@ -130,7 +130,6 @@
     <!-- Störungen auf den Hauptkarten. -->
     <string name="map_notices_title">Störungen auf der Karte</string>
     <string name="map_notices_text">Ein Warnzeichen an Haltestellen, die eine bekannte Störung betrifft: Aufzüge, verlegte Haltestellen, Haltestellen, die eine Meldung nennt. Meldungen einer ganzen Linie ohne Ort bekommen keins.</string>
-    <string name="map_notice_hide">Auf der Karte ausblenden</string>
     <plurals name="map_notices_here">
         <item quantity="one">%1$d Störung hier</item>
         <item quantity="other">%1$d Störungen hier</item>

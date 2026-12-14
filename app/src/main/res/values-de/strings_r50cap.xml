@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r50: "Wie Umstiege bewertet werden", further rules: more changes than the connections around need cap the level. -->
+    <string name="r50_level_changes">Mit mehr Umstiegen als nötig ist eine Verbindung höchstens Normal. Verglichen wird mit den Verbindungen, die bis zu einer Stunde früher oder später abfahren; ein einzelner Umstieg ist nie zu viel, und jeder Umstieg behält seine eigene Stufe.</string>
+    <!-- r50: chart and list, small under the arrival: when the connection arrives if a change does not work. -->
+    <string name="r50_else_arrival">sonst %1$s</string>
+</resources>

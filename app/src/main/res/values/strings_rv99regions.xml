@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv99regions: under the legend of the coverage map, what the two best levels mean. -->
+    <string name="rv99_map_levels">Very good: live times throughout and measured change walks. Good: live times, but only in part or without measured change walks.</string>
+</resources>

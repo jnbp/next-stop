@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.isPlaceholderText
+import io.github.jnbp.nextstop.data.rideWord
 import io.github.jnbp.nextstop.data.lineKind
 import io.github.jnbp.nextstop.data.trainKindOf
 import io.github.jnbp.nextstop.data.withoutProductWord
@@ -30,6 +32,16 @@ fun shortLine(line: String?): String? {
         else -> plain
     }
 }
+
+/**
+ * A line with where it goes in a sentence of the live trip ("U8 → Wittenau", r58watch): the
+ * banner, the notification and the widget name the ride to board with its direction, as line
+ * and platform alone do not tell the two ways of one platform apart. [arrowed] is the direction
+ * after its arrow ("→ Wittenau"); null or blank where the provider sent none (the line alone, as
+ * before); "" without either.
+ */
+fun lineTowards(line: String?, arrowed: String?): String =
+    listOfNotNull(line?.trim()?.takeIf { it.isNotEmpty() }, arrowed?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" ")
 
 /*
  * FlixBus and FlixTrain on badges (one scheme, decided for the chart, list and watch alike):
@@ -66,6 +78,14 @@ fun badgeLine(line: String?): String? {
     }
     return short.take(BADGE_MAX_CHARS - 1).trimEnd() + "…"
 }
+
+/**
+ * rv161: the text of a ride's badge: [badgeLine], else the word for its product (see rideWord),
+ * never a bare "?".
+ */
+// rv162: the "?" some sources and our own fallbacks leave for a nameless line is no name either.
+fun rideBadge(line: String?, product: String): String =
+    line?.takeIf { !isPlaceholderText(it) }?.let(::badgeLine) ?: rideWord(product)
 
 /**
  * The shortest form of a line for a narrow block that cannot take [badgeLine]: the number of a

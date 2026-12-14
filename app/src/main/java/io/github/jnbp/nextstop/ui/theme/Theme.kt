@@ -12,6 +12,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,20 +23,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.ColorUtils
 import io.github.jnbp.nextstop.data.AppPrefs
+import io.github.jnbp.nextstop.ui.resolveMapStyle
+import io.github.jnbp.nextstop.wear.PHONE_ACCENT_NEXT_STOP
+import io.github.jnbp.nextstop.wear.WatchSettingKeys
+import io.github.jnbp.nextstop.wear.WatchSettings
+import io.github.jnbp.nextstop.wear.watchArgbText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Where the colours of the app come from. The names are stored, so they must stay as they are. */
 enum class ColorChoice { NextStop, System, Custom }
 
 /** Light, dark, or as the system is set. The names are stored, so they must stay as they are. */
 enum class DarkChoice { Light, Dark, System }
-
-/**
- * The look of the map: calm and light, colourful (blue water, green parks), dark, or
- * following the light or dark look of the app. The names are stored, so they must stay as they are.
- */
-enum class MapStyleChoice { Light, Colorful, Dark, Auto }
 
 /**
  * Whether the vehicle badges on the map show the way they head. The names are stored, so they
@@ -137,20 +138,20 @@ data class AppPalette(
 
 private val NextStopLight = AppPalette(
     dark = false,
-    blue = Color(0xFF1B4FD8),
-    onBlue = Color.White,
-    blueContainer = Color(0xFFDBE3FF),
-    onBlueContainer = Color(0xFF00174D),
-    lime = Color(0xFFC8F16B),
-    onLime = Color(0xFF1A2600),
-    ink = Color(0xFF171A21),
-    onInk = Color.White,
-    muted = Color(0xFF454A57),
-    chip = Color(0xFFECEEF4),
+    blue = Color(NEXT_STOP_LIGHT.blue),
+    onBlue = Color(NEXT_STOP_LIGHT.onBlue),
+    blueContainer = Color(NEXT_STOP_LIGHT.blueContainer),
+    onBlueContainer = Color(NEXT_STOP_LIGHT.onBlueContainer),
+    lime = Color(NEXT_STOP_LIGHT.lime),
+    onLime = Color(NEXT_STOP_LIGHT.onLime),
+    ink = Color(NEXT_STOP_LIGHT.ink),
+    onInk = Color(NEXT_STOP_LIGHT.onInk),
+    muted = Color(NEXT_STOP_LIGHT.muted),
+    chip = Color(NEXT_STOP_LIGHT.chip),
     grid = Color(0xFFDFE3EC),
-    card = Color.White,
-    ground = Color(0xFFF8F9FC),
-    plainGround = Color(0xFFEEF0F5),
+    card = Color(NEXT_STOP_LIGHT.card),
+    ground = Color(NEXT_STOP_LIGHT.ground),
+    plainGround = Color(NEXT_STOP_LIGHT.plainGround),
     delayRed = Color(0xFFA3141F),
     onDelayRed = Color.White,
     early = Color(0xFF1B6B3A),
@@ -168,18 +169,18 @@ private val NextStopLight = AppPalette(
     // All glass of the app is set here: GlassSurface, the glass chips and buttons and the
     // tab bar read these values through glassGround.
     // Glass without a picture of the map behind it: nearly opaque, so text stays readable.
-    glass = Color(0xF2FFFFFF),
+    glass = Color(NEXT_STOP_LIGHT.glass),
     // Glass over the blurred map: 66 %, a touch cool, so the brighter inner cards stand out.
     // The map behind is blurred and light, so dark ink keeps a contrast far above 4.5:1.
-    glassTint = Color(0xA8F4F7FC),
+    glassTint = Color(NEXT_STOP_LIGHT.glassTint),
     // A thin light rim, and a soft light at the top edge inside, as on real glass.
     glassBorder = Color(0xCCFFFFFF),
     glassHighlight = Color(0x59FFFFFF),
     glassShadow = Color(0x3D1E325A),
-    fog = Color(0xB8F0F3F8),
-    fogTint = Color(0xA8F0F3F8),
+    fog = Color(NEXT_STOP_LIGHT.fog),
+    fogTint = Color(NEXT_STOP_LIGHT.fogTint),
     // White at 58 % over the glass of the sheet: about 86 % white in all, brighter than the sheet.
-    innerCard = Color(0x94FFFFFF),
+    innerCard = Color(NEXT_STOP_LIGHT.innerCard),
     innerBorder = Color(0x80FFFFFF),
     innerShadow = Color(0x1A1E325A),
 )
@@ -187,20 +188,20 @@ private val NextStopLight = AppPalette(
 // Dark: light ink on dark grounds; the status colours lighter, so they stand out on the dark.
 private val NextStopDark = AppPalette(
     dark = true,
-    blue = Color(0xFF3D6AF2),
-    onBlue = Color.White,
-    blueContainer = Color(0xFF223A7E),
-    onBlueContainer = Color(0xFFDCE3FF),
-    lime = Color(0xFFC8F16B),
-    onLime = Color(0xFF1A2600),
-    ink = Color(0xFFE7E9F0),
-    onInk = Color(0xFF171A21),
-    muted = Color(0xFFAAB0BE),
-    chip = Color(0xFF2B303B),
+    blue = Color(NEXT_STOP_DARK.blue),
+    onBlue = Color(NEXT_STOP_DARK.onBlue),
+    blueContainer = Color(NEXT_STOP_DARK.blueContainer),
+    onBlueContainer = Color(NEXT_STOP_DARK.onBlueContainer),
+    lime = Color(NEXT_STOP_DARK.lime),
+    onLime = Color(NEXT_STOP_DARK.onLime),
+    ink = Color(NEXT_STOP_DARK.ink),
+    onInk = Color(NEXT_STOP_DARK.onInk),
+    muted = Color(NEXT_STOP_DARK.muted),
+    chip = Color(NEXT_STOP_DARK.chip),
     grid = Color(0xFF343A47),
-    card = Color(0xFF1C2029),
-    ground = Color(0xFF111318),
-    plainGround = Color(0xFF15181E),
+    card = Color(NEXT_STOP_DARK.card),
+    ground = Color(NEXT_STOP_DARK.ground),
+    plainGround = Color(NEXT_STOP_DARK.plainGround),
     delayRed = Color(0xFFFF6F66),
     onDelayRed = Color(0xFF3B0004),
     early = Color(0xFF5BD68A),
@@ -215,25 +216,19 @@ private val NextStopDark = AppPalette(
     warningContainer = Color(0xFF3D2A12),
     rail = Color(0xFF4A5162),
     divider = Color(0x24FFFFFF),
-    glass = Color(0xF21C2029),
+    glass = Color(NEXT_STOP_DARK.glass),
     // 62 % over the blurred dark map, a touch cool; light ink keeps a contrast far above 4.5:1.
-    glassTint = Color(0x9E181C26),
+    glassTint = Color(NEXT_STOP_DARK.glassTint),
     glassBorder = Color(0x33FFFFFF),
     glassHighlight = Color(0x14FFFFFF),
     glassShadow = Color(0x66000000),
-    fog = Color(0xC0111318),
-    fogTint = Color(0xB0111318),
+    fog = Color(NEXT_STOP_DARK.fog),
+    fogTint = Color(NEXT_STOP_DARK.fogTint),
     // White at 14 % over the dark glass of the sheet: a lighter layer of the same glass.
-    innerCard = Color(0x24FFFFFF),
+    innerCard = Color(NEXT_STOP_DARK.innerCard),
     innerBorder = Color(0x1AFFFFFF),
     innerShadow = Color(0x40000000),
 )
-
-/** A colour of [hue] (degrees), [saturation] and [lightness] (0 to 1). */
-private fun hsl(hue: Float, saturation: Float, lightness: Float): Color {
-    val h = ((hue % 360f) + 360f) % 360f
-    return Color(ColorUtils.HSLToColor(floatArrayOf(h, saturation.coerceIn(0f, 1f), lightness.coerceIn(0f, 1f))))
-}
 
 /** The WCAG contrast ratio of two opaque colours (1 to 21); see contrastRatio. */
 fun contrastOf(a: Color, b: Color): Float = contrastRatio(a.toArgb(), b.toArgb())
@@ -248,59 +243,65 @@ fun readableOn(ground: Color, ink: Color, minimum: Float = TEXT_CONTRAST): Color
     return Color(readableArgb(ground.toArgb(), ink.toArgb(), minimum))
 }
 
-/**
- * The palette with every pair of a colour and the colour drawn on it readable: text on the
- * grounds (cards, sheets, chips), on the main colour, its container and the highlight. The
- * colours of the wallpaper (Material You) and an own accent can come out in any lightness,
- * so a pair that reads in one scheme may not in another; this moves only those that fall short.
- * The container of the main colour counts as a ground too: a picked row or chip lies on it
- * with the plain ink and the muted text (dark on dark in a light scheme of some wallpapers).
- */
-private fun AppPalette.readable(): AppPalette {
-    val grounds = intArrayOf(card.toArgb(), ground.toArgb(), chip.toArgb(), plainGround.toArgb(), blueContainer.toArgb())
-    fun onGrounds(color: Color, minimum: Float): Color {
-        val shown = readableOnAll(grounds, color.toArgb(), minimum)
-        return if (shown == color.toArgb()) color else Color(shown)
-    }
-    val shownInk = onGrounds(ink, TEXT_CONTRAST)
-    // The main colour is also the colour of links, icons and selected marks on the grounds.
-    val shownBlue = onGrounds(blue, MARK_CONTRAST)
+/** The colours of this palette the contrast rules look at (see PaletteContrast.kt). */
+private fun AppPalette.inks(): PaletteInks = PaletteInks(
+    dark = dark,
+    blue = blue.toArgb(),
+    onBlue = onBlue.toArgb(),
+    blueContainer = blueContainer.toArgb(),
+    onBlueContainer = onBlueContainer.toArgb(),
+    lime = lime.toArgb(),
+    onLime = onLime.toArgb(),
+    ink = ink.toArgb(),
+    onInk = onInk.toArgb(),
+    muted = muted.toArgb(),
+    chip = chip.toArgb(),
+    card = card.toArgb(),
+    ground = ground.toArgb(),
+    plainGround = plainGround.toArgb(),
+    glass = glass.toArgb(),
+    glassTint = glassTint.toArgb(),
+    fog = fog.toArgb(),
+    fogTint = fogTint.toArgb(),
+    innerCard = innerCard.toArgb(),
+)
+
+/** This palette with the colours of [inks] in their places; a colour that did not move stays the very same. */
+private fun AppPalette.withInks(inks: PaletteInks): AppPalette {
+    fun shown(before: Color, argb: Int): Color = if (before.toArgb() == argb) before else Color(argb)
     return copy(
-        ink = shownInk,
-        onInk = readableOn(shownInk, onInk),
-        muted = onGrounds(muted, TEXT_CONTRAST),
-        blue = shownBlue,
-        onBlue = readableOn(shownBlue, onBlue),
-        onBlueContainer = readableOn(blueContainer, onBlueContainer),
-        onLime = readableOn(lime, onLime),
+        blue = shown(blue, inks.blue),
+        onBlue = shown(onBlue, inks.onBlue),
+        blueContainer = shown(blueContainer, inks.blueContainer),
+        onBlueContainer = shown(onBlueContainer, inks.onBlueContainer),
+        lime = shown(lime, inks.lime),
+        onLime = shown(onLime, inks.onLime),
+        ink = shown(ink, inks.ink),
+        onInk = shown(onInk, inks.onInk),
+        muted = shown(muted, inks.muted),
+        glass = shown(glass, inks.glass),
+        glassTint = shown(glassTint, inks.glassTint),
+        fog = shown(fog, inks.fog),
+        fogTint = shown(fogTint, inks.fogTint),
     )
 }
 
-/** Dark ink on a light ground, white on a dark one. */
-private fun inkOn(ground: Color, dark: Color = Color(0xFF16130A)): Color =
-    if (ground.luminance() > 0.3f) dark else Color.White
+/**
+ * The palette with every pair of a colour and the colour drawn on it readable, on its opaque
+ * grounds and on its glass over the map that is worst for it: the lightest map style under the
+ * dark look, the darkest under the light one (see [readablePalette]).
+ */
+private fun AppPalette.readable(): AppPalette =
+    withInks(readablePalette(inks(), io.github.jnbp.nextstop.ui.mapGroundArgb(darkMap = !dark)))
 
 /**
  * A scheme from one [accent] colour: its hue for the main colour and its containers, and a
  * bright highlight on the far side of the colour wheel, as lime lies to blue in the
- * Next Stop scheme.
+ * Next Stop scheme (see [accentInks]).
  */
 private fun accentPalette(accent: Int, dark: Boolean): AppPalette {
-    val values = FloatArray(3)
-    ColorUtils.colorToHSL(accent, values)
-    val hue = values[0]
-    val saturation = values[1].coerceIn(0.45f, 0.85f)
-    val highlightHue = hue + 214f
     val base = if (dark) NextStopDark else NextStopLight
-    val main = if (dark) hsl(hue, saturation, 0.56f) else hsl(hue, saturation, 0.42f)
-    return base.copy(
-        blue = main,
-        onBlue = inkOn(main),
-        blueContainer = if (dark) hsl(hue, saturation * 0.6f, 0.26f) else hsl(hue, saturation, 0.92f),
-        onBlueContainer = if (dark) hsl(hue, 0.9f, 0.9f) else hsl(hue, 0.9f, 0.15f),
-        lime = hsl(highlightHue, 0.8f, 0.68f),
-        onLime = hsl(highlightHue, 0.9f, 0.12f),
-    ).readable()
+    return base.withInks(accentInks(accent, dark)).readable()
 }
 
 /** The colours of the wallpaper (Material You), with the status colours of the app. */
@@ -373,6 +374,12 @@ object Appearance {
         private set
     var mapStyle by mutableStateOf(MapStyleChoice.Auto)
         private set
+
+    /** The styles "Automatisch" uses in the light and in the dark look (see resolveMapStyle). */
+    var mapStyleAutoLight by mutableStateOf(MapStyleChoice.Light)
+        private set
+    var mapStyleAutoDark by mutableStateOf(MapStyleChoice.Dark)
+        private set
     var vehicleDirection by mutableStateOf(VehicleDirectionChoice.Off)
         private set
     var notificationLook by mutableStateOf(NotificationLook.AppLook)
@@ -392,6 +399,8 @@ object Appearance {
         darkChoice = prefs.darkChoice
         accent = prefs.accentColor
         mapStyle = prefs.mapStyle
+        mapStyleAutoLight = prefs.mapStyleAutoLight
+        mapStyleAutoDark = prefs.mapStyleAutoDark
         vehicleDirection = prefs.vehicleDirection
         notificationLook = prefs.notificationLook
         mapVehicles = prefs.mapVehicles
@@ -411,6 +420,20 @@ object Appearance {
         mapStyle = value
         AppPrefs(context).mapStyle = value
     }
+
+    fun changeMapStyleAutoLight(context: Context, value: MapStyleChoice) {
+        mapStyleAutoLight = value
+        AppPrefs(context).mapStyleAutoLight = value
+    }
+
+    fun changeMapStyleAutoDark(context: Context, value: MapStyleChoice) {
+        mapStyleAutoDark = value
+        AppPrefs(context).mapStyleAutoDark = value
+    }
+
+    /** The style the map shows now with the app light or dark ([appDark]); never "automatic". */
+    fun shownMapStyle(appDark: Boolean): MapStyleChoice =
+        resolveMapStyle(mapStyle, appDark, mapStyleAutoLight, mapStyleAutoDark)
 
     fun changeVehicleDirection(context: Context, value: VehicleDirectionChoice) {
         vehicleDirection = value
@@ -563,6 +586,18 @@ fun NextStopTheme(content: @Composable () -> Unit) {
             readableDynamic(if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context), palette)
         } else {
             materialScheme(palette)
+        }
+    }
+    // The watch takes the accent of this scheme by default (r30wear): its dark blue, or the
+    // Next Stop scheme by name so the watch keeps its own blue. Sent only when it changed.
+    LaunchedEffect(choice, accent) {
+        withContext(Dispatchers.IO) {
+            val value = if (choice == ColorChoice.NextStop) {
+                PHONE_ACCENT_NEXT_STOP
+            } else {
+                watchArgbText(appPalette(context, choice, accent, dark = true).blue.toArgb())
+            }
+            WatchSettings.set(context, WatchSettingKeys.PHONE_ACCENT, value)
         }
     }
     MaterialTheme(

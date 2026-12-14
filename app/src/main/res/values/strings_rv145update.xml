@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv145: the update check (update/, UpdateNoticeUi). The notice over the app. -->
+    <string name="update_notice_title">New version available</string>
+    <string name="update_notice_version">Version %1$s on GitHub</string>
+    <string name="update_notice_open">View</string>
+    <string name="update_notice_later">Later</string>
+    <!-- Play build: Google Play has downloaded a flexible update. -->
+    <string name="update_ready_title">Update downloaded</string>
+    <string name="update_ready_text">Restart Next Stop to use the new version.</string>
+    <string name="update_ready_restart">Restart</string>
+    <!-- GitHub build only: the switch in "About Next Stop". -->
+    <string name="update_check_title">Check for updates</string>
+    <string name="update_check_text">Once a day, while the app is open, it asks GitHub whether there is a newer version. It never downloads anything by itself.</string>
+    <string name="update_check_text_newer">Version %1$s is available on GitHub.</string>
+</resources>

@@ -86,12 +86,17 @@ fun shownTimesText(
     }
 }
 
-/** The departure ("\u0000") and arrival ("\u0001") of [journey] for [shownTimesText], as the phone's journeySpanText. */
+/**
+ * The departure ("\u0000") and arrival ("\u0001") of [journey] for [shownTimesText], as the phone's journeySpanText.
+ * A walk at either end is live as the ride it is timed from, not by its own flag (as the phone's journeyDepartureLive).
+ */
 fun journeyTimes(journey: Journey): List<Triple<Long, Long, Boolean>> {
     val first = journey.legs.first()
     val last = journey.legs.last()
+    val departureLive = (if (first.walking) journey.legs.firstOrNull { !it.walking } ?: first else first).realtime
+    val arrivalLive = (if (last.walking) journey.legs.lastOrNull { !it.walking } ?: last else last).realtime
     return listOf(
-        Triple(first.departure, first.departureDelayMinutes.toLong(), first.realtime),
-        Triple(last.arrival, last.arrivalDelayMinutes.toLong(), last.realtime),
+        Triple(first.departure, first.departureDelayMinutes.toLong(), departureLive),
+        Triple(last.arrival, last.arrivalDelayMinutes.toLong(), arrivalLive),
     )
 }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv73_around">near</string>
+    <string name="rv73_disruption_watched_title">Disruption: %1$s</string>
+    <string name="rv73_disruption_watched_many">Disruption on %1$d saved routes and places</string>
+    <string name="rv73_disruption_routes_many">Disruption on %1$d saved routes</string>
+</resources>

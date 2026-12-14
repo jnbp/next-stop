@@ -16,6 +16,9 @@ class PlatformLabelTest {
     fun otherBracketsStay() {
         assertEquals("1 (U8)", platformWithoutLine("1 (U8)", "U7"))
         assertEquals("3 (Ost)", platformWithoutLine("3 (Ost)", "M10"))
+        // r45fb: the brackets name more lines of the platform, the U3 among them.
+        assertEquals("2", platformWithoutLine("2 (U1/U3)", "U3"))
+        assertEquals("2 (U1/U3)", platformWithoutLine("2 (U1/U3)", "U7"))
         assertEquals("Pos. 11", platformWithoutLine("Pos. 11", "U7"))
         assertEquals("1 (U7)", platformWithoutLine("1 (U7)", null))
     }

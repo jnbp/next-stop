@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r31wear: fixes of the watch after testing 0.3 -->
+    <!-- Short labels of the edge buttons (about 80 dp of room); TalkBack says the full wording. -->
+    <string name="r31wear_edge_open_phone">On phone</string>
+    <string name="r31wear_edge_install_phone">Install</string>
+    <string name="r31wear_edge_look_phone">See phone</string>
+    <string name="r31wear_edge_end_trip">End</string>
+    <string name="r31wear_to_letter_index">To the letters</string>
+    <!-- The change rating in a short line: the minutes first, the comfort level after; the shorter one where the screen is narrow. -->
+    <string name="r31wear_gap_first">%2$d′ to change · %1$s</string>
+    <string name="r31wear_gap_short">%2$d′ · %1$s</string>
+    <string name="r31wear_gap_span_first">%2$s to change · %1$s</string>
+    <string name="r31wear_gap_span_short">%2$s · %1$s</string>
+    <string name="r31wear_spare_first">%2$s′ to spare · %1$s</string>
+    <string name="r31wear_spare_short">%2$s′ · %1$s</string>
+</resources>

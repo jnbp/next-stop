@@ -119,8 +119,9 @@ internal fun EveryMinuteTopMark(on: Boolean, onSwitch: ((Boolean) -> Unit)?) {
                 BarSheetEntry(
                     Glyph.Bolt,
                     stringResource(R.string.every_minute),
-                    stringResource(R.string.hint_every_minute_text),
+                    stringResource(R.string.r34f_every_minute_sheet_text),
                     checked = on,
+                    wholeText = true,
                 ) { onSwitch(!on) },
             ),
             onDismiss = { open = false },

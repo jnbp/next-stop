@@ -1,5 +1,29 @@
 package io.github.jnbp.nextstop.wear
 
+import io.github.jnbp.nextstop.data.TripProgressPin
+import io.github.jnbp.nextstop.data.plannedTripState
+import io.github.jnbp.nextstop.data.nextPlannedTrip
+import io.github.jnbp.nextstop.data.PlannedTrips
+import io.github.jnbp.nextstop.data.contactsWithinBytes
+import io.github.jnbp.nextstop.data.autoHabitSummary
+import io.github.jnbp.nextstop.data.SavedRoute
+import io.github.jnbp.nextstop.data.WayNoticeSource
+import io.github.jnbp.nextstop.data.noticesOnLines
+import io.github.jnbp.nextstop.data.watchWayNotices
+import io.github.jnbp.nextstop.ui.DisruptionWatch
+import io.github.jnbp.nextstop.ui.PlaceDisruptionCache
+import io.github.jnbp.nextstop.ui.placeDisruptionKey
+import io.github.jnbp.nextstop.ui.placeWatchKey
+import io.github.jnbp.nextstop.ui.rideDisruptions
+import io.github.jnbp.nextstop.widget.RouteUseLog
+import io.github.jnbp.nextstop.widget.routeUseKey
+import io.github.jnbp.nextstop.widget.toAuto
+import io.github.jnbp.nextstop.data.WATCH_PLACES_BYTES
+import io.github.jnbp.nextstop.data.mergeWatchPicks
+import io.github.jnbp.nextstop.data.SEARCH_HISTORY_LOCK
+import io.github.jnbp.nextstop.data.ConflatedJob
+import io.github.jnbp.nextstop.data.parseWatchPicks
+import io.github.jnbp.nextstop.data.watchRecentPlaces
 import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.distinctStopNames
 import io.github.jnbp.nextstop.data.StationIdentity
@@ -52,11 +76,26 @@ import io.github.jnbp.nextstop.ui.NotifyFeature
 import io.github.jnbp.nextstop.ui.ensureChannel
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.Departure
+import io.github.jnbp.nextstop.data.WatchNoticeTable
+import io.github.jnbp.nextstop.data.stepFreeSetting
+import io.github.jnbp.nextstop.data.watchNoticeTable
 import io.github.jnbp.nextstop.data.FootPaths
+import io.github.jnbp.nextstop.data.FootWay
+import io.github.jnbp.nextstop.data.StationPaths
+import io.github.jnbp.nextstop.data.planChangeWalk
+import io.github.jnbp.nextstop.data.watchChangeMinutes
+import io.github.jnbp.nextstop.data.watchChangeWay
+import io.github.jnbp.nextstop.ui.changeEndsOf
+import io.github.jnbp.nextstop.ui.hasSpotWalkMap
+import io.github.jnbp.nextstop.ui.LiveWalkDetour
+import io.github.jnbp.nextstop.ui.WalkDetour
+import io.github.jnbp.nextstop.ui.watchChangeVerdict
+import io.github.jnbp.nextstop.data.ChangePosition
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.JourneyChange
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.OsmStations
+import io.github.jnbp.nextstop.data.platformNumber
 import io.github.jnbp.nextstop.data.changeWalkMinutes
 import io.github.jnbp.nextstop.data.drawnWalk
 import io.github.jnbp.nextstop.data.PlaceIcon
@@ -80,7 +119,10 @@ import io.github.jnbp.nextstop.data.townedStopName
 import io.github.jnbp.nextstop.data.shortDestinationName
 import io.github.jnbp.nextstop.data.changeRatingsByLeg
 import io.github.jnbp.nextstop.data.ChangePositions
-import io.github.jnbp.nextstop.data.watchJourneys
+import io.github.jnbp.nextstop.data.watchSelection
+import io.github.jnbp.nextstop.data.PhoneSelectionShare
+import io.github.jnbp.nextstop.data.sharedSelectionFor
+import io.github.jnbp.nextstop.data.watchShownFrom
 import io.github.jnbp.nextstop.data.watchSearchCount
 import io.github.jnbp.nextstop.data.shortStopName
 import io.github.jnbp.nextstop.data.upcomingAppointments
@@ -96,6 +138,7 @@ import io.github.jnbp.nextstop.data.spliceJourney
 import io.github.jnbp.nextstop.ui.boardingHint
 import io.github.jnbp.nextstop.ui.inStation
 import io.github.jnbp.nextstop.ui.boardingPositionOf
+import io.github.jnbp.nextstop.ui.destinationPositionOf
 import io.github.jnbp.nextstop.ui.rideAfter
 import io.github.jnbp.nextstop.ui.lineColor
 import io.github.jnbp.nextstop.ui.badgeLine
@@ -106,6 +149,7 @@ import io.github.jnbp.nextstop.ui.BatterySaver
 import io.github.jnbp.nextstop.ui.SunSideSetting
 import io.github.jnbp.nextstop.ui.RailTunnelAsset
 import io.github.jnbp.nextstop.ui.legSunShinesKept
+import io.github.jnbp.nextstop.ui.legAboveGround
 import io.github.jnbp.nextstop.ui.legSunSide
 import io.github.jnbp.nextstop.data.SunSide
 import io.github.jnbp.nextstop.data.shownSunSide
@@ -123,6 +167,8 @@ import org.json.JSONObject
  *   Written on every start of the app, whenever favourites, saved places or recent destinations
  *   change (debounced), while a trip runs and when the watch asks with [MSG_SYNC].
  * - [PATH_TRIP]: the next step of the followed trip, written while [io.github.jnbp.nextstop.ui.TripService] runs.
+ * - [PATH_RECENT_WATCH] (written by the watch): the places picked there, taken into the history
+ *   of picked places, which goes back as the recent places of [PATH_PLACES] (r39whint).
  * - Messages from the watch: [MSG_SYNC] writes both again, [MSG_START_TRIP] follows a journey the
  *   watch found (by its refresh token, a handle of the BVG API both use), [MSG_STOP_TRIP] ends the
  *   followed trip (the user ended it on the watch), [MSG_MAP_IMAGE] asks for a map picture of a
@@ -147,6 +193,9 @@ object PhoneBridge {
 
     /** "Wechseln" on the watch's rescue card: `{"key"}` of the offer it showed (see [rescueJson]). */
     const val MSG_RESCUE_SWITCH = "/nextstop/rescue-switch"
+
+    /** rv144watchplanb: "Diesen nehmen" on a way of Plan B on the watch: `{"key", "trip"}` (see [takePlanBFromWatch]). */
+    const val MSG_PLAN_B_TAKE = "/nextstop/plan-b-take"
     const val MSG_MAP_IMAGE = "/nextstop/map-image"
     const val PATH_MAP_IMAGE = "/nextstop/mapimg"
 
@@ -162,6 +211,12 @@ object PhoneBridge {
      */
     const val PATH_WATCH_SETTINGS = "/nextstop/watch-settings"
     const val PATH_WATCH_SETTINGS_WATCH = "/nextstop/watch-settings-w"
+
+    /** r39whint: the places picked on the watch, for the history here (see WatchRecents.kt); written by the watch. */
+    const val PATH_RECENT_WATCH = "/nextstop/recent-w"
+
+    /** Counts the times the history took places picked on the watch, so an open search screen reads it again. */
+    val historyFromWatch = MutableStateFlow(0)
 
     /**
      * The wake-up alarm of the phone (see [io.github.jnbp.nextstop.ui.WakeAlarm]):
@@ -266,13 +321,39 @@ object PhoneBridge {
                 // goes to the watch as soon as it is there (not with the next update), so the
                 // change card replaces its straight line at once.
                 journey?.let { FootPaths.want(listOf(it), urgent = true) }
+                // r45fb: how often the data for where to board was read for this journey (bounded:
+                // an asset that cannot be read is not asked for again and again).
+                var boardingLoads = 0
                 while (true) {
-                    publishTrip(app, journey)
+                    // r45fb: where to board needs the dataset of change positions and the stations of
+                    // the map; a trip state written before they are read has no hint (the boarding page
+                    // of the watch showed none while the phone did). Not with the hints off.
+                    val boardingData = ChangePositions.loaded && OsmStations.loaded ||
+                        boardingLoads >= MAX_BOARDING_LOADS || journey == null || !AppPrefs(app).boardingHints
+                    // Off the main thread (the trip service and AppRoot call this from it): since
+                    // r37wlive the state works out where to board, the sunny side and the way of
+                    // every ride of the plan, by the dataset and the map, at each write.
+                    withContext(Dispatchers.Default) { publishTrip(app, journey) }
                     if (journey == null) return@collectLatest
-                    // A new way on foot or a new rescue offer (#98) goes to the watch at once.
-                    val seen = FootPaths.version.value to ConnectionRescue.suggestion.value
+                    if (!boardingData) {
+                        // The state went at once (it opens the companion of the watch); now the data,
+                        // then the state again with where to board, not only at the next refresh.
+                        boardingLoads++
+                        withContext(Dispatchers.Default) {
+                            if (!ChangePositions.loaded) ChangePositions.load(app)
+                            if (!OsmStations.loaded) OsmStations.load(app)
+                        }
+                        if (ChangePositions.loaded && OsmStations.loaded) continue
+                    }
+                    // A new way on foot, a way through a station read (r43wway) or a new rescue offer
+                    // (#98) goes to the watch at once: the plan's maps replace their straight lines.
+                    // rv96: so does the traveller's word on where they are ("Wo bin ich?"): no network needed.
+                    // rv144watchplanb: so does a new Plan B of the change ahead the Live-Fahrt found (no search for the watch).
+                    val seen = Pair(Triple(FootPaths.version.value, StationPaths.version.value, ConnectionRescue.suggestion.value) to TripProgressPin.pin.value, WatchPlanBFeed.share.value)
                     withTimeoutOrNull(MIRROR_MILLIS) {
-                        combine(FootPaths.version, ConnectionRescue.suggestion) { ways, rescue -> ways to rescue }.first { it != seen }
+                        combine(FootPaths.version, StationPaths.version, ConnectionRescue.suggestion, TripProgressPin.pin, WatchPlanBFeed.share) { ways, paths, rescue, pin, planB ->
+                            Pair(Triple(ways, paths, rescue) to pin, planB)
+                        }.first { it != seen }
                     }
                 }
             }
@@ -313,8 +394,26 @@ object PhoneBridge {
             DiagLog.i(LOG_TAG) { "watch: rescue switch ignored, the offer changed meanwhile" }
             return
         }
-        TripState.journey.value = spliceJourney(followed, found.keepLegs, found.option)
+        TripState.journey.value = spliceJourney(followed, found.keepLegs, found.option).copy(userSwap = true)
         ConnectionRescue.update(context, null)
+    }
+
+    /**
+     * rv144watchplanb: "Diesen nehmen" on the watch: the followed trip goes on with the way [key] of
+     * the Plan B it was sent, exactly as the phone's own Plan B takes a way (planBTaken, from the
+     * journey as the trip holds it). Only while that way still belongs to the followed journey;
+     * the trip state written next shows the watch the new plan.
+     */
+    suspend fun takePlanBFromWatch(key: String) = withContext(Dispatchers.Main) {
+        val followed = TripState.journey.value ?: return@withContext
+        val option = watchPlanBChoice(WatchPlanBFeed.current(followed), followed, key)
+        if (option == null) {
+            DiagLog.i(LOG_TAG) { "watch: Plan B way ignored, it changed meanwhile" }
+            return@withContext
+        }
+        TripState.journey.value = io.github.jnbp.nextstop.data.planBTaken(followed, option)
+        io.github.jnbp.nextstop.ui.companion.OtherWaysSearch.forget(followed, option.keepLegs)
+        WatchPlanBFeed.clear()
     }
 
     /** What came of [testCompanionOnWatch]. */
@@ -360,15 +459,26 @@ object PhoneBridge {
         } catch (e: Exception) {
             null
         }
+        // r37wlive: the sunny side of every ride, for the car strips of the watch's overview.
+        val planSun = try {
+            planSunSides(context, journey)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
         val (content, written) = synchronized(lock) {
             val followed = follow(journey, now)
             val stamp = OffsetDateTime.now()
             // A state the full form cannot be made of still reaches the watch, in its plain form.
             val text = try {
-                tripJson(context, journey, followed, stamp, sun)
+                tripJson(context, journey, followed, stamp, sun, planSun)
             } catch (e: Exception) {
                 DiagLog.w(LOG_TAG) { "watch: full trip state failed: ${e.javaClass.simpleName}" }
                 plainTripJson(journey, followed, stamp)
+            }.also { json ->
+                // rv116: a simulated trip (see TripSimulation) is marked "Simulation" on the watch too.
+                if (io.github.jnbp.nextstop.data.simulatedJourney(journey)) json.put("sim", true)
             }.toString()
             if (!force && text == lastTrip && (journey == null || now - lastTripAt < HEARTBEAT_MILLIS)) return
             text to lastTripAt
@@ -403,6 +513,59 @@ object PhoneBridge {
         return Followed(journey.id, journey.refreshToken, journey.refreshToken ?: journey.id, now).also { followed = it }
     }
 
+    /**
+     * Takes the places picked on the watch ([json] of [PATH_RECENT_WATCH]) newer than those taken
+     * before to the top of the history of picked places (see mergeWatchPicks). True when the
+     * history changed; the places for the watch are to be written again then. One at a time:
+     * the listener's thread (a data change) and the one of a message ([MSG_SYNC]) both call it,
+     * and two at once would each read the history before the other wrote it; the lock is the one
+     * of every change of the history ([SEARCH_HISTORY_LOCK]), so a pick on the phone at the same
+     * moment does not write over these either.
+     */
+    fun takeWatchPicks(context: Context, json: String?): Boolean {
+        synchronized(SEARCH_HISTORY_LOCK) {
+            val prefs = AppPrefs(context)
+            val before = prefs.watchPicksAt
+            val (history, taken) = mergeWatchPicks(prefs.loadSearchHistory(), parseWatchPicks(json), before)
+            if (taken == before) return false
+            prefs.saveSearchHistory(history)
+            prefs.watchPicksAt = taken
+        }
+        historyFromWatch.value++
+        return true
+    }
+
+    // The places for the watch after its picks came in (r39rev): on a thread of its own, one write
+    // at a time, and of the changes during a write only one more write after it.
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val placesAfterPicks = ConflatedJob<Context>(ioScope) { app ->
+        withTimeoutOrNull(PLACES_AFTER_PICKS_TIMEOUT_MILLIS) { syncPlaces(app) }
+    }
+
+    /** Writes the places for the watch soon after its picks changed the history (see [takeWatchPicks]); does not wait. */
+    fun syncPlacesAfterPicks(context: Context) = placesAfterPicks.request(context.applicationContext)
+
+    /** Reads the picks the watch wrote, if any, and takes them (see [takeWatchPicks]); when the watch asks with [MSG_SYNC]. */
+    suspend fun refreshWatchPicks(context: Context): Boolean {
+        var changed = false
+        try {
+            val items = Wearable.getDataClient(context).dataItems.await()
+            try {
+                for (item in items) {
+                    if (item.uri.path != PATH_RECENT_WATCH) continue
+                    if (takeWatchPicks(context, DataMapItem.fromDataItem(item).dataMap.getString(KEY_JSON))) changed = true
+                }
+            } finally {
+                items.release()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // No Google Play services or no watch: the history stays.
+        }
+        return changed
+    }
+
     /** Writes favourites, saved places, recent destinations and the last position of the phone. */
     suspend fun syncPlaces(context: Context) {
         val prefs = AppPrefs(context)
@@ -414,15 +577,15 @@ object PhoneBridge {
         }
         val saved = JSONArray()
         for (entry in prefs.loadSavedPlaces()) saved.put(placeJson(entry.place, entry.name.ifEmpty { entry.place.name.shortStopName() }, entry.icon))
+        // r39whint: the history of picked places as the search screen's "Zuletzt" shows it, in its
+        // order (no longer the destinations of the last searches before it, cut to eight).
         val recent = JSONArray()
-        val recentPlaces = (prefs.loadRecentRoutes().map { it.to } + prefs.loadSearchHistory())
-            .filter { it.latitude != null || it.kind == PlaceKind.Stop }
-            .distinctBy { it.id }
-            .take(RECENT_COUNT)
-        for (place in recentPlaces) recent.put(placeJson(place, place.name.shortStopName(), null))
+        for (place in watchRecentPlaces(prefs.loadSearchHistory())) recent.put(placeJson(place, place.name.shortStopName(), null))
         root.put("favorites", favorites)
         root.put("saved", saved)
         root.put("recent", recent)
+        // Up to when the places picked on the watch are in that history (the watch shows newer ones on top meanwhile).
+        root.put("watchPicksAt", prefs.watchPicksAt)
         // The change time the phone's own searches outside the open page use, for the watch's searches.
         root.put("transferComfort", prefs.searchOptionsInUse.comfort.name)
         // The walking pace ("Langsamer unterwegs"), step-free ways and products of those searches:
@@ -434,8 +597,35 @@ object PhoneBridge {
         root.put("delayDisplay", prefs.delayDisplay.name)
         lastLocation(context)?.let { root.put("location", it) }
         appointmentsJson(context)?.let { root.put("appointments", it) }
-        contactsJson(context)?.let { root.put("contacts", it) }
+        // The habits of the automatic widget in short, for the watch's automatic tile and complication
+        // (r34twin); before the contacts, which take the room that is left.
+        habitsJson(context, prefs)?.let { root.put("habits", it) }
+        // The disruptions on the user's own ways in short, for the watch's tile "Störungen" (r35stoer);
+        // before the contacts too.
+        wayNoticesJson(context, prefs)?.let { root.put("wayNotices", it) }
+        // rv88plan: the next planned trip within a day, for its countdown on the watch (from the stored trip, no load).
+        plannedJson(context)?.let { root.put("planned", it) }
+        // As many contacts as the rest of the data item leaves room for (r31wear: not the first 100 by name).
+        val room = WATCH_PLACES_BYTES - root.toString().toByteArray(Charsets.UTF_8).size - CONTACTS_KEY_BYTES
+        contactsJson(context, room)?.let { root.put("contacts", it) }
         put(context, PATH_PLACES, root.toString())
+    }
+
+    /**
+     * rv88plan: the next planned trip leaving within a day: where to ("to"), the time to leave
+     * ("leave", epoch ms; the watch counts down by its own clock), the state of its last check
+     * ("state": OnTime, Late, PlanB, Fails, Broken; absent before the first) with the delay of the
+     * first ride ("delay"), and its lines ("lines"). Null without one.
+     */
+    private fun plannedJson(context: Context): JSONObject? {
+        val trip = nextPlannedTrip(PlannedTrips.load(context), OffsetDateTime.now(), 24 * 60L) ?: return null
+        val state = plannedTripState(trip)
+        return JSONObject()
+            .put("to", trip.toName.plainStopName())
+            .put("leave", trip.leaveAt.toInstant().toEpochMilli())
+            .putOpt("state", state?.kind?.name)
+            .put("delay", state?.delay ?: 0L)
+            .put("lines", JSONArray(trip.lines.take(3)))
     }
 
     /** The next appointments with a location, only when the calendar may be read already; null otherwise. */
@@ -468,23 +658,113 @@ object PhoneBridge {
         }
     }
 
-    /** The contacts with a postal address, only when the contacts may be read already; null otherwise. */
-    private suspend fun contactsJson(context: Context): JSONArray? {
+    /**
+     * The habits of the automatic widget (autoHabitSummary, at most HABIT_SUMMARY_MAX): start
+     * rounded to about 100 m, target, time of day, kind of day, days, saved, last use; the watch
+     * decides with them as the phone does (decideAuto). Null where none could be read.
+     */
+    private fun habitsJson(context: Context, prefs: AppPrefs): JSONArray? = try {
+        val uses = RouteUseLog.load(context)
+        val patterns = prefs.loadPatterns()
+        val summary = autoHabitSummary(
+            uses.mapNotNull { it.toAuto() },
+            patterns.map { it.toAuto() },
+            System.currentTimeMillis(),
+            java.time.ZoneId.systemDefault(),
+        )
+        JSONArray().apply {
+            for (habit in summary) {
+                val last = uses.filter { routeUseKey(it.to) == habit.routeKey }.maxByOrNull { it.at } ?: continue
+                val label = patterns.firstOrNull { routeUseKey(it.to) == habit.routeKey }?.name?.takeIf { it.isNotBlank() }
+                    ?: last.to.name.shortStopName()
+                put(
+                    JSONObject()
+                        .put("lat", habit.start.latitude)
+                        .put("lon", habit.start.longitude)
+                        .put("to", placeJson(last.to.copy(distanceMeters = null), label, null))
+                        .put("label", label)
+                        .put("minute", habit.minuteOfDay)
+                        .put("weekend", habit.weekend)
+                        .put("days", habit.days)
+                        .put("saved", habit.saved)
+                        .put("last", habit.lastAt),
+                )
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * The disruptions on the user's own ways for the watch's tile "Störungen" (watchWayNotices):
+     * only what the disruption watch and "My routes" found already, as the cards of "My routes"
+     * take it: the connections with the bell (the notices on their lines), the routes with the
+     * bell, the favourite and saved places and the favourite stops with the bell (the notices
+     * around them). Nothing is looked up for it. Null when none of them was looked at lately
+     * (the watch then says nothing rather than "all is well") or nothing could be read.
+     */
+    private fun wayNoticesJson(context: Context, prefs: AppPrefs): JSONObject? = try {
+        val watched = DisruptionWatch.watched(context)
+        val sources = ArrayList<WayNoticeSource>()
+        for (pattern in prefs.loadPatterns()) {
+            val id = SavedRoute(pattern.from, pattern.to).id
+            if (id !in watched) continue
+            val status = DisruptionWatch.statusOf(context, id) ?: continue
+            sources += WayNoticeSource(status.checkedMillis, noticesOnLines(status.rideDisruptions(), pattern.lines))
+        }
+        for (route in prefs.loadRoutes()) {
+            if (route.id !in watched) continue
+            val status = DisruptionWatch.statusOf(context, route.id) ?: continue
+            sources += WayNoticeSource(status.checkedMillis, status.rideDisruptions())
+        }
+        val radius = DisruptionWatch.radiusMeters(context)
+        val belledStops = prefs.loadPlaces(AppPrefs.KEY_FAVORITES).filter { stop -> placeWatchKey(stop)?.let { it in watched } == true }
+        val places = prefs.loadFavoritePlaces().mapNotNull { it.place } + prefs.loadSavedPlaces().map { it.place } + belledStops
+        for (key in places.mapNotNull { placeDisruptionKey(it) }.distinct()) {
+            val found = PlaceDisruptionCache.get(key, radius) ?: continue
+            val checked = PlaceDisruptionCache.checkedAt(key, radius) ?: continue
+            sources += WayNoticeSource(checked, found.disruptions)
+        }
+        watchWayNotices(sources, System.currentTimeMillis(), OffsetDateTime.now())?.let { summary ->
+            JSONObject()
+                .put("checked", summary.checkedMillis)
+                .put(
+                    "items",
+                    JSONArray().apply {
+                        summary.notices.forEach { notice ->
+                            put(
+                                JSONObject()
+                                    .put("line", notice.line)
+                                    .put("product", notice.product)
+                                    .put("title", notice.title)
+                                    .put("body", notice.body),
+                            )
+                        }
+                    },
+                )
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * The contacts with a postal address, as many as fit [room] bytes (contactsWithinBytes), only
+     * when the contacts may be read already; null otherwise.
+     */
+    private suspend fun contactsJson(context: Context, room: Int): JSONArray? {
         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
         if (!granted) return null
         return try {
-            val list = JSONArray()
-            for (contact in loadContactAddresses(context).take(CONTACT_COUNT)) {
-                list.put(
-                    JSONObject().apply {
-                        put("name", contact.name)
-                        put("address", contact.address)
-                        contact.kind?.let { put("kind", it) }
-                    },
-                )
+            val entries = loadContactAddresses(context).map { contact ->
+                JSONObject().apply {
+                    put("name", contact.name)
+                    put("address", contact.address)
+                    contact.kind?.let { put("kind", it) }
+                }
             }
-            list
+            val count = contactsWithinBytes(entries.map { it.toString().toByteArray(Charsets.UTF_8).size }, room)
+            JSONArray().apply { entries.take(count).forEach { put(it) } }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -606,11 +886,30 @@ object PhoneBridge {
         RailTunnelAsset.ensure(context)
         val side = legSunSide(leg)
         val shines = !SunSideSetting.test && side != null && legSunShinesKept(leg, mayAsk = !BatterySaver.extreme, scope)
-        return shownSunSide(SunSideSetting.on, SunSideSetting.test, side, shines)
+        return shownSunSide(SunSideSetting.on, SunSideSetting.test, side, shines, !SunSideSetting.test || legAboveGround(leg))
+    }
+
+    /**
+     * The sunny side of every ride of [journey] by the index of its leg (r37wlive, the car strips
+     * of the watch's overview), by the rules of [boardingSunSide]: null for a walk, a ride over or
+     * cancelled, or no sun. Never waits for the network either.
+     */
+    private suspend fun planSunSides(context: Context, journey: Journey?): List<SunSide?> {
+        if (journey == null) return emptyList()
+        SunSideSetting.load(context)
+        if (!SunSideSetting.on) return emptyList()
+        RailTunnelAsset.ensure(context)
+        val now = OffsetDateTime.now()
+        return journey.legs.map { leg ->
+            if (leg.walking || leg.cancelled || leg.arrival.isBefore(now)) return@map null
+            val side = legSunSide(leg)
+            val shines = !SunSideSetting.test && side != null && legSunShinesKept(leg, mayAsk = !BatterySaver.extreme, scope)
+            shownSunSide(SunSideSetting.on, SunSideSetting.test, side, shines, !SunSideSetting.test || legAboveGround(leg))
+        }
     }
 
     /** The trip state as the watch reads it (see TripSnapshot there), without the time it is written. */
-    private fun tripJson(context: Context, journey: Journey?, followed: Followed?, now: OffsetDateTime, sun: SunSide? = null): JSONObject {
+    private fun tripJson(context: Context, journey: Journey?, followed: Followed?, now: OffsetDateTime, sun: SunSide? = null, planSun: List<SunSide?> = emptyList()): JSONObject {
         if (journey == null || followed == null) return JSONObject().put("active", false)
         val step = tripStep(journey, now)
         val leg = step.leg
@@ -701,6 +1000,10 @@ object PhoneBridge {
             journey.legs.last().toPlace?.let { put("target", placeJson(it, it.name, null)) }
             // The chosen change ahead broke by a delay (#98): the phone's offer, for the watch's card.
             rescueJson(journey)?.let { put("rescue", it) }
+            // rv144watchplanb: the Plan B of the change ahead the Live-Fahrt found, for the watch's overview.
+            WatchPlanBFeed.current(journey)?.let { share ->
+                watchPlanBJson(journey, share, now, { lineColor(it).toArgb() }, { shownRideStop(it, it.from) }, { badgeLine(it) })?.let { put("planB", it) }
+            }
             // How fresh the times are (#70 on the watch): the ride of this step live or not, and
             // when live times of the trip last came in. Changes with each refresh (about every
             // 30 s), so the watch's "Live · vor 25 s" is never more than one mirror round off.
@@ -721,7 +1024,9 @@ object PhoneBridge {
                 put("rideTo", shownRideStop(leg, leg.to))
                 put("rideArrival", leg.arrival.toInstant().toEpochMilli())
             }
-            if (index >= 0) nextRideJson(legs, index, changes)?.let { put("next", it) }
+            // rv78: the re-routed walk the phone's change card applies, for the same verdict on the watch.
+            val detour = LiveWalkDetour.of(journey.id)
+            if (index >= 0) nextRideJson(legs, index, changes, detour)?.let { put("next", it) }
             val walk = when (step.kind) {
                 StepKind.Board -> if (index >= 0) walkingBefore(legs, index) else emptyList()
                 StepKind.GetOff -> if (index >= 0) walkingAfter(legs, index) else emptyList()
@@ -733,11 +1038,7 @@ object PhoneBridge {
             // to board in, the stops of this ride, every ride of the journey for the overview,
             // and the rating and map of the change (or walk) of this step.
             if (step.kind == StepKind.Board && leg != null && hint != null) {
-                val position = try {
-                    rideAfter(journey, leg)?.let { boardingPositionOf(leg, it) }
-                } catch (e: Exception) {
-                    null
-                }
+                val position = boardPositionFor(journey, leg)
                 if (position != null && !position.samePlatform) {
                     put("boardPart", position.part)
                     put("boardEstimated", position.estimated)
@@ -747,19 +1048,20 @@ object PhoneBridge {
                 stopsJson(leg)?.let { put("stops", it) }
             }
             val rides = legs.indices.filter { !legs[it].walking }
-            put("plan", planJson(legs, changes))
+            put("plan", planJson(legs, changes, context, journey, planSun, detour = detour))
             put("planWalkEnd", walkMinutes(walkingBefore(legs, legs.size)))
+            // r37wlive: the way to the destination for its map, tapped on the overview of the watch.
+            walkingBefore(legs, legs.size).takeIf { it.isNotEmpty() }?.let { walks ->
+                val arriving = legs.subList(0, legs.size - walks.size).lastOrNull()?.takeIf { !it.walking }
+                wayMapJson(arriving, walks, null)?.let { put("planMapEnd", it) }
+            }
             if (walkingBefore(legs, legs.size).any { it.cycling }) put("planBikeEnd", true)
             put("planIndex", if (index >= 0 && !legs[index].walking) rides.indexOf(index) else rides.size)
             if (step.kind == StepKind.Board && index >= 0) {
-                changes.firstOrNull { it.nextIndex == index }?.let {
-                    put("rating", it.tightness.name)
-                    put("spare", it.spare)
-                    put("gap", it.time.minutes)
-                }
+                changes.firstOrNull { it.nextIndex == index }?.let { putChangeVerdict(this, it, legs, detour) }
                 val walks = walkingBefore(legs, index)
                 val arriving = legs.subList(0, index - walks.size).lastOrNull()?.takeIf { !it.walking }
-                wayMapJson(arriving, walks, legs[index])?.let { put("map", it) }
+                wayMapJson(arriving, walks, legs[index], changes.firstOrNull { it.nextIndex == index }?.walkMinutes)?.let { put("map", it) }
             }
             if (step.kind == StepKind.WalkToEnd) {
                 val walks = walkingBefore(legs, legs.size)
@@ -767,6 +1069,18 @@ object PhoneBridge {
                 wayMapJson(arriving, walks, null)?.let { put("map", it) }
             }
         }
+    }
+
+    /**
+     * The rating, the minutes to spare and to change of [change] as the phone's change card says
+     * them (see watchChangeVerdict, rv78): no minutes but "late" where it cannot be made.
+     */
+    private fun putChangeVerdict(json: JSONObject, change: JourneyChange, legs: List<Leg>, detour: WalkDetour?) {
+        val verdict = watchChangeVerdict(change, legs, detour)
+        json.put("rating", verdict.rating.name)
+        json.put("spare", verdict.spare)
+        verdict.gap?.let { json.put("gap", it) }
+        if (verdict.late) json.put("late", true)
     }
 
     /** The minutes of [walks] together, by the times of the provider. */
@@ -787,9 +1101,11 @@ object PhoneBridge {
 
     /**
      * Every ride of [legs] for the overview of the watch (PlanRide there): line, from and to,
-     * times, platforms, the minutes on foot before it and the rating of the change to it.
+     * times, platforms, the minutes on foot before it and the rating of the change to it; and
+     * (r37wlive) where to board it, its sunny side ([sun] by the index of its leg) and the way
+     * to it for its map, for the car strips and the walks of the watch's overview.
      */
-    private fun planJson(legs: List<Leg>, changes: List<JourneyChange>): JSONArray {
+    private fun planJson(legs: List<Leg>, changes: List<JourneyChange>, context: Context, journey: Journey, sun: List<SunSide?>, waiting: BooleanArray? = null, detour: WalkDetour? = null): JSONArray {
         val plan = JSONArray()
         var walk = 0L
         var bike = false
@@ -816,12 +1132,25 @@ object PhoneBridge {
                     .put("live", leg.realtime)
                     .apply {
                         change?.let {
-                            put("rating", it.tightness.name)
-                            put("spare", it.spare)
-                            put("gap", it.time.minutes)
+                            putChangeVerdict(this, it, legs, detour)
+                            // r43wwalk: the walk of the change as its rating counts it, for the walk chip of the watch's time line;
+                            // r43wway: also for a change without a walk leg, so its chip says minutes, not metres.
+                            planChangeWalk(it.walkMinutes, walk, hasWalk = walkingBefore(legs, index).isNotEmpty())?.let { minutes -> put("changeWalk", minutes) }
                         }
                         if (leg.cancelled) put("cancelled", true)
                         if (bike) put("bikeBefore", true)
+                        planBoardPart(context, journey, leg)?.let {
+                            put("boardPart", it.part)
+                            put("boardEstimated", it.estimated)
+                        }
+                        sun.getOrNull(index)?.let { put("sunSide", it.name) }
+                        val walks = walkingBefore(legs, index)
+                        // r43wwalk: a change without a walk of its own (between two stop positions) has its
+                        // way too, as the change card of the next change gets it (nextRideJson).
+                        if (walks.isNotEmpty() || change != null) {
+                            val arriving = legs.subList(0, index - walks.size).lastOrNull()?.takeIf { !it.walking }
+                            wayMapJson(arriving, walks, leg, change?.walkMinutes, waiting)?.let { put("mapBefore", it) }
+                        }
                     },
             )
             walk = 0
@@ -831,45 +1160,92 @@ object PhoneBridge {
     }
 
     /**
+     * The plan of [journey] for the details of a search result on the watch (r43wway2, asked by
+     * the watch while they are open, see WatchQueries "plan"): its rides ("plan") as the trip
+     * state sends them, with the way and the minutes of every change as the phone's small maps
+     * of the changes draw them, the minutes after the last ride ("planWalkEnd") and the way to
+     * the destination ("planMapEnd"); with true where a way is still being read or fetched.
+     */
+    internal fun detailPlanJson(context: Context, journey: Journey): Pair<JSONObject, Boolean> {
+        val legs = journey.legs
+        val changes = try {
+            journeyChangesOf(journey)
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val waiting = BooleanArray(1)
+        val json = JSONObject().put("plan", planJson(legs, changes, context, journey, emptyList(), waiting))
+        val endWalks = walkingBefore(legs, legs.size)
+        json.put("planWalkEnd", walkMinutes(endWalks))
+        if (endWalks.isNotEmpty()) {
+            val arriving = legs.subList(0, legs.size - endWalks.size).lastOrNull()?.takeIf { !it.walking }
+            wayMapJson(arriving, endWalks, null, waiting = waiting)?.let { json.put("planMapEnd", it) }
+        }
+        return json to waiting[0]
+    }
+
+    /**
      * The way of a change or walk for the map sketch of the watch (ChangeMap there): from
      * where [arriving] is left (else where [walks] begin) to where [next] is boarded (its stop
      * position, else the stop position the walk leads to, else the start of its way, else its
-     * stop), else to where the walks end; with the way on foot where a real one is known (only
-     * ways already loaded for the maps of the phone), thinned to [WATCH_PATH_POINTS] points.
-     * Null without both ends.
+     * stop), else to where the walks end; thinned to [WATCH_PATH_POINTS] points.
+     *
+     * r43wway: a change between two rides gets the way the small map of the phone draws for it
+     * (WalkMapFold, see watchChangeWay): the way through the station where it is known
+     * (StationPaths, read off the main thread when first asked), else the real way on foot (of
+     * its walk legs, or between its ends for a change without one, asked for here where not
+     * known yet), else the straight line; once a way comes in, [mirrorTrip] sends the plan again.
+     * Its minutes are those of the change as the phone counts them ([changeMinutes]) where known.
+     * [waiting] (r43wway2), where given, is set where only the straight line is known and a way
+     * is still being read or fetched. Null without both ends.
      */
-    private fun wayMapJson(arriving: Leg?, walks: List<Leg>, next: Leg?): JSONObject? {
+    private fun wayMapJson(arriving: Leg?, walks: List<Leg>, next: Leg?, changeMinutes: Long? = null, waiting: BooleanArray? = null): JSONObject? {
         val walkPath = walks.flatMap { FootPaths.pathFor(it) }
-        val start = arriving?.let { it.alightingSpot?.position ?: it.path.lastOrNull() ?: it.toPlace?.position }
+        val from = arriving?.takeIf { !it.walking }
+        val to = next?.takeIf { !it.walking }
+        // A change without a walk of its own between two stop positions of buses or trams: the
+        // phone draws only the way on foot (SpotWalkMap), never one through a station.
+        val spots = from != null && to != null && walks.isEmpty() && hasSpotWalkMap(from, to)
+        val station = if (from != null && to != null && !spots) StationPaths.wayFor(from, to)?.points?.takeIf { it.size >= 2 } else null
+        // The ends of a change without a walk leg as the phone's small map takes them (the ways of
+        // the rides first: the keys FootPaths.want asks the ways of such changes by).
+        val ends = if (from != null && to != null && walks.isEmpty()) changeEndsOf(from, to) else null
+        val start = station?.first()
+            ?: ends?.start
+            ?: arriving?.let { it.alightingSpot?.position ?: it.path.lastOrNull() ?: it.toPlace?.position }
             ?: walkPath.firstOrNull()
             ?: walks.firstOrNull()?.fromPlace?.position
             ?: return null
-        val end = next?.let { ride ->
+        val end = station?.last() ?: ends?.end ?: next?.let { ride ->
             ride.boardingSpot?.position
                 ?: walks.lastOrNull()?.walkTarget?.takeIf { it.kind == WalkTargetKind.StopPosition }?.position
                 ?: ride.path.firstOrNull()
                 ?: ride.fromPlace?.position
         } ?: walkPath.lastOrNull() ?: walks.lastOrNull()?.toPlace?.position ?: return null
         if (start == end) return null
-        val way = when {
-            walkPath.size > 2 -> walkPath
-            walks.isEmpty() && arriving?.alightingSpot != null && next?.boardingSpot != null -> FootPaths.wayBetween(start, end)
+        val foot = when {
+            walks.isNotEmpty() -> walkPath
+            ends != null -> FootPaths.wayBetween(start, end).also { if (station == null && it.size <= 2) FootPaths.wantWay(start, end) }
             else -> emptyList()
         }
+        val way = watchChangeWay(station, foot, start, end)
+        if (waiting != null && !way.known) {
+            val footComing = if (walks.isNotEmpty()) walks.any { FootPaths.status(it) == FootWay.Pending } else ends != null && FootPaths.statusBetween(start, end) == FootWay.Pending
+            if (footComing || (from != null && to != null && !spots && StationPaths.pending())) waiting[0] = true
+        }
         // The metres and minutes of the card, both of the way drawn (the watch showed the
-        // straight line between the ends beside the minutes of the provider: "67 m · 8 min").
-        val drawn = drawnWalk(if (way.size > 2) way else listOf(start, end))
+        // straight line between the ends beside the minutes of the provider: "67 m · 8 min");
+        // the minutes of a change as the phone counts them where it knows them.
+        val drawn = drawnWalk(way.points)
         return JSONObject().apply {
             put("fromLat", start.first)
             put("fromLon", start.second)
             put("toLat", end.first)
             put("toLon", end.second)
-            drawn?.let { (meters, minutes) ->
-                put("meters", meters)
-                put("minutes", minutes)
-            }
-            if (way.size > 2) {
-                put("path", JSONArray().apply { thinOut(way, WATCH_PATH_POINTS).forEach { put(JSONArray().put(round5(it.first)).put(round5(it.second))) } })
+            drawn?.let { (meters, _) -> put("meters", meters) }
+            watchChangeMinutes(changeMinutes, drawn?.second)?.let { put("minutes", it) }
+            if (way.known) {
+                put("path", JSONArray().apply { thinOut(way.points, WATCH_PATH_POINTS).forEach { put(JSONArray().put(round5(it.first)).put(round5(it.second))) } })
             }
         }
     }
@@ -898,7 +1274,7 @@ object PhoneBridge {
     }
 
     /** The ride after the leg at [index] with the minutes on foot before it, as the watch reads it (NextRide). */
-    private fun nextRideJson(legs: List<Leg>, index: Int, changes: List<JourneyChange>): JSONObject? {
+    private fun nextRideJson(legs: List<Leg>, index: Int, changes: List<JourneyChange>, detour: WalkDetour? = null): JSONObject? {
         val nextIndex = (index + 1 until legs.size).firstOrNull { !legs[it].walking } ?: return null
         val next = legs[nextIndex]
         // The minutes the walk takes, as the change rating of the phone counts them: not a walk
@@ -919,12 +1295,9 @@ object PhoneBridge {
             .put("samePlatform", nextIndex == index + 1 && !legs[index].walking && OsmStations.samePlatform(legs[index], next))
             .apply {
                 // How tight the change is, and the map of its way (for the change card of the watch).
-                changes.firstOrNull { it.nextIndex == nextIndex }?.let {
-                    put("rating", it.tightness.name)
-                    put("spare", it.spare)
-                    put("gap", it.time.minutes)
-                }
-                wayMapJson(legs[index].takeIf { !it.walking }, legs.subList(index + 1, nextIndex), next)?.let { put("map", it) }
+                changes.firstOrNull { it.nextIndex == nextIndex }?.let { putChangeVerdict(this, it, legs, detour) }
+                val changeMinutes = changes.firstOrNull { it.nextIndex == nextIndex }?.walkMinutes
+                wayMapJson(legs[index].takeIf { !it.walking }, legs.subList(index + 1, nextIndex), next, changeMinutes)?.let { put("map", it) }
             }
     }
 
@@ -1065,6 +1438,9 @@ object PhoneBridge {
 
     private const val MIRROR_MILLIS = 15_000L
 
+    // r45fb: how often a trip reads the data for where to board before it writes its state again.
+    private const val MAX_BOARDING_LOADS = 2
+
     // The trip companion of the watch: the stops of a ride are sent up to this many (a longer
     // ride sends none, the watch then counts by "stopsLeft"), the way of a change as at most
     // this many points (the watch reads no more, see ChangeMap.MAX_PATH there).
@@ -1074,12 +1450,13 @@ object PhoneBridge {
 
     // The logcat tag of the bridge to the watch (no trip contents are logged).
     private const val LOG_TAG = "PhoneBridge"
-    private const val RECENT_COUNT = 8
+    // As long as the listener gave the write of the places before (MESSAGE_TIMEOUT_MILLIS of the service).
+    private const val PLACES_AFTER_PICKS_TIMEOUT_MILLIS = 25_000L
     private const val APPOINTMENT_DAYS = 7
     private const val APPOINTMENT_COUNT = 4
 
-    // Keeps the data item small (the Data Layer allows 100 KB).
-    private const val CONTACT_COUNT = 100
+    // The bytes of ,"contacts": around the contacts in the data item of the places.
+    private const val CONTACTS_KEY_BYTES = 12
     private const val PUSH_DEBOUNCE_MILLIS = 1_500L
     private const val ALERT_FALLBACK_MINUTES = 2L
     private val WATCH_CHANNEL = AppChannel.of(NotifyFeature.WatchStarted).id
@@ -1102,6 +1479,14 @@ class PhoneBridgeService : WearableListenerService() {
         for (event in events) {
             if (event.type != DataEvent.TYPE_CHANGED) continue
             val item = event.dataItem
+            // r39whint: places picked on the watch go into the history here; the watch gets it back at once.
+            if (item.uri.path == PhoneBridge.PATH_RECENT_WATCH) {
+                if (PhoneBridge.takeWatchPicks(applicationContext, DataMapItem.fromDataItem(item).dataMap.getString("json"))) {
+                    // Not on the listener's thread (it delivers the messages too): written soon, without waiting.
+                    PhoneBridge.syncPlacesAfterPicks(applicationContext)
+                }
+                continue
+            }
             if (item.uri.path != PhoneBridge.PATH_WATCH_SETTINGS_WATCH) continue
             val json = DataMapItem.fromDataItem(item).dataMap.getString("json") ?: continue
             WatchSettings.takeFromWatch(applicationContext, json)
@@ -1140,6 +1525,8 @@ class PhoneBridgeService : WearableListenerService() {
                 try {
                     when (event.path) {
                         PhoneBridge.MSG_SYNC -> {
+                            // The watch app opened: its picks first (r39whint), so the places it gets have them.
+                            PhoneBridge.refreshWatchPicks(applicationContext)
                             PhoneBridge.syncPlaces(applicationContext)
                             // Written even when unchanged: the watch asked, maybe after it dropped the trip.
                             PhoneBridge.publishTrip(applicationContext, TripState.journey.value, force = true)
@@ -1152,6 +1539,7 @@ class PhoneBridgeService : WearableListenerService() {
                             val key = JSONObject(String(event.data)).optString("key", "")
                             if (key.isNotEmpty()) PhoneBridge.switchToRescue(applicationContext, key)
                         }
+                        PhoneBridge.MSG_PLAN_B_TAKE -> watchPlanBTakeKey(event.data)?.let { PhoneBridge.takePlanBFromWatch(it) }
                         // "Ich bin wach" on the watch: the phone stops ringing as well.
                         PhoneBridge.MSG_WAKE_OK -> io.github.jnbp.nextstop.ui.WakeAlarm.confirm(applicationContext)
                         PhoneBridge.MSG_STOP_TRIP -> {
@@ -1179,12 +1567,47 @@ class PhoneBridgeService : WearableListenerService() {
     }
 }
 
+// r37wrev: at file level, so both PhoneBridge (trip state) and WatchQueries (search answers) reach them.
+/**
+ * The third of the train to board [leg] of [journey] in, as its hint says (see boardingHint):
+ * for the change after it, and for the last ride to a place the shortest way out of its
+ * station (r37wear: the watch got the hint text of that ride without its third, so its
+ * boarding page showed no train). Null where it is not known.
+ */
+private fun boardPositionFor(journey: Journey, leg: Leg): ChangePosition? = try {
+    val next = rideAfter(journey, leg)
+    if (next != null) {
+        // A change already missed by the live times needs no place to board for it.
+        if (io.github.jnbp.nextstop.data.boardingHintShown(leg, next, io.github.jnbp.nextstop.ui.walkBetween(journey, leg))) boardingPositionOf(leg, next) else null
+    } else {
+        destinationPositionOf(journey)?.takeIf { it.first === leg }?.second
+    }
+} catch (e: Exception) {
+    null
+}
+
+/**
+ * The third of the train to board [leg] of [journey] in, for the overview of the watch
+ * (r37wlive): as WatchQueries.boardingJson works it out, without the hint text; null where the setting
+ * is off, no hint is known or it is the same platform.
+ */
+private fun planBoardPart(context: Context, journey: Journey, leg: Leg): ChangePosition? {
+    if (leg.walking || leg.cancelled) return null
+    val hint = try {
+        boardingHint(context, TripStep(StepKind.Board, leg.departure, leg, leg.from), journey)
+    } catch (e: Exception) {
+        null
+    } ?: return null
+    if (hint.isBlank()) return null
+    return boardPositionFor(journey, leg)?.takeIf { !it.samePlatform }
+}
+
 /**
  * Answers the lookups of the watch ([PhoneBridge.MSG_QUERY]) with the phone's own sources, so
  * the watch finds journeys and departures wherever the phone does (Transitous outside Berlin,
  * the backends the user chose). The answer goes to the watch that asked as the message
  * [PhoneBridge.MSG_ANSWER] with the "id" of the question: `{"id", "ok": true}` with "journeys",
- * "departures" or "places", or `{"id", "ok": false, "error", "down"}` ("down": no source reached). The watch side reads it in
+ * "departures" or "places", "course" (r33wear, see WatchCourse.kt), "lat"/"lon" (kind "spot") or "plan" with "planMapEnd" and "pending" (r43wway2, see detailPlanJson, answered at once), or `{"id", "ok": false, "error", "down"}` ("down": no source reached). The watch side reads it in
  * wear/src/main/java/io/github/jnbp/nextstop/wear/data/PhoneQuery.kt: keep both in step.
  */
 internal object WatchQueries {
@@ -1195,6 +1618,19 @@ internal object WatchQueries {
     private const val MAX_ANSWER_BYTES = 90_000
     private const val MAX_RESULTS = 6
     private const val MAX_STOPS = 80
+
+    private const val MAX_ANSWERED = 12
+
+    // The journeys last sent to the watch by their token, so the plan of one needs no new load.
+    private val answered = object : LinkedHashMap<String, Journey>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Journey>?): Boolean = size > MAX_ANSWERED
+    }
+
+    private fun keepAnswered(journeys: List<Journey>) = synchronized(answered) {
+        journeys.forEach { journey -> journey.refreshToken?.let { answered[it] = journey } }
+    }
+
+    private fun answeredJourney(token: String): Journey? = synchronized(answered) { answered[token] }
 
     suspend fun answer(context: Context, node: String, data: ByteArray) {
         val request = try {
@@ -1254,12 +1690,41 @@ internal object WatchQueries {
                     val comfort = TransferComfort.entries.firstOrNull { it.name == request.optString("comfort") }
                     if (comfort == null) options else options.copy(comfort = comfort)
                 }
-                val page = source.journeys(from, to, options, watchSearchCount(results, options.comfort, MAX_RESULTS), null, null)
-                // Where to board each ride (see boardingJson) asks the dataset of change positions.
+                // r35wanschluss: "dep" (epoch ms) asks for ways leaving then, from a change of the watch.
+                val leaving = request.optLong("dep", 0L).takeIf { it > 0L }?.let { OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), java.time.ZoneId.systemDefault()) }
+                // r44: the phone shows this search right now: the watch gets the very columns, with their tails.
+                val nowTime = OffsetDateTime.now()
+                val shared = if (leaving == null) sharedSelectionFor(PhoneSelectionShare.latest, from.id, to.id, options.comfort, System.currentTimeMillis()) else null
+                val sharedShown = shared?.let { watchShownFrom(it, results, nowTime) }?.takeIf { it.isNotEmpty() }
+                val page = if (sharedShown != null) null else source.journeys(from, to, options, watchSearchCount(results, options.comfort, MAX_RESULTS), leaving, null)
+                // Where to board each ride (see boardingJson) asks the dataset of change positions,
+                // else the estimate from the stations of OpenStreetMap, as the phone shows it.
                 if (!ChangePositions.loaded) ChangePositions.load(context)
+                if (!OsmStations.loaded) OsmStations.load(context)
                 // As the phone's search list offers them at the level: none with a tighter change,
                 // the first [results] by the time to set off.
-                JSONObject().put("journeys", JSONArray().apply { watchJourneys(page.journeys, options.comfort, results).forEach { put(journeyJson(context, it)) } })
+                // r59: with the earlier start folded into a row at Normal, as the phone's chart does
+                // (rv59: only with the phone's setting "Gleiche Wege zusammenfassen" on).
+                val own = if (sharedShown != null) null else watchSelection(page?.journeys.orEmpty(), options.comfort, results, nowTime, prefs.chartFoldSameWays)
+                val shown = sharedShown ?: own?.shown.orEmpty()
+                keepAnswered(shown)
+                val tails = shared?.tails.orEmpty()
+                // rv130 review: "Relaxed: los um ..." names a level: none on the watch while the levels are no choice (see LevelsShown.kt).
+                val starts = if (!prefs.transferChoice) emptyMap() else if (sharedShown != null) shared?.earlierStarts.orEmpty() else own?.earlierStarts.orEmpty().mapValues { io.github.jnbp.nextstop.data.earlierStartLeave(it.value) }
+                JSONObject().put(
+                    "journeys",
+                    JSONArray().apply {
+                        shown.forEach { journey ->
+                            put(
+                                journeyJson(context, journey).apply {
+                                    tails[journey.id]?.let { put("tail", it.toInstant().toEpochMilli()) }
+                                    // Only a start still to leave is worth naming.
+                                    starts[journey.id]?.takeIf { !it.isBefore(nowTime) }?.let { put("relaxed", it.toInstant().toEpochMilli()) }
+                                },
+                            )
+                        }
+                    },
+                )
             }
             "departures" -> {
                 val stop = placeOf(request.optJSONObject("stop")) ?: throw IOException("no stop")
@@ -1268,7 +1733,15 @@ internal object WatchQueries {
                 // The directions as the phone's board names them: with their town where it is
                 // another than the stop's (townedStopName, "Kirchstr. · Zagelsdorf").
                 val town = townOf(stop.name)
-                JSONObject().put("departures", JSONArray().apply { list.take(count).forEach { put(departureJson(it, town)) } })
+                val shown = list.take(count)
+                // The disruption notices in full (r32wear), each once for the whole board.
+                val notices = watchNoticeTable(shown.map { it.warnings }, stepFreeSetting.value)
+                // Where each bus and tram leaves exactly (r33wear): its stop position in OpenStreetMap,
+                // only where its data is loaded already (the board must not wait for it).
+                val positions = spotPositions(context, stop, load = false)
+                JSONObject()
+                    .put("departures", JSONArray().apply { shown.forEachIndexed { at, departure -> put(departureJson(departure, town, notices.places[at], positions)) } })
+                    .apply { if (notices.notices.isNotEmpty()) put("notices", noticesJson(notices)) }
             }
             "search" -> {
                 val query = request.optString("query", "").trim()
@@ -1279,7 +1752,80 @@ internal object WatchQueries {
                 val found = source.searchStops(query, results)
                 JSONObject().put("places", JSONArray().apply { found.forEach { put(placeJson(it)) } })
             }
+            // The stops of a run for the watch's "Linienverlauf" (r33wear), small: without its way unless asked.
+            "course" -> {
+                val tripId = request.optString("trip", "").ifEmpty { throw IOException("no trip") }
+                val stops = source.tripStopovers(tripId).map { stopover ->
+                    val planned = stopover.plannedDeparture ?: stopover.plannedArrival
+                    val time = stopover.departure ?: stopover.arrival
+                    WatchCourseStop(
+                        name = stopover.name,
+                        id = stopover.place?.id,
+                        latitude = stopover.place?.latitude,
+                        longitude = stopover.place?.longitude,
+                        planned = (planned ?: time)?.toInstant()?.toEpochMilli(),
+                        time = (time ?: planned)?.toInstant()?.toEpochMilli(),
+                    )
+                }
+                if (stops.size < 2) throw IOException("no course")
+                val path = if (request.optBoolean("path", false)) source.tripPath(tripId) else emptyList()
+                // Too long for one message: the stops around the one the watch's departure leaves from.
+                val from = request.optString("stop", "")
+                val around = stops.indexOfFirst { from.isNotEmpty() && it.id == from }.coerceAtLeast(0)
+                JSONObject().put("course", watchCourseJson(tripId, stops, path, around = around))
+            }
+            // r43wway2: the plan of a journey of the results whose details the watch shows, with
+            // the ways and minutes of its changes as the trip state has them. Answered at once,
+            // never waiting on the listener's thread: while a way is still coming ("pending"),
+            // the watch asks again (only while its details are open).
+            "plan" -> {
+                val token = request.optString("token", "").ifEmpty { throw IOException("no token") }
+                // Loaded once where not kept from the search: the next asks of the details find it.
+                val journey = answeredJourney(token)
+                    ?: PhoneBridge.watchJourney(source, token)?.also { keepAnswered(listOf(it.copy(refreshToken = token))) }
+                    ?: throw IOException("no journey")
+                if (!ChangePositions.loaded) ChangePositions.load(context)
+                if (!OsmStations.loaded) OsmStations.load(context)
+                FootPaths.want(listOf(journey), urgent = true)
+                val (plan, pending) = PhoneBridge.detailPlanJson(context, journey)
+                plan.put("pending", pending)
+            }
+            // Where exactly a departure leaves (r33wear): its stop position in OpenStreetMap.
+            "spot" -> {
+                val stop = placeOf(request.optJSONObject("stop")) ?: throw IOException("no stop")
+                val spot = departureSpotAmong(
+                    request.optString("product", ""),
+                    platformNumber(request.optString("platform", "").ifEmpty { null }),
+                    request.optString("line", ""),
+                    spotPositions(context, stop),
+                ) ?: throw IOException("no spot")
+                JSONObject().put("lat", spot.first).put("lon", spot.second)
+            }
             else -> throw IOException("unknown query")
+        }
+    }
+
+    /**
+     * The bus and tram stop positions of [stop] in OpenStreetMap, for [departureSpotAmong]; empty
+     * where it lies nowhere known, or where its data is not loaded and may not be ([load]).
+     */
+    private suspend fun spotPositions(context: Context, stop: Stop, load: Boolean = true): List<WatchSpotPosition> {
+        val near = stop.position ?: return emptyList()
+        if (!load && !OsmStations.loaded) return emptyList()
+        return try {
+            OsmStations.load(context)
+            OsmStations.areasOf(stop.id, stop.name, near, lone = stop.products.none { it in io.github.jnbp.nextstop.data.RAIL_STATION_PRODUCTS }).flatMap { area ->
+                area.positions.map { position ->
+                    WatchSpotPosition(
+                        position.latitude, position.longitude, position.bus, position.tram,
+                        platformNumber(position.pos), position.lines.mapTo(HashSet()) { spotLineKey(it.name) },
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
         }
     }
 
@@ -1323,6 +1869,8 @@ internal object WatchQueries {
     /** A journey in the compact form of the watch (parseJourneyJson there). */
     private fun journeyJson(context: Context, journey: Journey): JSONObject = JSONObject().apply {
         journey.refreshToken?.let { put("token", it) }
+        // r50: more changes than the journeys around it need (see ChangeCaps): "Normal" at best on the watch too.
+        if (io.github.jnbp.nextstop.data.journeyMoreChanges(journey)) put("more", true)
         // The rating of each change by the phone's rule: the watch rates and filters by it.
         val ratings = try {
             changeRatingsByLeg(journey)
@@ -1361,11 +1909,7 @@ internal object WatchQueries {
             null
         } ?: return
         json.put("boardHint", hint)
-        val position = try {
-            rideAfter(journey, leg)?.let { boardingPositionOf(leg, it) }
-        } catch (e: Exception) {
-            null
-        }
+        val position = boardPositionFor(journey, leg)
         if (position != null && !position.samePlatform) {
             json.put("boardPart", position.part)
             json.put("boardEstimated", position.estimated)
@@ -1448,9 +1992,16 @@ internal object WatchQueries {
             put("toLat", it.first)
             put("toLon", it.second)
         }
+        // r35wanschluss: the stops' ids, so the watch can search on from a change at the very stop.
+        leg.fromPlace?.takeIf { it.kind == PlaceKind.Stop }?.id?.let { put("fromId", it) }
+        leg.toPlace?.takeIf { it.kind == PlaceKind.Stop }?.id?.let { put("toId", it) }
     }
 
-    private fun departureJson(departure: Departure, boardTown: String?): JSONObject = JSONObject().apply {
+    private fun noticesJson(table: WatchNoticeTable): JSONArray = JSONArray().apply {
+        table.notices.forEach { (title, body) -> put(JSONObject().put("title", title).put("body", body)) }
+    }
+
+    private fun departureJson(departure: Departure, boardTown: String?, notices: List<Int> = emptyList(), positions: List<WatchSpotPosition> = emptyList()): JSONObject = JSONObject().apply {
         put("line", badgeLine(departure.line) ?: departure.line)
         put("product", departure.product)
         put("dir", departure.direction)
@@ -1464,5 +2015,13 @@ internal object WatchQueries {
         departure.replaces?.let { put("replaces", it) }
         // The colour of the run's line as the phone's board shows it (see legJson).
         put("color", lineColor(departure).toArgb())
+        // Its disruption notices, as places in the answer's "notices" (r32wear).
+        if (notices.isNotEmpty()) put("notices", JSONArray().apply { notices.forEach { put(it) } })
+        // The run's handle and where exactly it leaves (r33wear), for its course and position on the watch.
+        departure.tripId?.let { put("trip", it) }
+        departureSpotAmong(departure.product, platformNumber(departure.platform), departure.line, positions)?.let {
+            put("spotLat", Math.round(it.first * 100_000) / 100_000.0)
+            put("spotLon", Math.round(it.second * 100_000) / 100_000.0)
+        }
     }
 }

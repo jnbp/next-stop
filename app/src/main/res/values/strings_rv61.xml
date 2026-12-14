@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv61: a verdict as a range where the regions of a country differ; data sets counted instead of a list of titles. -->
+    <string name="rv61_verdict_good_very_good">Good to very good</string>
+    <string name="rv61_verdict_timetable_good">Timetable only to good</string>
+    <string name="rv61_verdict_timetable_very_good">Timetable only to very good</string>
+    <plurals name="rv61_datasets">
+        <item quantity="one">%1$d data set at Transitous</item>
+        <item quantity="other">%1$d data sets at Transitous</item>
+    </plurals>
+    <string name="rv61_datasets_live">%1$s, %2$d of them with live times</string>
+    <string name="rv61_dataset_live">%1$s, with live times</string>
+    <string name="rv61_dataset_no_live">%1$s, without live times</string>
+    <string name="rv61_datasets_note">The feed list of Transitous mostly names titles of data sets here rather than operators, so only the number is shown.</string>
+</resources>

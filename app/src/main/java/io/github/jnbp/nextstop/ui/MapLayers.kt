@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
@@ -32,7 +33,10 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import io.github.jnbp.nextstop.data.mapPlaceLabel
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.NetworkLine
 import io.github.jnbp.nextstop.data.PlaceKind
@@ -128,22 +132,35 @@ fun isMajorProduct(product: String): Boolean = product in MAJOR_PRODUCTS
 private const val VEHICLE_SOURCE = "ns-vehicles"
 private const val NETWORK_TRAM_LAYER = "ns-network-tram"
 
-// Every tier change fades over this many zoom levels instead of popping.
+// The margin below NEIGHBOURHOOD_ZOOM from which the dots move smoothly (until rv146 also the
+// range of every tier fade).
 private const val TIER_FADE = 0.8
 
-// Up to here the vehicles are drawn as dots (fading out while the badges fade in).
-private const val VEHICLE_DOT_MAX_ZOOM = NEIGHBOURHOOD_ZOOM + TIER_FADE / 2
+// rv163: the lines and the station signs fade in and out over this many zoom levels again (see
+// ZoomTiers.kt); the vehicles keep switching and popping.
+private const val SOFT_FADE = 0.6
 
-// Tram lines of the app's own network show from TRAM_LINES_MIN_ZOOM (a part of the city, not
-// the whole region: further out they only cloud the S- and U-Bahn, #73). Zooming in they go
+// rv163: the S- and U-Bahn overview fades out over this much on either side of CITY_ZOOM.
+private const val NETWORK_OUT_HALF = 0.35
+
+// rv146: the rows of vehicle dots beside the stations switch with the signs at CITY_ZOOM (on the
+// line below it, beside the signs from it on) instead of drifting over a range of zoom.
+private const val DOT_ROW_SWITCH = 0.0
+
+// The vehicles are dots below VEHICLE_BADGE_ZOOM and badges from it on, never both (see
+// VehicleTierPop.kt); the side that comes in pops (see popVehicles).
+
+// Tram lines of the app's own network show as long as the S- and U-Bahn network does: they come
+// at NETWORK_MIN_ZOOM and fade in over NETWORK_FADE as it does, thin and quiet (since 0.3;
+// until 0.3 they waited for TRAM_LINES_MIN_ZOOM 12.4, #73, and left the S- and U-Bahn alone
+// far out, which looked as if the trams were missing). Zooming in they go
 // the way the S- and U-Bahn overview does, only a little later (#268): they start to fade at
 // TRAM_BAND_OUT, a zoom level after the overview lines have left at CITY_ZOOM, and are gone at
 // TRAM_BAND_GONE, where a tram line shows when its course is picked. (Until 0.2 they stayed
 // up to street level, zoom 17, and crowded the map.) TRAM_BAND_IN is where their width starts
-// to grow. Zooming out they go just before the S- and U-Bahn give up their detail: those
-// stations' signs leave at CITY_ZOOM (#123). They fade over TRAM_FADE above that.
-private const val TRAM_LINES_MIN_ZOOM = 12.4f // CITY_ZOOM + 0.4
-private const val TRAM_FADE = 0.5f
+// to grow; further out they thin to TRAM_FAR_WIDTH.
+private const val TRAM_FAR_WIDTH = 0.4f
+
 private const val TRAM_BAND_IN = 13.0
 private const val TRAM_BAND_OUT = 13.6
 private const val TRAM_BAND_GONE = 14.4
@@ -187,44 +204,63 @@ private val OWN_NETWORK_AREA = Polygon.fromLngLats(
     ),
 )
 
-/** An opacity that rises from 0 at [from] to [full] over [TIER_FADE] zoom levels, for a layer that fades in. */
-private fun fadeIn(from: Double, full: Float = 1f): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(from, 0f),
-    Expression.stop(from + TIER_FADE, full),
-)
-
-/** An opacity that fades in at [inAt] and out again towards [outAt]. */
-private fun fadeInOut(inAt: Double, outAt: Double): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(inAt, 0f),
-    Expression.stop(inAt + TIER_FADE, 1f),
-    Expression.stop(outAt - TIER_FADE, 1f),
-    Expression.stop(outAt, 0f),
-)
+/** An opacity of 0 below [from] and [full] from it on: a layer that comes in at a tier (rv146: no fade over the zoom). */
+private fun fadeIn(from: Double, full: Float = 1f): Expression = zoomSwitch(0f, from to full)
 
 /**
  * [fadeIn] for the vehicle layers: the full strength is also scaled by how far each vehicle
  * has come in (its "op", see appearShare), so a vehicle that appears fades in.
  */
-private fun appearFadeIn(from: Double, full: Float = 1f): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(from, 0f),
-    Expression.stop(from + TIER_FADE, appearScaled(full)),
+private fun appearFadeIn(from: Double, full: Float = 1f): Expression = zoomSwitch(0f, from to appearScaled(full))
+
+/**
+ * The opacity of the vehicle dots: they fade in further out from [VEHICLE_DOT_MIN_ZOOM] on and
+ * are cut off at [VEHICLE_BADGE_ZOOM] by their layer. [pop] scales them while they pop in.
+ */
+private fun vehicleDotOpacity(pop: Float = 1f): Expression = appearFadeIn(VEHICLE_DOT_MIN_ZOOM, full = pop)
+
+/**
+ * The radius of the vehicle dots: trains larger, all smaller further out; [scale] while they
+ * pop in or out at the switch to the badges, and each by its own "op" as it comes or goes
+ * (see appearPopScale).
+ */
+private fun vehicleDotRadius(scale: Float = 1f): Expression {
+    val major = Expression.eq(Expression.get("major"), true)
+    return Expression.interpolate(
+        Expression.linear(),
+        Expression.zoom(),
+        Expression.stop(VEHICLE_DOT_MIN_ZOOM, Expression.product(Expression.switchCase(major, Expression.literal(2.4f), Expression.literal(1.6f)), appearPopScale(scale))),
+        Expression.stop(CITY_ZOOM, Expression.product(Expression.switchCase(major, Expression.literal(4.5f), Expression.literal(3.0f)), appearPopScale(scale))),
+    )
+}
+
+// How large a vehicle starts as it comes in by its "op" (and ends as it goes), and how far it
+// swells past its size on the way (at APPEAR_SWELL_AT of its "op"): a soft pop.
+private const val APPEAR_FROM_SCALE = 0.45f
+private const val APPEAR_SWELL = 1.12f
+private const val APPEAR_SWELL_AT = 0.75f
+
+/**
+ * [scale] times the size of a vehicle by how far it has come in (its "op", 1 where it has
+ * none): from APPEAR_FROM_SCALE a little past its size and back, so a vehicle that comes pops
+ * in and one that goes (its "op" falling, see VehicleLeave) swells a touch and shrinks away.
+ */
+private fun appearPopScale(scale: Float): Expression = Expression.switchCase(
+    // rv118map: a vehicle that comes into the fetched set or leaves it pops with the curves of
+    // the zoom threshold (see VehicleArrivals.kt): its size of its own is given as "pz".
+    Expression.has("pz"),
+    Expression.product(Expression.literal(scale), Expression.get("pz")),
+    Expression.interpolate(
+        Expression.linear(),
+        Expression.coalesce(Expression.get("op"), Expression.literal(1f)),
+        Expression.stop(0f, APPEAR_FROM_SCALE * scale),
+        Expression.stop(APPEAR_SWELL_AT, APPEAR_SWELL * scale),
+        Expression.stop(1f, scale),
+    ),
 )
 
-/** [fadeInOut] scaled by how far each vehicle has come in, as [appearFadeIn]. */
-private fun appearFadeInOut(inAt: Double, outAt: Double): Expression = Expression.interpolate(
-    Expression.linear(),
-    Expression.zoom(),
-    Expression.stop(inAt, 0f),
-    Expression.stop(inAt + TIER_FADE, appearScaled(1f)),
-    Expression.stop(outAt - TIER_FADE, appearScaled(1f)),
-    Expression.stop(outAt, 0f),
-)
+/** The text size of the badges, which they are fitted around: [scale] while they pop, each by its "op" too. */
+private fun badgeTextSize(scale: Float = 1f): Expression = appearPopScale(BADGE_TEXT_SP * scale)
 
 /** [full] times the share a feature has come in by: its "op", 1 where it has none. */
 private fun appearScaled(full: Float): Expression =
@@ -321,8 +357,13 @@ private const val LIVE_PULSE_FRAME_MILLIS = 66L
  * colours of the stop signs that follow the look of the app.
  */
 fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
+    // rv146/rv150: no cross-fade of the map's own. Symbols that give way to each other (station
+    // signs, names) fade in and out in PLACEMENT_FADE_MILLIS where the map animates, at once
+    // elsewhere; paint changes take effect at once (freezePaintTransitions below; the app animates
+    // what it wants to, frame by frame). See MapMotion.kt and ZoomTiers.kt.
+    applyMapTransition(style, MapMotion.transitionLevelNow())
     // The badge images come per line colour as vehicles appear (see BadgeImages).
-    if (style.getImage(LIVE_PULSE_IMAGE) == null) style.addImage(LIVE_PULSE_IMAGE, livePulseBitmap(density), true)
+    if (style.getImage(LIVE_PULSE_IMAGE) == null) addPulseImage(style, density)
     // The images of every style of direction, so switching between them needs no new style.
     DirectionStyle.entries.forEach { it.drawing.installImages(style, density) }
     if (style.getImage(STOP_IMAGE + BUS_SIGN) == null) setStopSignColors(style, density, signColors)
@@ -339,23 +380,17 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
         style.addSource(GeoJsonSource(VEHICLE_SOURCE, FeatureCollection.fromFeatures(emptyList<Feature>())))
     }
     val font = boldFont(style)
-    // The first label layer of the style: the network goes below it, so names stay readable.
-    val firstLabels = style.layers.firstOrNull { it is SymbolLayer }?.id
+    // rv166: the first label above the style's roads and railways: the lines go below it, so
+    // they lie on the ways and names stay readable (see overlayAnchorId).
+    val firstLabels = overlayAnchorId(style)
     // The long-distance railways far out, where the tiles have none (see LongDistanceLayer.kt).
     installLongDistanceLayer(style, firstLabels)
 
     if (style.getSource(TILE_SOURCE) != null && style.getLayer(NETWORK_LAYER) == null) {
         // Only the railways: U-Bahn, S-Bahn (light rail in the tiles) and the main lines; trams and the rest stay out.
         val rapid = tileNetworkFilter()
-        // The network shows at the city tier and fades out above it, where the map has its own rails.
-        val fade = Expression.interpolate(
-            Expression.linear(),
-            Expression.zoom(),
-            Expression.stop(NETWORK_MIN_ZOOM, 0f),
-            Expression.stop(NETWORK_MIN_ZOOM + 0.6f, 1f),
-            Expression.stop(CITY_ZOOM - 0.5, 1f),
-            Expression.stop(CITY_ZOOM + 0.5, 0f),
-        )
+        // The network shows up to the city tier and switches off at it, where the map has its own rails.
+        val fade = networkOpacity()
         val width = Expression.interpolate(
             Expression.linear(),
             Expression.zoom(),
@@ -448,18 +483,7 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
                 // Light rail is in the tiles from TRAM_ZOOM on, trams only from TILE_TRAM_ZOOM:
                 // each fades in where its tracks come, instead of popping in at full strength,
                 // and both fade out above the band as the S- and U-Bahn network does above its own.
-                PropertyFactory.lineOpacity(
-                    Expression.interpolate(
-                        Expression.linear(),
-                        Expression.zoom(),
-                        Expression.stop(TRAM_ZOOM, 0f),
-                        Expression.stop(TRAM_ZOOM + TIER_FADE, tileTramOpacity(0f)),
-                        Expression.stop(TILE_TRAM_ZOOM, tileTramOpacity(0f)),
-                        Expression.stop(TILE_TRAM_ZOOM + TIER_FADE, TRAM_OPACITY),
-                        Expression.stop(TILE_TRAM_BAND_OUT, TRAM_OPACITY),
-                        Expression.stop(TILE_TRAM_BAND_GONE, 0f),
-                    ),
-                ),
+                PropertyFactory.lineOpacity(tileTramLineOpacity()),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             )
@@ -473,11 +497,11 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
         // The app's own tram network (see setTramNetwork): the trams of Berlin in the overview,
         // from the district view on, where the tiles have no tram tracks yet. It fades in and
         // out by the zoom as the S- and U-Bahn network does, and lies below it.
-        // Zoomed out to the region it gives way to the S- and U-Bahn, fading in from
-        // TRAM_LINES_MIN_ZOOM on (#73); zooming in it leaves a little after the S- and U-Bahn
-        // overview (TRAM_BAND_GONE, #268), where a tram line shows when it is picked.
+        // Zoomed out it stays as long as the S- and U-Bahn network, thin below it (from
+        // NETWORK_MIN_ZOOM, fading in as that does); zooming in it leaves a little after the
+        // S- and U-Bahn overview (TRAM_BAND_GONE, #268), where a tram line shows when it is picked.
         val trams = LineLayer(TRAM_LAYER, TRAM_SOURCE).apply {
-            minZoom = TRAM_LINES_MIN_ZOOM
+            minZoom = NETWORK_MIN_ZOOM
             maxZoom = TRAM_BAND_GONE.toFloat()
             setProperties(
                 PropertyFactory.lineColor(TRAM_NETWORK.toArgb()),
@@ -485,21 +509,13 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
                     Expression.interpolate(
                         Expression.linear(),
                         Expression.zoom(),
-                        Expression.stop(TRAM_LINES_MIN_ZOOM, 0.6f),
+                        Expression.stop(NETWORK_MIN_ZOOM, TRAM_FAR_WIDTH),
+                        Expression.stop(CITY_ZOOM, 0.6f),
                         Expression.stop(TRAM_BAND_IN, 0.8f),
                         Expression.stop(TRAM_BAND_GONE, 1.4f),
                     ),
                 ),
-                PropertyFactory.lineOpacity(
-                    Expression.interpolate(
-                        Expression.linear(),
-                        Expression.zoom(),
-                        Expression.stop(TRAM_LINES_MIN_ZOOM, 0f),
-                        Expression.stop(TRAM_LINES_MIN_ZOOM + TRAM_FADE, TRAM_OPACITY),
-                        Expression.stop(TRAM_BAND_OUT, TRAM_OPACITY),
-                        Expression.stop(TRAM_BAND_GONE, 0f),
-                    ),
-                ),
+                PropertyFactory.lineOpacity(tramLineOpacity()),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             )
@@ -510,14 +526,7 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
     if (style.getLayer(RAPID_LAYER) == null) {
         // The app's own network: every S- and U-Bahn line in its colour, lines on the same
         // track a little apart, side by side (see setRapidNetwork).
-        val fade = Expression.interpolate(
-            Expression.linear(),
-            Expression.zoom(),
-            Expression.stop(NETWORK_MIN_ZOOM, 0f),
-            Expression.stop(NETWORK_MIN_ZOOM + 0.6f, 1f),
-            Expression.stop(CITY_ZOOM - 0.5, 1f),
-            Expression.stop(CITY_ZOOM + 0.5, 0f),
-        )
+        val fade = networkOpacity()
         val offset = Expression.interpolate(
             Expression.linear(),
             Expression.zoom(),
@@ -583,20 +592,14 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
                 // right of the sign where its badge stands (see pushVehicles).
                 setFilter(Expression.all(Expression.has("trip"), Expression.not(Expression.has("chip")), Expression.not(Expression.has("anch"))))
                 minZoom = VEHICLE_DOT_MIN_ZOOM.toFloat()
-                maxZoom = VEHICLE_DOT_MAX_ZOOM.toFloat()
-                // Fades in as the dots begin and out while the badges fade in.
-                val opacity = appearFadeInOut(VEHICLE_DOT_MIN_ZOOM, VEHICLE_DOT_MAX_ZOOM)
+                // Gone at once where the badges come (a layer is drawn below its maxZoom only).
+                maxZoom = VEHICLE_BADGE_ZOOM.toFloat()
+                // Fades in as the dots begin; no fade towards the badges, they pop instead.
+                val opacity = vehicleDotOpacity()
                 val major = Expression.eq(Expression.get("major"), true)
                 setProperties(
                     PropertyFactory.circleColor(Expression.toColor(Expression.get("color"))),
-                    PropertyFactory.circleRadius(
-                        Expression.interpolate(
-                            Expression.linear(),
-                            Expression.zoom(),
-                            Expression.stop(VEHICLE_DOT_MIN_ZOOM, Expression.switchCase(major, Expression.literal(2.4f), Expression.literal(1.6f))),
-                            Expression.stop(CITY_ZOOM, Expression.switchCase(major, Expression.literal(4.5f), Expression.literal(3.0f))),
-                        ),
-                    ),
+                    PropertyFactory.circleRadius(vehicleDotRadius()),
                     PropertyFactory.circleStrokeColor(Color.White.toArgb()),
                     PropertyFactory.circleStrokeWidth(
                         Expression.interpolate(
@@ -620,8 +623,8 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
         style.addLayer(
             CircleLayer(VEHICLE_CLUSTER_DOT_LAYER, VEHICLE_SOURCE).apply {
                 setFilter(Expression.has("cdot"))
-                minZoom = (NEIGHBOURHOOD_ZOOM - TIER_FADE / 2).toFloat()
-                val opacity = appearFadeIn(NEIGHBOURHOOD_ZOOM - TIER_FADE / 2)
+                minZoom = VEHICLE_BADGE_ZOOM.toFloat()
+                val opacity = appearScaled(1f)
                 setProperties(
                     PropertyFactory.circleColor(GROUP_CHIP_COLOR),
                     PropertyFactory.circleRadius(CLUSTER_DOT_RADIUS_DP),
@@ -641,7 +644,11 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
     if (style.getLayer(VEHICLE_MINOR_LAYER) == null) style.addLayer(badgeLayer(VEHICLE_MINOR_LAYER, major = false, font = font))
     // The pulse around the live dot of a train, right below the train badges: it rings out
     // around the dot baked into the badge without veiling it.
-    if (style.getLayer(VEHICLE_PULSE_LAYER) == null) style.addLayer(pulseLayer())
+    if (style.getLayer(VEHICLE_PULSE_LAYER) == null) {
+        style.addLayer(pulseLayer())
+        // A new style has its badges at full strength (a crossing cut off by it set nothing back).
+        pulseTierShare = 1f
+    }
     // Trains are always shown, placed first.
     if (style.getLayer(VEHICLE_MAJOR_LAYER) == null) style.addLayer(badgeLayer(VEHICLE_MAJOR_LAYER, major = true, font = font))
     DirectionStyle.entries.forEach { direction ->
@@ -667,6 +674,8 @@ fun installAppLayers(style: Style, density: Float, signColors: StopSignColors) {
     // included (see MapNoticeLayer): a sign of disruptions belongs to its stop's sign and is
     // never hidden by it.
     installNoticeLayer(style, SELECTED_STOP_LAYER)
+    // Last, with every layer there: the style's transition is the placement fade alone.
+    freezePaintTransitions(style)
 }
 
 /**
@@ -738,9 +747,9 @@ private object NoseDrawing : DirectionDrawing {
 private fun noseLayer(id: String, outline: Boolean): SymbolLayer =
     SymbolLayer(id, VEHICLE_SOURCE).apply {
         setFilter(Expression.has("nose"))
-        minZoom = (NEIGHBOURHOOD_ZOOM - TIER_FADE / 2).toFloat()
+        minZoom = VEHICLE_BADGE_ZOOM.toFloat()
         setProperties(
-            PropertyFactory.iconOpacity(appearFadeIn(NEIGHBOURHOOD_ZOOM - TIER_FADE / 2)),
+            PropertyFactory.iconOpacity(appearScaled(1f)),
             PropertyFactory.iconImage(Expression.get("nose")),
             PropertyFactory.iconRotate(Expression.get("bearing")),
             PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
@@ -813,6 +822,55 @@ private fun tileTramOpacity(tram: Float): Expression = Expression.switchCase(
     Expression.literal(tram),
     Expression.literal(TRAM_OPACITY),
 )
+
+/**
+ * rv163: the opacity of the S- and U-Bahn overview (the tiles' and the app's own): fades in over
+ * SOFT_FADE from NETWORK_MIN_ZOOM and out around CITY_ZOOM, where the map has its own rails.
+ */
+internal fun networkOpacity(): Expression = zoomFade(
+    NETWORK_MIN_ZOOM.toDouble() to 0f,
+    NETWORK_MIN_ZOOM + SOFT_FADE to 1f,
+    CITY_ZOOM - NETWORK_OUT_HALF to 1f,
+    CITY_ZOOM + NETWORK_OUT_HALF to 0f,
+)
+
+/** rv163: the opacity of the app's own tram lines: in with the overview, out over their band. */
+internal fun tramLineOpacity(): Expression = zoomFade(
+    NETWORK_MIN_ZOOM.toDouble() to 0f,
+    NETWORK_MIN_ZOOM + SOFT_FADE to TRAM_OPACITY,
+    TRAM_BAND_OUT to TRAM_OPACITY,
+    TRAM_BAND_GONE to 0f,
+)
+
+/**
+ * rv163: the opacity of the tiles' tram and Stadtbahn tracks: light rail fades in from TRAM_ZOOM,
+ * trams from TILE_TRAM_ZOOM (where the tiles have them), both fade out over their band.
+ */
+internal fun tileTramLineOpacity(): Expression = zoomFade(
+    TRAM_ZOOM to 0f,
+    TRAM_ZOOM + SOFT_FADE to tileTramOpacity(0f),
+    TILE_TRAM_ZOOM to tileTramOpacity(0f),
+    TILE_TRAM_ZOOM + SOFT_FADE to TRAM_OPACITY,
+    TILE_TRAM_BAND_OUT to TRAM_OPACITY,
+    TILE_TRAM_BAND_GONE to 0f,
+)
+
+/** rv163: the opacity of the stop signs at [share] of their strength (the intro): fades in over SOFT_FADE from CITY_ZOOM. */
+internal fun stopSignOpacity(share: Float = 1f): Expression = zoomFade(CITY_ZOOM to 0f, CITY_ZOOM + SOFT_FADE to share)
+
+/** rv163: the "H" of stops shown by name: fades in with the signs, out over SOFT_FADE below STOP_NAME_ZOOM, where their names come. */
+internal fun namedSignOpacity(share: Float = 1f): Expression = zoomFade(
+    CITY_ZOOM to 0f,
+    CITY_ZOOM + SOFT_FADE to share,
+    STOP_NAME_ZOOM - SOFT_FADE to share,
+    STOP_NAME_ZOOM to 0f,
+)
+
+/** rv163: the names of those stops: fade in over SOFT_FADE from STOP_NAME_ZOOM, as the "H" goes. */
+internal fun stopNameOpacity(share: Float = 1f): Expression = zoomFade(STOP_NAME_ZOOM to 0f, STOP_NAME_ZOOM + SOFT_FADE to share)
+
+/** rv146: the opacity of the vehicle dots, for the test of the switches. */
+internal fun vehicleDotOpacityForTest(): Expression = vehicleDotOpacity()
 
 /**
  * Puts the app's own tram network ([features] from [tramNetworkFeatures]) into [style]; the
@@ -1033,14 +1091,16 @@ private fun badgeLayer(id: String, major: Boolean, font: Array<String>): SymbolL
     SymbolLayer(id, VEHICLE_SOURCE).apply {
         // The dots beside a stop ("dot") are drawn by the dot layer alone.
         setFilter(Expression.all(Expression.eq(Expression.get("major"), major), Expression.not(Expression.has("dot"))))
-        minZoom = (NEIGHBOURHOOD_ZOOM - TIER_FADE / 2).toFloat()
+        // From where the dots of the district tier are gone, at once (they pop in, see popVehicles).
+        minZoom = VEHICLE_BADGE_ZOOM.toFloat()
         setProperties(
-            // Fades in while the dots of the district tier fade out.
-            PropertyFactory.iconOpacity(appearFadeIn(NEIGHBOURHOOD_ZOOM - TIER_FADE / 2)),
-            PropertyFactory.textOpacity(appearFadeIn(NEIGHBOURHOOD_ZOOM - TIER_FADE / 2)),
+            PropertyFactory.iconOpacity(appearScaled(1f)),
+            PropertyFactory.textOpacity(appearScaled(1f)),
             PropertyFactory.textField(Expression.get("label")),
             PropertyFactory.textFont(font),
-            PropertyFactory.textSize(BADGE_TEXT_SP),
+            // Grows and shrinks with the pop of a vehicle that comes or goes (its "op"); the
+            // badge, fitted around the text, and its offset in ems go along.
+            PropertyFactory.textSize(badgeTextSize()),
             // Beside a stop the badge sits in its row (see VehicleGroups.kt): the text moves,
             // and the badge, fitted around it, goes along.
             PropertyFactory.textOffset(Expression.get("toff")),
@@ -1049,7 +1109,7 @@ private fun badgeLayer(id: String, major: Boolean, font: Array<String>): SymbolL
             // vehicle placed by live data: one symbol, so the dot never stands alone.
             PropertyFactory.iconImage(Expression.get("badge")),
             PropertyFactory.iconTextFit(Property.ICON_TEXT_FIT_BOTH),
-            PropertyFactory.iconTextFitPadding(arrayOf(2f, 5f, 1f, 5f)),
+            PropertyFactory.iconTextFitPadding(BADGE_FIT_PADDING),
             PropertyFactory.symbolSortKey(Expression.get("rank")),
             // Every vehicle is always drawn, never culled by a stop sign, a name or another
             // vehicle placed before it (the signs lie above and are placed first), and takes
@@ -1062,22 +1122,30 @@ private fun badgeLayer(id: String, major: Boolean, font: Array<String>): SymbolL
         )
     }
 
+// The room around the text of a badge the badge image is fitted into: top, right, bottom, left (dp).
+private val BADGE_FIT_PADDING = arrayOf(BADGE_FIT_TOP_DP, BADGE_FIT_RIGHT_DP, BADGE_FIT_BOTTOM_DP, BADGE_FIT_LEFT_DP)
+
 /**
  * The soft ring that grows out of the live dot of a train and fades: a distance field, so its
  * halo widens it, and halo and opacity are animated as paint properties alone (see
  * VehicleLayer), which needs no new placement of the symbols. Only trains get it: their badges
  * are always drawn (see BADGE_COLLISION), so the ring never stands alone. The dot of buses,
  * trams and ferries, baked into the badge, does not pulse.
+ *
+ * rv137 (the owner's Pixel: on "ICE 697" a darker green disc sat right of the dot): the offset
+ * of the ring came from an estimated text width (6.6 dp a character). rv137 then fitted the ring
+ * around the badge text like the badge, which MapLibre cannot do for a distance field: it drew
+ * the ring as a blob of over 100 dp (see PulseRing.kt). rv146: the ring is a plain square image
+ * again, moved to the dot by an offset from the measured width of the text in the map's font,
+ * grown with the badge's text as it pops (see pulseOffsetExpression).
  */
 private fun pulseLayer(): SymbolLayer =
     SymbolLayer(VEHICLE_PULSE_LAYER, VEHICLE_SOURCE).apply {
-        setFilter(Expression.all(Expression.has("live"), Expression.eq(Expression.get("major"), true)))
-        minZoom = (NEIGHBOURHOOD_ZOOM - TIER_FADE / 2).toFloat()
-        // At the corner of the badge, which grows with its text, in its row beside a stop too
-        // (worked out per vehicle, see addOffsets).
+        setFilter(Expression.all(Expression.has("live"), Expression.eq(Expression.get("major"), true), Expression.not(Expression.has("dot"))))
+        minZoom = VEHICLE_BADGE_ZOOM.toFloat()
         setProperties(
             PropertyFactory.iconImage(LIVE_PULSE_IMAGE),
-            PropertyFactory.iconOffset(Expression.get("poff")),
+            PropertyFactory.iconOffset(pulseOffsetExpression()),
             PropertyFactory.iconColor(LIVE_GREEN.toArgb()),
             PropertyFactory.iconHaloColor(LIVE_GREEN.toArgb()),
             PropertyFactory.iconHaloWidth(0f),
@@ -1090,17 +1158,36 @@ private fun pulseLayer(): SymbolLayer =
     }
 
 /**
- * The ring of the pulse as a distance field: a disc as large as the live dot, full inside and
- * 0.75 at its edge, falling off outside it over [LIVE_PULSE_REACH_DP], so a halo of up to that
- * width in dp grows it (the same field as the noses, see noseBitmap).
+ * rv146: the offset of the pulse at [scale] of the badges' text size (see setBadgePop): the live
+ * dot's middle (liveDotCentreDp), whose part from the text grows with the badge's text as each
+ * vehicle pops ("op", "pz", see appearPopScale) and the fit padding does not. "poff" holds the
+ * offset at twice the text size, so the line through both stops covers the swell past 1 too.
  */
-private fun livePulseBitmap(density: Float): Bitmap {
-    val core = (LIVE_DOT_RADIUS_DP + LIVE_DOT_OUTLINE_DP) * density
-    val bands = (LIVE_PULSE_REACH_DP / SDF_BAND_DP).roundToInt()
-    val size = (2 * (core + (LIVE_PULSE_REACH_DP + 1) * density)).toInt().coerceAtLeast(8)
+internal fun pulseOffsetExpression(scale: Float = 1f): Expression = Expression.interpolate(
+    Expression.linear(),
+    appearPopScale(scale),
+    Expression.stop(0f, Expression.literal(PULSE_OFFSET_AT_NO_TEXT)),
+    Expression.stop(PULSE_OFFSET_SCALE, Expression.get("poff")),
+)
+
+/**
+ * rv146: the ring of the pulse as a distance field: a disc as large as the live dot with its
+ * outline, full inside and 0.75 at its edge, falling off outside it over [LIVE_PULSE_REACH_DP],
+ * so a halo of up to that width in dp grows it (the same field as the noses, see noseBitmap).
+ * Square, its middle the dot's, and never stretched (see pulseLayer).
+ */
+private fun addPulseImage(style: Style, density: Float) {
+    style.addImage(LIVE_PULSE_IMAGE, pulseBitmap(density), true)
+}
+
+/** rv146: the picture of the pulse at [density] (see addPulseImage); apart, so the walkthrough can check it on the device. */
+internal fun pulseBitmap(density: Float): Bitmap {
+    val size = pulseImageSizePx(density)
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
     val middle = size / 2f
+    val core = (LIVE_DOT_RADIUS_DP + LIVE_DOT_OUTLINE_DP) * density
+    val bands = (LIVE_PULSE_REACH_DP / SDF_BAND_DP).roundToInt()
     val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.WHITE
         xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
@@ -1147,17 +1234,28 @@ private const val BADGE_RIM_DP = 0.4f
  * is fitted into) stays the box alone, so a badge with the dot is as large as one without.
  */
 private fun addBadgeImage(style: Style, id: String, argb: Int, live: Boolean, density: Float) {
-    val bodyWidth = (BADGE_BODY_WIDTH_DP * density).roundToInt().coerceAtLeast(8)
-    val bodyHeight = (BADGE_BODY_HEIGHT_DP * density).roundToInt().coerceAtLeast(6)
-    val margin = if (live) kotlin.math.ceil(liveDotOverhangDp() * density + 1f).toInt() else 0
-    val bitmap = Bitmap.createBitmap(bodyWidth + margin, bodyHeight + margin, Bitmap.Config.ARGB_8888)
+    val at = badgeImageLayout(density, live)
+    val bitmap = badgeBitmap(argb, live, density, LineCasings.of(argb or 0xFF000000.toInt(), currentMapGround()))
+    // Stretch only between the round ends, which hold the dot; the dot lies within the end.
+    val stretchX = listOf(ImageStretches(at.stretchLeft, at.stretchRight))
+    val stretchY = listOf(ImageStretches(at.stretchTop, at.stretchBottom))
+    val content = ImageContent(at.bodyLeft, at.bodyTop, at.bodyRight, at.bodyBottom)
+    style.addImage(id, bitmap, false, stretchX, stretchY, content)
+}
+
+/**
+ * The picture of the badge of a vehicle in the line colour [argb] at [density] (see addBadgeImage),
+ * with the live dot where [live]. The rim only where the badge's colour melts into the map ([casing],
+ * see LineCasing.kt, 0 for none), in the darkened or lightened colour of the line; else the badge is
+ * drawn bare. rv132: apart from the map, so the walkthrough can check its edges on the device.
+ */
+internal fun badgeBitmap(argb: Int, live: Boolean, density: Float, casing: Int): Bitmap {
+    val at = badgeImageLayout(density, live)
+    val bitmap = Bitmap.createBitmap(at.width, at.height, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
-    // The rim only where the badge's colour melts into the map (see LineCasing.kt), in the
-    // darkened or lightened colour of the line; else the badge is drawn bare.
-    val casing = LineCasings.of(argb or 0xFF000000.toInt(), currentMapGround())
     val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = if (casing != 0) casing else argb or 0xFF000000.toInt() }
-    val body = RectF(0f, margin.toFloat(), bodyWidth.toFloat(), (margin + bodyHeight).toFloat())
-    val radius = BADGE_RADIUS_DP * density
+    val body = RectF(at.bodyLeft, at.bodyTop, at.bodyRight, at.bodyBottom)
+    val radius = at.radius
     canvas.drawRoundRect(body, radius, radius, paint)
     if (casing != 0) {
         val rim = (BADGE_RIM_DP * density).coerceAtLeast(1f)
@@ -1165,20 +1263,73 @@ private fun addBadgeImage(style: Style, id: String, argb: Int, live: Boolean, de
         canvas.drawRoundRect(RectF(body.left + rim, body.top + rim, body.right - rim, body.bottom - rim), radius - rim, radius - rim, paint)
     }
     if (live) {
-        val inset = LIVE_DOT_INSET_DP * density
-        val x = body.right - inset
-        val y = body.top + inset
         paint.color = android.graphics.Color.WHITE
-        canvas.drawCircle(x, y, (LIVE_DOT_RADIUS_DP + LIVE_DOT_OUTLINE_DP) * density, paint)
+        canvas.drawCircle(at.dotX, at.dotY, at.dotOuter, paint)
         paint.color = LIVE_GREEN.toArgb()
-        canvas.drawCircle(x, y, LIVE_DOT_RADIUS_DP * density, paint)
+        canvas.drawCircle(at.dotX, at.dotY, LIVE_DOT_RADIUS_DP * density, paint)
     }
-    // Stretch only between the round ends, which hold the dot; the dot lies within the end.
-    val stretchX = listOf(ImageStretches(radius, bodyWidth - radius))
-    val stretchY = listOf(ImageStretches(body.top + radius, body.bottom - radius))
-    val content = ImageContent(body.left, body.top, body.right, body.bottom)
-    style.addImage(id, bitmap, false, stretchX, stretchY, content)
+    return bitmap
 }
+
+/**
+ * rv132: where everything of the badge image of a vehicle lies, in pixels of the image at [density]
+ * (see addBadgeImage), worked out apart from the drawing so a test can check it: the image ([width]
+ * by [height]), the box ([bodyLeft] … [bodyBottom], also the content box the text is fitted into),
+ * its corners ([radius]), the parts the map stretches ([stretchLeft] … [stretchBottom]: only the
+ * straight middle), and with [live] the dot at the upper right corner (its middle [dotX], [dotY], its
+ * reach with the white outline [dotOuter]), for which the image grows above and to the right.
+ */
+internal class BadgeImageLayout(
+    val width: Int,
+    val height: Int,
+    val bodyLeft: Float,
+    val bodyTop: Float,
+    val bodyRight: Float,
+    val bodyBottom: Float,
+    val radius: Float,
+    val stretchLeft: Float,
+    val stretchRight: Float,
+    val stretchTop: Float,
+    val stretchBottom: Float,
+    val dotX: Float,
+    val dotY: Float,
+    val dotOuter: Float,
+)
+
+/** rv132: the layout of the badge image at [density], with the live dot where [live] (see BadgeImageLayout). */
+internal fun badgeImageLayout(density: Float, live: Boolean): BadgeImageLayout {
+    val bodyWidth = (BADGE_BODY_WIDTH_DP * density).roundToInt().coerceAtLeast(8)
+    val bodyHeight = (BADGE_BODY_HEIGHT_DP * density).roundToInt().coerceAtLeast(6)
+    // A clear pixel all round, so nothing drawn touches the edge of the image (the map samples it
+    // smoothly); above and to the right as much more as the live dot reaches beyond the box.
+    val pad = BADGE_IMAGE_PAD
+    val margin = if (live) maxOf(pad, kotlin.math.ceil(liveDotOverhangDp() * density + 1f).toInt()) else pad
+    val radius = BADGE_RADIUS_DP * density
+    val left = pad.toFloat()
+    val top = margin.toFloat()
+    val right = left + bodyWidth
+    val bottom = top + bodyHeight
+    val inset = LIVE_DOT_INSET_DP * density
+    return BadgeImageLayout(
+        width = pad + bodyWidth + margin,
+        height = margin + bodyHeight + pad,
+        bodyLeft = left,
+        bodyTop = top,
+        bodyRight = right,
+        bodyBottom = bottom,
+        radius = radius,
+        stretchLeft = left + radius,
+        stretchRight = right - radius,
+        stretchTop = top + radius,
+        stretchBottom = bottom - radius,
+        dotX = if (live) right - inset else Float.NaN,
+        dotY = if (live) top + inset else Float.NaN,
+        dotOuter = if (live) (LIVE_DOT_RADIUS_DP + LIVE_DOT_OUTLINE_DP) * density else 0f,
+    )
+}
+
+/** rv132: the clear pixels around the drawn badge in its image (see badgeImageLayout). */
+private const val BADGE_IMAGE_PAD = 1
 
 /**
  * The badge images a style has got so far, one per line colour and kind (with or without the
@@ -1257,7 +1408,14 @@ private fun noseBitmap(density: Float, reach: Int): Bitmap {
 /** How one vehicle moves on the map between two updates. */
 private class VehicleMotion(var path: List<Pair<Double, Double>>, var since: Long) {
     /** When the vehicle first appeared (uptime): it fades in from then (see appearShare). */
-    val born: Long = since
+    // A var: vehicles that come back while they popped out pop in again (see VehicleLayer).
+    var born: Long = since
+
+    // rv118map: when its pop in started (it came into the fetched set) and when its pop out did
+    // (it left the set), -1 for none; and its size of its own while it pops (see VehicleArrivals.kt).
+    var arrivedAt = -1L
+    var leftAt = -1L
+    var popScale = 1f
     val glide = Glide(2)
     val spot = DoubleArray(2)
 
@@ -1410,7 +1568,37 @@ fun VehicleLayer(
             cameraMoving[0] = false
         }
     }
+    // Crossing VEHICLE_BADGE_ZOOM the vehicles switch between dot and badge at once (their layers'
+    // zoom range); the side that comes in pops, unless animations are off or the battery saver is on.
+    val tierWatch = remember { VehicleTierWatch() }
+    val popScope = rememberCoroutineScope()
+    val popJob = remember { arrayOfNulls<Job>(1) }
+    val animateNow by rememberUpdatedState(animate)
+    DisposableEffect(map, styleTick) {
+        val readyMap = map ?: return@DisposableEffect onDispose { }
+        tierWatch.reset()
+        val move = MapLibreMap.OnCameraMoveListener {
+            if (!tierWatch.crossed(readyMap.cameraPosition.zoom)) return@OnCameraMoveListener
+            popJob[0]?.cancel()
+            popJob[0] = null
+            // rv150: not on a phone too weak for it either (MapMotion.kt).
+            if (MapMotion.level(animateNow) != MapMotionLevel.Pop) return@OnCameraMoveListener
+            val badges = vehicleBadgesShown(readyMap.cameraPosition.zoom)
+            popJob[0] = popScope.launch {
+                val own = coroutineContext[Job]
+                popVehicles(readyMap, badges) { popJob[0].let { it != null && it !== own } }
+            }
+        }
+        readyMap.addOnCameraMoveListener(move)
+        onDispose {
+            readyMap.removeOnCameraMoveListener(move)
+            popJob[0]?.cancel()
+            popJob[0] = null
+        }
+    }
     val gate = remember { VehicleGate() }
+    // When all vehicles go at once they pop out instead of vanishing (see VehicleLeave).
+    val leave = remember { VehicleLeave<Vehicle>() }
     // The beat of the live pulse: wanted while a live train is on the screen, and when it last beat.
     val pulse = remember { PulseBeat() }
     val updatesOn = PerfLab.vehicleUpdates
@@ -1420,6 +1608,7 @@ fun VehicleLayer(
         if (!updatesOn) {
             readyMap.style?.takeIf { it.isFullyLoaded }?.getSourceAs<GeoJsonSource>(VEHICLE_SOURCE)
                 ?.setGeoJsonSafely(FeatureCollection.fromFeatures(emptyList<Feature>()))
+            leave.reset()
             return@LaunchedEffect
         }
         // The app is not on screen: nothing to draw, and nothing is worked out for it.
@@ -1433,8 +1622,12 @@ fun VehicleLayer(
                 val camera = readyMap.cameraPosition
                 declutterSelectedPositions(style, camera.zoom, camera.bearing)
             }
+            leave.reset()
             return@LaunchedEffect
         }
+        leave.reset()
+        // The vehicles of the round before in this loop: only a list seen here pops out when it turns empty.
+        var before: List<Vehicle>? = null
         var emptied = false
         // The first update after a start of this loop (a new style, the layer shown again, the
         // app back on screen) always goes to the map.
@@ -1455,11 +1648,23 @@ fun VehicleLayer(
                 if (visible) {
                     AllocProbe.begin(AllocProbe.VEHICLE_FRAME)
                     val pushedBefore = gate.pushedAt
+                    // The list turned empty (with "Dynamic" zoomed out past its zoom, a course
+                    // opened): the last vehicles pop out first; back while they go, they pop in again.
+                    val now = current
+                    val leaveMillis = if (animateNow && !BatterySaver.active) SystemAnimation.millis(VEHICLE_LEAVE_MILLIS) else 0L
+                    val (drawn, leaveOp) = leave.step(now, before, SystemClock.uptimeMillis(), leaveMillis)
+                    if (leave.cutAt < 1f) {
+                        // They go on from where the leave was cut off, not from nothing (no blink).
+                        val reborn = vehicleBornFor(SystemClock.uptimeMillis(), leave.cutAt, VEHICLE_APPEAR_MILLIS * SystemAnimation.now)
+                        for (motion in motions.values) motion.born = reborn
+                    }
+                    before = now
+                    if (leave.active) frameMillis = VEHICLE_LAYER_FRAME_MILLIS
                     gliding = try {
                         pushVehicles(
-                            style, source, current, motions, badges, groups, density, camera.bearing, camera.zoom,
-                            currentDirection, appearFrom[0], gate, force, cameraMoving[0],
-                        )
+                            style, source, drawn, motions, badges, groups, density, camera.bearing, camera.zoom,
+                            currentDirection, appearFrom[0], gate, force || leave.active, cameraMoving[0], leaveOp,
+                        ) || leave.active
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1467,6 +1672,8 @@ fun VehicleLayer(
                     } finally {
                         AllocProbe.end(AllocProbe.VEHICLE_FRAME, current.size)
                     }
+                    // rv118map: while vehicles pop in or out one by one, at the quick pace (dots too), and only then.
+                    if (gate.popping) frameMillis = VEHICLE_LAYER_FRAME_MILLIS
                     // The map draws a frame for the vehicles anyway: the beat of the pulse goes with it.
                     if (pulse.wanted && gate.pushedAt != pushedBefore) {
                         style.getLayer(VEHICLE_PULSE_LAYER)?.let { beatPulse(it, pulse) }
@@ -1475,6 +1682,8 @@ fun VehicleLayer(
                     emptied = false
                 } else if (!emptied) {
                     force = true
+                    leave.reset()
+                    before = null
                     source.setGeoJsonSafely(FeatureCollection.fromFeatures(emptyList<Feature>()))
                     // No columns of vehicles any more: the pills take their own place again.
                     if (setPillVehicleBoxes(emptyList())) {
@@ -1509,7 +1718,7 @@ fun VehicleLayer(
                 if (!MapAlive.alive(readyMap)) break
                 val layer = readyMap.style?.takeIf { it.isFullyLoaded }?.getLayer(VEHICLE_PULSE_LAYER)
                 // Only while a live train is on the screen (#142): each beat has the map draw a whole frame.
-                val wanted = layer != null && shown && readyMap.cameraPosition.zoom >= NEIGHBOURHOOD_ZOOM - TIER_FADE / 2 &&
+                val wanted = layer != null && shown && vehicleBadgesShown(readyMap.cameraPosition.zoom) &&
                     liveTrainInView(readyMap, current, motions)
                 pulse.wanted = wanted
                 if (wanted && layer != null) {
@@ -1542,6 +1751,128 @@ fun VehicleLayer(
     }
 }
 
+/**
+ * The pop of the vehicles as the camera crosses VEHICLE_BADGE_ZOOM, over TIER_POP_MILLIS (rv146)
+ * scaled by the animator duration scale (see VehicleTierPop.kt): the side that goes ([badges]
+ * true: the dots, else the badges) is kept drawn a moment past its zoom range and shrinks and
+ * fades out quickly; the side that comes fades in and grows a little past its size and
+ * settles. Opacity and size of whole layers only, the data stays as it is. Ends with every
+ * layer back in its zoom range at full strength and size, also when cut off.
+ */
+private suspend fun popVehicles(map: MapLibreMap, badges: Boolean, superseded: () -> Boolean = { false }) {
+    val duration = SystemAnimation.millis(TIER_POP_MILLIS)
+    val budget = PopFrameBudget()
+    var completed = false
+    var held = false
+    try {
+        if (!MapAlive.alive(map)) return
+        // rv150: no placement fade while the pop runs: the side that comes is solid at once.
+        MapMotion.popStarted(map.style?.takeIf { it.isFullyLoaded })
+        held = true
+        holdOutgoing(map, badges, held = true)
+        val start = withFrameMillis { it }
+        budget.frame(start)
+        var share = 0f
+        while (share < 1f) {
+            if (!MapAlive.alive(map)) return
+            setVehiclePop(map, badges, share)
+            val now = withFrameMillis { it }
+            budget.frame(now)
+            share = vehiclePopShare(now - start, duration)
+        }
+        completed = true
+    } finally {
+        if (MapAlive.alive(map)) {
+            holdOutgoing(map, badges, held = false)
+            // Cut off by the pop of the next crossing, that one sets the layers; else both sides end at full strength.
+            if (!superseded()) setVehiclePop(map, badges, 1f)
+            // rv150: a pop that ran too slowly: the map switches at once from now on, the placement fade too.
+            if (completed) MapMotion.popEnded(budget)
+        }
+        if (held) MapMotion.popFinished(map.takeIf { MapAlive.alive(it) }?.style?.takeIf { it.isFullyLoaded })
+    }
+}
+
+// The layers of the badges with everything drawn around them, which come and go together.
+private val BADGE_SIDE_LAYERS = arrayOf(VEHICLE_MINOR_LAYER, VEHICLE_MAJOR_LAYER, VEHICLE_ARROW_LAYER, VEHICLE_NOSE_LAYER, VEHICLE_CLUSTER_DOT_LAYER)
+
+/**
+ * Keeps the side that goes at a crossing of VEHICLE_BADGE_ZOOM drawn past its zoom range
+ * while it pops out ([held] true), or puts it back into its range, unseen dots and badges no
+ * longer drawn ([held] false).
+ */
+private fun holdOutgoing(map: MapLibreMap, badges: Boolean, held: Boolean) {
+    try {
+        val style = map.style?.takeIf { it.isFullyLoaded } ?: return
+        if (badges) {
+            // Zoomed in: the dots go, drawn a moment longer above their maxZoom.
+            style.getLayer(VEHICLE_DOT_LAYER)?.maxZoom = if (held) MAX_MAP_ZOOM else VEHICLE_BADGE_ZOOM.toFloat()
+        } else {
+            // Zoomed out: the badges go, drawn a moment longer below their minZoom.
+            for (id in BADGE_SIDE_LAYERS) style.getLayer(id)?.minZoom = if (held) VEHICLE_DOT_MIN_ZOOM.toFloat() else VEHICLE_BADGE_ZOOM.toFloat()
+        }
+    } catch (e: Exception) {
+        // The style went away meanwhile: the new one has its layers in their ranges.
+    }
+}
+
+// Above any zoom of the map: a layer with it as its maxZoom is drawn at every zoom.
+private const val MAX_MAP_ZOOM = 24f
+
+/** The vehicles at [share] of the pop at a crossing: the side [badges] (true: badges, false: dots) comes, the other goes. */
+private fun setVehiclePop(map: MapLibreMap, badges: Boolean, share: Float) {
+    try {
+        val style = map.style?.takeIf { it.isFullyLoaded } ?: return
+        // rv146: solid at once, never half seen: the side that comes grows in, the side that goes
+        // shrinks and is gone (see TierPop.kt); at the end it is back at full strength, unseen out
+        // of its zoom range.
+        val inOpacity = 1f
+        val inScale = tierPopInScale(share)
+        val (outOpacity, outScale) = tierPopOutSide(share)
+        setBadgePop(style, if (badges) inOpacity else outOpacity, if (badges) inScale else outScale)
+        setDotPop(style, if (badges) outOpacity else inOpacity, if (badges) outScale else inScale)
+        JankMeter.markMap(MAP_CAUSE_VEHICLES)
+    } catch (e: Exception) {
+        // The style went away meanwhile: the new one has its vehicles at full strength.
+    }
+}
+
+/** The badges (and their noses, arrows and cluster dots) at [opacity] and [scale] of their strength and size. */
+private fun setBadgePop(style: Style, opacity: Float, scale: Float) {
+    val shown = appearScaled(opacity)
+    for (id in arrayOf(VEHICLE_MINOR_LAYER, VEHICLE_MAJOR_LAYER)) {
+        style.getLayer(id)?.setProperties(
+            PropertyFactory.iconOpacity(shown),
+            PropertyFactory.textOpacity(shown),
+            PropertyFactory.textSize(badgeTextSize(scale)),
+        )
+    }
+    // rv137 review: the ring of a live train goes with its badge as it pops in at the crossing
+    // (rv146: its offset grows with the badge's text, see pulseOffsetExpression), and is as strong.
+    style.getLayer(VEHICLE_PULSE_LAYER)?.setProperties(PropertyFactory.iconOffset(pulseOffsetExpression(scale)))
+    pulseTierShare = opacity
+    for (id in arrayOf(VEHICLE_ARROW_LAYER, VEHICLE_NOSE_LAYER)) style.getLayer(id)?.setProperties(PropertyFactory.iconOpacity(shown))
+    style.getLayer(VEHICLE_CLUSTER_DOT_LAYER)?.setProperties(
+        PropertyFactory.circleOpacity(shown),
+        PropertyFactory.circleStrokeOpacity(shown),
+        PropertyFactory.circleRadius(CLUSTER_DOT_RADIUS_DP * scale),
+    )
+}
+
+/** The dots at [opacity] and [scale] of their strength and size. */
+private fun setDotPop(style: Style, opacity: Float, scale: Float) {
+    val shown = vehicleDotOpacity(opacity)
+    style.getLayer(VEHICLE_DOT_LAYER)?.setProperties(
+        PropertyFactory.circleOpacity(shown),
+        PropertyFactory.circleStrokeOpacity(shown),
+        PropertyFactory.circleRadius(vehicleDotRadius(scale)),
+    )
+}
+
+// rv137 review: how strong the badges are at a crossing of VEHICLE_BADGE_ZOOM (see setBadgePop):
+// the ring of the pulse beats at that share, so it comes in with its badge. Main thread only.
+private var pulseTierShare = 1f
+
 /** The beat of the live pulse, shared by its own loop and the glide of the vehicles. Main thread only. */
 private class PulseBeat {
     /** True while a live train is on the screen and the pulse beats. */
@@ -1558,7 +1889,7 @@ private fun beatPulse(layer: Layer, beat: PulseBeat) {
     try {
         layer.setProperties(
             PropertyFactory.iconHaloWidth(livePulseReach(phase)),
-            PropertyFactory.iconOpacity(appearFadeIn(NEIGHBOURHOOD_ZOOM - TIER_FADE / 2, full = livePulseOpacity(phase))),
+            PropertyFactory.iconOpacity(appearScaled(livePulseTierOpacity(livePulseOpacity(phase), pulseTierShare))),
         )
         JankMeter.markMap(MAP_CAUSE_PULSE)
     } catch (e: Exception) {
@@ -1631,7 +1962,7 @@ private const val FAR_ROWS_MILLIS = 400L
 private const val GROUP_EASE_MILLIS = 250.0
 
 // The text size of the badges, in sp: text offsets are given in multiples of it.
-private const val BADGE_TEXT_SP = 11f
+private const val BADGE_TEXT_SP = BADGE_TEXT_SIZE_SP
 
 // The grey of the chip "+N" for the vehicles that find no row beside a stop.
 private const val GROUP_CHIP_COLOR = 0xFF5A6072.toInt()
@@ -1646,7 +1977,7 @@ private const val APPEAR_AT_ONCE = Long.MIN_VALUE
 private const val APPEAR_HELD = Long.MAX_VALUE
 
 // A vehicle that appears fades in over this time.
-private const val VEHICLE_APPEAR_MILLIS = 320f
+private const val VEHICLE_APPEAR_MILLIS = 260f
 
 /**
  * How far a vehicle [born] at that uptime has come in at [millis], 0 to 1, eased out: it fades
@@ -1666,7 +1997,8 @@ private fun appearShare(born: Long, from: Long, millis: Long): Float {
  * Puts every vehicle at the place of its glide right now; true while any of them still moves.
  * The layer is only given new data where that differs enough from what [gate] says it was
  * given last (see vehiclesDue); [force] gives it anyway, [cameraMoving] spaces the updates
- * while the camera moves.
+ * while the camera moves. [leave] below 1 is how far the vehicles are still there while they
+ * all pop out (see VehicleLeave): it caps the "op" of each.
  */
 private fun pushVehicles(
     style: Style,
@@ -1683,11 +2015,19 @@ private fun pushVehicles(
     gate: VehicleGate,
     force: Boolean,
     cameraMoving: Boolean,
+    leave: Float = 1f,
 ): Boolean {
     val millis = SystemClock.uptimeMillis()
     var gliding = false
     val seen = HashSet<String>()
     val candidates = groups.candidates(vehicles)
+    // rv118map: how long a vehicle that comes into the fetched set or leaves it pops (see
+    // VehicleArrivals.kt): as at the zoom threshold; none with animations off or the battery saver on.
+    val popMillis = if (SystemAnimation.now > 0f && !BatterySaver.active) SystemAnimation.millis(VEHICLE_POP_MILLIS) else 0L
+    // Past the fade of the start: a vehicle new now comes by its own pop (or at once), not by that fade.
+    val introOver = vehiclePopsIn(appearFrom, millis, VEHICLE_APPEAR_MILLIS * SystemAnimation.now, popMillis = 1L)
+    var popping = false
+    var poppingCount = 0
     // Below CITY_ZOOM the rows of dots beside the stations (across the whole city) are laid out
     // anew only every FAR_ROWS_MILLIS or with new vehicles; in between each vehicle keeps its
     // row: dots this far out move too little for a row to change at the pace of the pushes.
@@ -1700,7 +2040,20 @@ private fun pushVehicles(
     val anchors = if (keepRows) groups.farAnchors else HashMap()
     for (vehicle in vehicles) {
         if (vehicle.path.isEmpty() || !seen.add(vehicle.tripId)) continue
-        val motion = motions.getOrPut(vehicle.tripId) { VehicleMotion(vehicle.path, millis) }
+        val motion = motions.getOrPut(vehicle.tripId) {
+            VehicleMotion(vehicle.path, millis).also { fresh ->
+                // rv118map: new to the fetched set (a part of the map panned into): it pops in.
+                if (introOver) {
+                    fresh.born = 0L
+                    if (popMillis > 0L) fresh.arrivedAt = millis
+                }
+            }
+        }
+        // Back while it popped out: it pops in again from where it was.
+        if (motion.leftAt >= 0L) {
+            motion.arrivedAt = if (popMillis > 0L) vehicleReturnStart(millis, motion.leftAt, popMillis) else -1L
+            motion.leftAt = -1L
+        }
         // Each update restarts the glide from the fresh position over the next half minute.
         if (motion.path !== vehicle.path) {
             motion.path = vehicle.path
@@ -1792,12 +2145,17 @@ private fun pushVehicles(
 
     // Where each vehicle is drawn now, and whether anything changed enough to be seen: only
     // then the layer is given new data, which has the map lay out and draw all vehicles again.
-    // Where the dots are drawn (see VEHICLE_DOT_MAX_ZOOM): those in a row beside a stop stand
+    // Where the dots are drawn (below VEHICLE_BADGE_ZOOM): those in a row beside a stop stand
     // where their badges would, moved by their point, so they move with the zoom.
-    val dotTier = zoom < VEHICLE_DOT_MAX_ZOOM
+    val dotTier = !vehicleBadgesShown(zoom)
     var changed = vehicles !== gate.vehicles || direction != gate.direction || layouts != gate.layouts ||
         bearingApart(mapBearing, gate.bearing) >= VEHICLE_MIN_TURN_DEGREES || dotTier != gate.dotTier
-    var moved = dotRowDriftDp(gate.dotReachDp, gate.zoom, zoom, CITY_ZOOM)
+    // rv118map: rows of dots sit on their line where no signs are drawn (see dotRowOnLineScale);
+    // the marked stop's keep their shrinking row (dotRowScale): the larger drift counts.
+    var moved = maxOf(
+        dotRowDriftDp(gate.dotReachDp, gate.zoom, zoom, CITY_ZOOM),
+        dotRowOnLineDriftDp(gate.dotReachDp, gate.zoom, zoom, CITY_ZOOM, DOT_ROW_SWITCH),
+    )
     for ((vehicle, motion) in placed) {
         val anchor = motion.anchorId?.let { anchors[it] }
         val layout = motion.anchorId?.let { layouts[it] }
@@ -1807,7 +2165,7 @@ private fun pushVehicles(
             // Where dots are drawn, its dot stands at the chip (see pushVehicles' features).
             motion.at[0] = motion.anchor[0]
             motion.at[1] = motion.anchor[1]
-            motion.share = appearShare(motion.born, appearFrom, millis)
+            motion.share = minOf(appearShare(motion.born, appearFrom, millis), leave)
             if (!motion.hidden) changed = true
             motion.hidden = true
             continue
@@ -1828,7 +2186,23 @@ private fun pushVehicles(
         motion.at[1] = motion.spot[1] + (motion.anchor[1] - motion.spot[1]) * motion.snap
         // A vehicle that just appeared fades in (see appearFadeIn); it glides meanwhile, so
         // the frames keep coming.
-        motion.share = appearShare(motion.born, appearFrom, millis)
+        motion.share = minOf(appearShare(motion.born, appearFrom, millis), leave)
+        // rv118map: new to the fetched set, it pops in (not while all of them pop out).
+        val arrival = if (leave >= 1f) vehicleArrivalLook(motion.arrivedAt, millis, popMillis, leaving = false) else null
+        if (arrival == null) {
+            // Its pop just ended: its plain look still has to reach the map (review: else the
+            // last step of the pop, half faded where the camera spaced the pushes, stayed).
+            if (motion.arrivedAt >= 0L || motion.popScale != 1f) gate.popSettle = true
+            motion.arrivedAt = -1L
+            motion.popScale = 1f
+        } else {
+            motion.share = minOf(motion.share, arrival.first)
+            motion.popScale = arrival.second
+            popping = true
+            poppingCount++
+            gliding = true
+            changed = true
+        }
         if (motion.share < 1f) {
             gliding = true
             changed = true
@@ -1860,8 +2234,8 @@ private fun pushVehicles(
         }
     }
     // The chips and dots of groups come in with the first vehicles, not before them.
-    val introShare = appearShare(0L, appearFrom, millis)
-    if (introShare < 1f) {
+    val introShare = minOf(appearShare(0L, appearFrom, millis), leave)
+    if (introShare < 1f || leave < 1f) {
         gliding = true
         changed = true
     }
@@ -1875,7 +2249,47 @@ private fun pushVehicles(
             moved = maxOf(moved, distanceDp(before.latitude, before.longitude, cluster.latitude, cluster.longitude, zoom))
         }
     }
-    motions.keys.retainAll(seen)
+    // rv118map: vehicles that left the fetched set (while others stay) pop out where they were
+    // last drawn, then go; with no pop they go at once, as before.
+    val leavers = ArrayList<VehicleMotion>()
+    // Not on the first push after the layer starts again (force): the map showed none of them.
+    val popOut = vehiclesPopOut(placed.size, leave, popMillis, restarted = force)
+    val all = motions.entries.iterator()
+    while (all.hasNext()) {
+        val entry = all.next()
+        if (entry.key in seen) continue
+        val motion = entry.value
+        if (!popOut || motion.vehicle == null || motion.look == null || motion.hidden || motion.pushed[0].isNaN()) {
+            // One that was popping out goes now: the map has to be told (review).
+            if (motion.leftAt >= 0L) gate.popSettle = true
+            all.remove()
+            continue
+        }
+        if (motion.leftAt < 0L) motion.leftAt = millis
+        val going = vehicleArrivalLook(motion.leftAt, millis, popMillis, leaving = true)
+        if (going == null) {
+            // Its pop out is over: the map is given the vehicles without it (review).
+            gate.popSettle = true
+            all.remove()
+            continue
+        }
+        motion.arrivedAt = -1L
+        motion.share = going.first
+        motion.popScale = going.second
+        leavers.add(motion)
+    }
+    if (leavers.isNotEmpty()) {
+        popping = true
+        gliding = true
+        changed = true
+    }
+    // rv118map review: the quick pace only for a handful of pops, not for hundreds at once.
+    gate.popping = popping && vehiclePopsQuick(poppingCount + leavers.size)
+    // A pop that ended is pushed even where the moving camera holds this round back: kept until pushed.
+    if (gate.popSettle) {
+        gliding = true
+        changed = true
+    }
     // While the camera moves, dots in rows follow the zoom: looked at at the quick pace.
     if (cameraMoving && gate.dotReachDp > 0f) gliding = true
     val usesGate = PerfLab.vehicleGate
@@ -1891,9 +2305,15 @@ private fun pushVehicles(
     val featureValues = DoubleArray(FeatureInputs.SLOTS)
     val featureRefs = arrayOfNulls<Any>(FeatureInputs.OBJECT_SLOTS)
     var dotReach = 0f
-    // Far out the rows of dots shrink toward their station (see dotRowScale).
-    val rowScale = dotRowScale(zoom, CITY_ZOOM)
-    for ((vehicle, motion) in placed) {
+    // Far out the rows of dots of the marked stop shrink toward it (see dotRowScale); the other
+    // stations' rows come in with their signs and sit on the line without them (rv118map, see dotRowOnLineScale).
+    val markedRowScale = dotRowScale(zoom, CITY_ZOOM)
+    val onLineRowScale = dotRowOnLineScale(zoom, CITY_ZOOM, DOT_ROW_SWITCH)
+    val markedId = VehicleAnchors.selected?.id
+    // The vehicles that pop out are drawn after the others, where they were.
+    val drawn = if (leavers.isEmpty()) placed else placed + leavers.mapNotNull { motion -> motion.vehicle?.let { it to motion } }
+    for ((vehicle, motion) in drawn) {
+        val rowScale = if (markedId != null && motion.anchorId == markedId) markedRowScale else onLineRowScale
         motion.pushed[0] = motion.at[0]
         motion.pushed[1] = motion.at[1]
         motion.pushedNose = motion.nose
@@ -1909,6 +2329,8 @@ private fun pushVehicles(
             featureValues[2] = if (motion.share < 1f) motion.share.toDouble() else 1.0
             featureRefs.fill(null)
             featureRefs[0] = look
+            // While it pops its size changes each frame: a fresh box, so the feature is made anew (rv118map).
+            featureRefs[1] = if (motion.popScale != 1f) motion.popScale as Any else null
             val known = motion.dotFeature.takeIf { it.same(featureValues, featureRefs) }?.feature as? Feature
             if (known != null) {
                 features.add(known)
@@ -1920,6 +2342,7 @@ private fun pushVehicles(
                 dot.add("rank", look.rankValue)
                 dot.add("dot", LIVE_VALUE)
                 if (motion.share < 1f) dot.addProperty("op", motion.share)
+                if (motion.popScale != 1f) dot.addProperty("pz", motion.popScale)
                 val made = Feature.fromGeometry(Point.fromLngLat(motion.dotAt[1], motion.dotAt[0]), dot)
                 motion.dotFeature.keep(made, featureValues, featureRefs)
                 features.add(made)
@@ -1940,7 +2363,8 @@ private fun pushVehicles(
         featureRefs[0] = look
         featureRefs[1] = badgeValue
         featureRefs[2] = direction
-        featureRefs[3] = null
+        // While it pops its size changes each frame: a fresh box, so the feature is made anew (rv118map).
+        featureRefs[3] = if (motion.popScale != 1f) motion.popScale as Any else null
         val knownBadge = motion.badgeFeature.takeIf { it.same(featureValues, featureRefs) }?.feature as? Feature
         if (knownBadge != null) {
             features.add(knownBadge)
@@ -1961,9 +2385,10 @@ private fun pushVehicles(
         // Its dot is the feature of its own above: this one is left to the badges.
         if (inRow) properties.add("anch", LIVE_VALUE)
         if (motion.share < 1f) properties.addProperty("op", motion.share)
+        if (motion.popScale != 1f) properties.addProperty("pz", motion.popScale)
         properties.add("badge", badgeValue)
         properties.add("toff", look.textOffset(motion.offset[0], motion.offset[1], BADGE_TEXT_SP))
-        properties.add("poff", look.pulseOffset(motion.offset[0], motion.offset[1]))
+        if (vehicle.realtime) properties.add("poff", look.pulseOffset(motion.offset[0], motion.offset[1]))
         val feature = Feature.fromGeometry(Point.fromLngLat(motion.at[1], motion.at[0]), properties)
         if (direction != null && !motion.nose.isNaN()) direction.drawing.annotate(feature, look.label, motion.nose, mapBearing)
         motion.badgeFeature.keep(feature, featureValues, featureRefs)
@@ -1989,7 +2414,7 @@ private fun pushVehicles(
         feature.addBooleanProperty("major", rank <= 1)
         feature.addNumberProperty("rank", rank)
         feature.addStringProperty("badge", badges.ensure(style, GROUP_CHIP_COLOR, hex, false, density))
-        addOffsets(feature, label, chip.dx, chip.dy)
+        addOffsets(feature, chip.dx, chip.dy)
         features.add(feature)
     }
     // The dot at the middle of each cluster of vehicles on their way.
@@ -2008,6 +2433,7 @@ private fun pushVehicles(
     gate.bearing = mapBearing
     gate.clusters = clusters.associateBy { it.id }
     gate.pushedAt = millis
+    gate.popSettle = false
     gate.dotTier = dotTier
     gate.dotReachDp = dotReach
     gate.zoom = zoom
@@ -2031,21 +2457,22 @@ private class VehicleGate {
     var dotTier = false
     var dotReachDp = 0f
     var zoom = Double.NaN
+
+    // rv118map: whether vehicles pop in or out one by one now: the layer is fed at the quick pace meanwhile.
+    var popping = false
+
+    // rv118map review: a pop ended since the last push: the next one goes to the map even if nothing else changed.
+    var popSettle = false
 }
 
 /**
- * Moves the badge of [feature] with the text [label] by ([dx], [dy]) dp from its point: the
- * text, which the badge is fitted around, and the pulse of the live dot at its corner.
+ * Moves the badge of [feature] by ([dx], [dy]) dp from its point: the text, which the badge is
+ * fitted around (a chip has no live dot, so no pulse to move).
  */
-private fun addOffsets(feature: Feature, label: String, dx: Float, dy: Float) {
+private fun addOffsets(feature: Feature, dx: Float, dy: Float) {
     feature.addProperty("toff", JsonArray().apply {
         add(dx / BADGE_TEXT_SP)
         add(dy / BADGE_TEXT_SP)
-    })
-    val corner = liveDotOffset(label.length)
-    feature.addProperty("poff", JsonArray().apply {
-        add(dx + corner[0])
-        add(dy + corner[1])
     })
 }
 
@@ -2248,10 +2675,9 @@ private fun putStopSigns(source: GeoJsonSource, stops: List<Stop>, named: Boolea
  * at the start (see StopSignsIntro). Call on the main thread.
  */
 fun setStopSignsShare(style: Style, share: Float) {
-    val opacity = fadeIn(CITY_ZOOM, full = share)
-    style.getLayer(STOP_LAYER)?.setProperties(PropertyFactory.iconOpacity(opacity))
-    style.getLayer(STOP_NAMED_SIGN_LAYER)?.setProperties(PropertyFactory.iconOpacity(opacity))
-    style.getLayer(STOP_NAME_LAYER)?.setProperties(PropertyFactory.textOpacity(share))
+    style.getLayer(STOP_LAYER)?.setProperties(PropertyFactory.iconOpacity(stopSignOpacity(share)))
+    style.getLayer(STOP_NAMED_SIGN_LAYER)?.setProperties(PropertyFactory.iconOpacity(namedSignOpacity(share)))
+    style.getLayer(STOP_NAME_LAYER)?.setProperties(PropertyFactory.textOpacity(stopNameOpacity(share)))
 }
 
 /**
@@ -2264,7 +2690,7 @@ private fun stopLayer(): SymbolLayer =
         // Stops shown by name are drawn by namedSignLayer and stopNameLayer.
         setFilter(Expression.not(Expression.has("named")))
         setProperties(
-            PropertyFactory.iconOpacity(fadeIn(CITY_ZOOM)),
+            PropertyFactory.iconOpacity(stopSignOpacity()),
             PropertyFactory.iconImage(Expression.get("sign")),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
             PropertyFactory.iconAllowOverlap(false),
@@ -2281,7 +2707,7 @@ private fun namedSignLayer(): SymbolLayer =
         maxZoom = STOP_NAME_ZOOM.toFloat()
         setFilter(Expression.has("named"))
         setProperties(
-            PropertyFactory.iconOpacity(fadeIn(CITY_ZOOM)),
+            PropertyFactory.iconOpacity(namedSignOpacity()),
             PropertyFactory.iconImage(Expression.get("sign")),
             PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
             PropertyFactory.iconAllowOverlap(false),
@@ -2302,7 +2728,8 @@ private fun stopNameLayer(font: Array<String>): SymbolLayer =
         setProperties(
             PropertyFactory.textField(Expression.get("name")),
             PropertyFactory.textFont(font),
-            PropertyFactory.textSize(12f),
+            PropertyFactory.textOpacity(stopNameOpacity()),
+            PropertyFactory.textSize(STOP_NAME_TEXT_SP),
             PropertyFactory.textColor(STOP_NAME_GREEN),
             PropertyFactory.textHaloColor(android.graphics.Color.WHITE),
             PropertyFactory.textHaloWidth(1.8f),
@@ -2314,6 +2741,9 @@ private fun stopNameLayer(font: Array<String>): SymbolLayer =
             PropertyFactory.symbolSortKey(Expression.get("rank")),
         )
     }
+
+// The text size of the names of bus and tram stops close up, in sp.
+private const val STOP_NAME_TEXT_SP = 12f
 
 /**
  * Puts [stop] as the selected stop into its layer of [style]: its sign with the ring and its
@@ -2346,7 +2776,9 @@ fun setSelectedStop(style: Style, stop: Stop?) {
         VehicleAnchors.selected = anchor
         VehicleAnchors.version++
     }
-    feature.addStringProperty("name", stop.name.shortStopName())
+    // rv161: a searched place other than a stop by its name alone, short (see mapPlaceLabel).
+    val shownName = if (stop.kind == PlaceKind.Stop) stop.name.shortStopName() else mapPlaceLabel(stop.name.shortStopName())
+    feature.addStringProperty("name", shownName)
     source.setGeoJsonSafely(FeatureCollection.fromFeatures(listOf(feature)))
     // Its sign with the ring, for a sign of disruptions on its corner (see MapNoticeLayer).
     NoticeSignSpots.marked = NoticeSignSpot(
@@ -2358,7 +2790,7 @@ fun setSelectedStop(style: Style, stop: Stop?) {
         halfHeightDp = SIGN_HALF_HEIGHT_DP + SIGN_RING_GAP_DP + SIGN_RING_DP,
     )
     // Its sign and its name below it win over its own pills (see placePills).
-    setPillMarkedSign(listOf(SignBox(latitude, longitude, signHalfWidthDp(sign.length, ring = true), SIGN_HALF_HEIGHT_DP + SIGN_RING_GAP_DP + SIGN_RING_DP)) + nameBox(latitude, longitude, stop.name.shortStopName()))
+    setPillMarkedSign(listOf(SignBox(latitude, longitude, signHalfWidthDp(sign.length, ring = true), SIGN_HALF_HEIGHT_DP + SIGN_RING_GAP_DP + SIGN_RING_DP)) + nameBox(latitude, longitude, shownName))
 }
 
 // Half the height of a stop sign in dp: its symbol and the padding around it.

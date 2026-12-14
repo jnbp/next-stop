@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The note at an edge of the connection chart scrolled to (not pulled at) after a few pages that only brought connections the chosen transfer level hides. -->
+    <string name="chart_edge_hidden_swipe">Only hidden connections came. Swipe on for more.</string>
+</resources>

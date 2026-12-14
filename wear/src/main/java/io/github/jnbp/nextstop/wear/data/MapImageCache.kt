@@ -105,9 +105,10 @@ class MapImageCache(private val dir: File, private val capacity: Int = CAPACITY)
 
         /**
          * The look of the pictures kept: raised whenever the phone draws something new on them
-         * (v2: the station details, see the phone's WatchMapDetails), so older ones are dropped.
+         * (v2: the station details, see the phone's WatchMapDetails; v3: the brighter dark style of
+         * the watch, rv142), so older ones are dropped.
          */
-        const val LOOK = "v2"
+        const val LOOK = "v3"
         private const val KEY_PREFIX = LOOK + "_"
 
         /** The key of a picture: its look ([LOOK]), style, zoom in steps of 0.2, the tile of its centre at that zoom, its width in logical pixels (powers of 1.5). */

@@ -35,4 +35,15 @@ class JourneySourcesTest {
             journeySources(Journey(listOf(ride("${tr}a", realtime = true), ride("${tr}b", realtime = true, hafasLive = true), ride("${tr}c", estimated = true)))).live,
         )
     }
+
+    @Test
+    fun anOverlayThatWasFresherIsNamed() {
+        val tr = DataSource.Transitous.prefix
+        val overlaid = ride("${tr}a", realtime = true).copy(liveSource = OverlaySource.VbbRt.key)
+        val sources = journeySources(Journey(listOf(overlaid, ride("${tr}b", realtime = true))))
+        assertEquals(listOf(LiveOrigin.Provider, LiveOrigin.Overlay), sources.live)
+        assertEquals(listOf(OverlaySource.VbbRt), sources.overlays)
+        // Only overlaid: the provider's own live times are not named.
+        assertEquals(listOf(LiveOrigin.Overlay), journeySources(Journey(listOf(overlaid))).live)
+    }
 }

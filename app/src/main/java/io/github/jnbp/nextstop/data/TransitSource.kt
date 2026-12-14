@@ -16,6 +16,13 @@ interface TransitSource {
     suspend fun searchStops(query: String, results: Int = 8): List<Stop>
 
     /**
+     * [searchStops], telling [early] the first results while slower sources are still on their
+     * way (rv79, see RoutingSource); a source without such sources just answers.
+     */
+    suspend fun searchStopsEarly(query: String, results: Int = 8, early: (suspend (List<Stop>) -> Unit)?): List<Stop> =
+        searchStops(query, results)
+
+    /**
      * Stations of the town [query] names with regional or long-distance trains, wherever it
      * lies: asked without the preference for places near the user (see longDistanceStations).
      * None where the provider cannot tell.
@@ -123,13 +130,25 @@ interface TransitSource {
  * put together from two is loaded half by half; a half that cannot be loaded keeps its
  * last known times.
  */
-suspend fun TransitSource.refreshed(journey: Journey, stopovers: Boolean, polylines: Boolean): Journey? {
+suspend fun TransitSource.refreshed(
+    journey: Journey,
+    stopovers: Boolean,
+    polylines: Boolean,
+    round: RefreshRound<Journey>? = null,
+): Journey? {
+    // Within a [round] each handle is loaded once (see RefreshRound).
+    suspend fun refreshJourney(token: String, stopovers: Boolean, polylines: Boolean): Journey? =
+        if (round == null) {
+            this.refreshJourney(token, stopovers, polylines)
+        } else {
+            round.get("$stopovers|$polylines|$token") { this.refreshJourney(token, stopovers, polylines) }
+        }
     val split = journey.split
     if (split == null) {
         val token = journey.refreshToken ?: return null
         val fresh = refreshJourney(token, stopovers, polylines) ?: return null
         // The provider does not know which place on the way the search asked for.
-        return fresh.copy(refreshToken = fresh.refreshToken ?: token, via = journey.via)
+        return fresh.copy(refreshToken = fresh.refreshToken ?: token, via = journey.via, userSwap = journey.userSwap)
     }
     val head = split.headToken
         ?.let { refreshJourney(it, stopovers, polylines) }
@@ -151,13 +170,14 @@ suspend fun TransitSource.refreshed(journey: Journey, stopovers: Boolean, polyli
         // A first part whose cut ride was kept as known holds the joined ride: cut back at the seam.
         // As two parts the legs after the seam count one more (the ride there is two legs again).
         val via = journey.via?.let { via -> via.copy(afterLegs = via.afterLegs?.let { if (it > headLegs) it + 1 else it }) }
-        return mergeThroughRuns(Journey(legs = withoutSeamOverlap(h, tail) + tail, split = split.copy(tailJoined = false), via = via))
+        return mergeThroughRuns(Journey(legs = withoutSeamOverlap(h, tail) + tail, split = split.copy(tailJoined = false), via = via, userSwap = journey.userSwap))
     }
     return mergeThroughRuns(
         Journey(
             legs = (head ?: journey.legs.take(split.headLegs)) + (tail ?: journey.legs.drop(split.headLegs)),
             split = split,
             via = journey.via,
+            userSwap = journey.userSwap,
         ),
     )
 }

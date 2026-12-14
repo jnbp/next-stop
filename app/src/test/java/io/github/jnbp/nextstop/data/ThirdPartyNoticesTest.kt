@@ -70,10 +70,21 @@ class ThirdPartyNoticesTest {
     }
 
     @Test
+    fun everyBundledLicenseTextIsAnAsset() {
+        val assets = listOf("src/main/assets", "app/src/main/assets").map(::File).first { it.isDirectory }
+        assertTrue(BUNDLED_LICENSE_TEXTS.size >= 5)
+        BUNDLED_LICENSE_TEXTS.forEach { text ->
+            val file = File(assets, text.asset)
+            assertTrue(text.asset, file.isFile && file.length() > 200)
+        }
+    }
+
+    @Test
     fun theProjectPagesFollowTheLanguage() {
         assertEquals("https://nextstop.bapo.me/datenschutz/", ProjectLinks.privacyPolicy("de"))
         assertEquals("https://nextstop.bapo.me/en/privacy/", ProjectLinks.privacyPolicy("en"))
         assertEquals("https://nextstop.bapo.me/", ProjectLinks.website("de"))
         assertEquals("https://nextstop.bapo.me/en/", ProjectLinks.website("en"))
+        assertEquals("https://bapo.me/rechtliches.html#impressum", ProjectLinks.IMPRINT)
     }
 }

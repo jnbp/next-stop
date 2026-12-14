@@ -31,15 +31,9 @@
     <string name="companion_source_live">Laut Echtzeit</string>
     <string name="companion_source_timetable">Laut Fahrplan</string>
     <string name="companion_source_standing">Stau · steht seit %1$d′</string>
-    <string name="companion_reach_safe">sicher · %1$d′</string>
-    <string name="companion_reach_tight">knapp · %1$d′</string>
     <string name="companion_reach_late">zu spät</string>
     <string name="companion_then">dann %1$s %2$s</string>
     <string name="companion_walk_show">%1$d′ Fußweg · zeigen</string>
-    <plurals name="companion_more_stops">
-        <item quantity="one">%d weiterer Halt</item>
-        <item quantity="other">%d weitere Halte</item>
-    </plurals>
     <plurals name="companion_stops_left">
         <item quantity="one">noch %d Halt</item>
         <item quantity="other">noch %d Halte</item>

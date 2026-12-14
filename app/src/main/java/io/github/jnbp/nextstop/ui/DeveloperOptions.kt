@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.platform.testTag
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -84,6 +86,8 @@ internal fun DeveloperSection() {
     val context = LocalContext.current
     val prefs = remember(context) { AppPrefs(context) }
     var unlocked by remember { mutableStateOf(prefs.developerOptions) }
+    // The probes follow what this page shows, whatever the start of the app read.
+    LaunchedEffect(unlocked) { if (unlocked && !ChartPerf.on) PerfLab.unlock(true) }
     var taps by remember { mutableIntStateOf(0) }
     // The toast shown last, replaced by the next one so quick taps do not queue them.
     val toast = remember { arrayOfNulls<Toast>(1) }
@@ -97,6 +101,7 @@ internal fun DeveloperSection() {
                 PerfLab.unlock(false)
                 DiagCapture.setVerbose(context, false)
                 SunSideSetting.updateTest(context, false)
+                RegionPacks.setPreview(context, false)
                 DiagLog.i(LOG_TAG) { "developer options hidden" }
             },
         )
@@ -108,6 +113,7 @@ internal fun DeveloperSection() {
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
             modifier = Modifier
+                .testTag(UiTags.VERSION)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable {
                     val text = if (unlocked) {
@@ -143,12 +149,18 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var simulate by remember { mutableStateOf(prefs.simulateFaster) }
+    val regionPreview = RegionPacks.state.collectAsState().value.preview
+    val regionHost = RegionPacks.state.collectAsState().value.hostSet
     var verboseUntil by remember { mutableLongStateOf(DiagCapture.verboseUntil) }
     var crashTime by remember { mutableStateOf<Long?>(null) }
     var events by remember { mutableIntStateOf(DiagLog.size) }
     var reportOpen by remember { mutableStateOf(false) }
+    var sourceCheckOpen by remember { mutableStateOf(false) }
+    var vbbCheckOpen by remember { mutableStateOf(false) }
     var crashShown by remember { mutableStateOf<String?>(null) }
     var sunIntroShown by remember { mutableStateOf(false) }
+    // rv116: the dialog of the simulated live trip (see TripSimulationUi.kt).
+    var simulationOpen by remember { mutableStateOf(false) }
     // The files are read off the main thread as the options open.
     LaunchedEffect(Unit) {
         val (crash, count) = withContext(Dispatchers.IO) { DiagCapture.lastCrashTime(context) to DiagCapture.eventCount(context) }
@@ -174,7 +186,10 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
     // The switch of the jank meter; while on, a row per screen (or one saying there are none
     // yet), the map in rest, reset and copy.
     val jankRows = 1 + if (jankOn) jankLines.size.coerceAtLeast(1) + 4 else 0
-    val rows = (if (crashTime != null) 11 else 10) + jankRows
+    // One more for the copy of the chart's measurement (see ChartPerf), one for its selection (r47).
+    // One more for the preview of the regions (r53), unless the build names a pack server (r61).
+    // One more for the check of the VBB access (r56); one for the simulated live trip (rv116).
+    val rows = (if (crashTime != null) 17 else 16) + jankRows - (if (regionHost) 1 else 0)
     val last = rows - 1
     SettingsGroup(label = stringResource(R.string.developer_options)) {
         // Counted afresh each time the rows are composed.
@@ -242,6 +257,20 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
             text = stringResource(R.string.developer_perf_lab_text),
             onClick = { PerfLab.shown = true },
         )
+        // Transitous against the realtime sources of a stop, while the window is open (see SourceCheck).
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.r30rt_check),
+            text = stringResource(R.string.r30rt_check_text),
+            onClick = { sourceCheckOpen = true },
+        )
+        // One search and one board against the official VBB API of this build (see VbbAccessCheck).
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.r56vbb_check),
+            text = stringResource(R.string.r56vbb_check_text),
+            onClick = { vbbCheckOpen = true },
+        )
         SwitchRow(
             shape = groupShape(index++, last),
             title = stringResource(R.string.r5perf_jank_meter),
@@ -281,6 +310,35 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
                     JankMeter.copy(context)
                     Toast.makeText(context, R.string.r5perf_jank_copied, Toast.LENGTH_SHORT).show()
                 },
+            )
+        }
+        // What the connections chart cost on this phone, logged under "ChartPerf" (see ChartPerf).
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.r41chart_perf_copy),
+            text = stringResource(R.string.r41chart_perf_copy_text),
+            onClick = {
+                // Nothing counted says so: the chart is only measured while these options are unlocked.
+                val measured = ChartPerf.copy(context)
+                Toast.makeText(context, if (measured) R.string.r41chart_perf_copied else R.string.r54fb_chart_perf_empty, Toast.LENGTH_LONG).show()
+            },
+        )
+        // r47: what the chart selection of the open search was made from and what it decided, as
+        // JSON for the clipboard (see SelectionCapture.kt); nothing is logged or sent.
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.r47fix_selection_copy),
+            text = stringResource(R.string.r47fix_selection_copy_text),
+            onClick = { scope.launch { copySelectionCapture(context) } },
+        )
+        // The regions (their card and page) in a build that names no pack server; with one they are on for everyone and need no switch.
+        if (!regionHost) {
+            SwitchRow(
+                shape = groupShape(index++, last),
+                title = stringResource(R.string.r53_dev_preview),
+                text = stringResource(R.string.r53_dev_preview_text),
+                checked = regionPreview,
+                onChange = { value -> RegionPacks.setPreview(context, value) },
             )
         }
         DevActionRow(
@@ -325,6 +383,14 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
                 sunIntroShown = true
             },
         )
+        // rv116: a made-up live trip with scripted delays, at any time of day (see TripSimulationDriver.kt).
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.rv116_sim_title),
+            text = simulationRowText(),
+            onClick = { simulationOpen = true },
+            tag = UiTags.DEV_SIMULATION,
+        )
         SwitchRow(
             shape = groupShape(index++, last),
             title = stringResource(R.string.developer_simulate_faster),
@@ -343,10 +409,48 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
         )
     }
     if (reportOpen) ReportDialog(onDismiss = { reportOpen = false })
+    if (sourceCheckOpen) SourceCheckDialog(onDismiss = { sourceCheckOpen = false })
+    if (vbbCheckOpen) VbbCheckDialog(onDismiss = { vbbCheckOpen = false })
+    if (simulationOpen) TripSimulationDialog(onDismiss = { simulationOpen = false })
     crashShown?.let { text -> CrashDialog(text = text, onDismiss = { crashShown = null }) }
 }
 
 /** A short date and time in the format of the phone. */
+/**
+ * "Diagramm-Auswahl kopieren": the capture is made off the main thread (it rates and writes every
+ * journey of the search), kept within what the clipboard takes (see selectionCaptureClip), and a
+ * clipboard that refuses it is no crash.
+ */
+private suspend fun copySelectionCapture(context: Context) {
+    val clip = try {
+        withContext(Dispatchers.Default) { SelectionCaptureLatest.clip() }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DiagLog.w("SelectionCapture", e) { "capture failed" }
+        Toast.makeText(context, R.string.r47fix_selection_failed, Toast.LENGTH_SHORT).show()
+        return
+    } catch (e: OutOfMemoryError) {
+        Toast.makeText(context, R.string.r47fix_selection_too_large, Toast.LENGTH_LONG).show()
+        return
+    }
+    val text = clip?.text
+    val message = when {
+        clip == null -> R.string.r47fix_selection_none
+        text == null -> R.string.r47fix_selection_too_large
+        else -> try {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Next Stop selection", text))
+            if (clip.detail == SELECTION_CAPTURE_FULL) R.string.r47fix_selection_copied else R.string.r47fix_selection_copied_less
+        } catch (e: Exception) {
+            // TransactionTooLargeException (as a RuntimeException) or a clipboard that is not there.
+            DiagLog.w("SelectionCapture", e) { "clipboard refused ${text.length} characters" }
+            R.string.r47fix_selection_failed
+        }
+    }
+    Toast.makeText(context, message, if (message == R.string.r47fix_selection_copied) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
+}
+
 private fun formatTime(millis: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(millis))
 
@@ -358,6 +462,7 @@ private fun DevInfoRow(shape: Shape, title: String, text: String) {
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -368,12 +473,14 @@ private fun DevInfoRow(shape: Shape, title: String, text: String) {
 
 /** A row that does something on a tap, like the rows of the notification channels. */
 @Composable
-private fun DevActionRow(shape: Shape, title: String, text: String, onClick: () -> Unit) {
+private fun DevActionRow(shape: Shape, title: String, text: String, onClick: () -> Unit, tag: String? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),

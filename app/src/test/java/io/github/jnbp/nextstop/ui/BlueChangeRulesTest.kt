@@ -75,4 +75,13 @@ class BlueChangeRulesTest {
     fun withoutGoogleMapsOnlyTheOpenButtonTurnsIntoAnIcon() {
         assertEquals(BlueActionsLook.OpenAsIcon, blueActionsLook(165, 125, 0, 0, 40, gap = 8, room = 250))
     }
+
+    @Test
+    fun aChangeWithItsSmallMapHasNoSeparateOpenButton() {
+        // 1A: the big map comes from the corner of the open small map.
+        assertNull(changeOpenBigAction(hasSmallMap = true, openBig = "open"))
+        // Over the big map (no small map in the card) "Karte öffnen" stays, nothing is lost.
+        assertEquals("open", changeOpenBigAction(hasSmallMap = false, openBig = "open"))
+        assertNull(changeOpenBigAction<String>(hasSmallMap = false, openBig = null))
+    }
 }

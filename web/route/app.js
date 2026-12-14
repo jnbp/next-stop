@@ -2,7 +2,7 @@
  * Next Stop route page ("So kommst du hin"): a connection shared as a link, so that someone else
  * can travel it themselves, step by step.
  *
- * The link carries the planned connection in its fragment (#3d<data>, see readLinkFragment), so it never
+ * The link carries the planned connection in its fragment (#4d<data>, see readLinkFragment), so it never
  * reaches a server log. This page asks the public APIs itself (BVG HAFAS REST and Transitous
  * MOTIS) for the live times of each ride: delays, cancellations and platform changes. It never
  * knows where the reader is; it shows the timetable with real-time data, nothing more.
@@ -19,8 +19,9 @@ const {
   decodePolyline, encodePolyline, cutPath, cutPathBetween, expectedTime, matchStop, tripUrl, lineColor, canonicalLine,
   ROUTE_DRAW_MS, snakeFeatures, easeOutCubic, freshness, freshnessText, clock, delayText, delayLevel, LIMITS,
   readLinkFragment, pickLanguage, minutesMark, appIntentUrl, boardParts, PLAY_URL, linkLanguage, rebasePolyline,
-  ROUTE_GRID, gridPosition, linkClock, linkTimes, linkStops, readLinkStops, readLinkDestination, linkTrim, linkText,
-  linkItem, linkString, LINK_PROVIDERS, LINK_PROVIDER_CODES,
+  LIVE_GRID, ROUTE_GRID, gridPosition, linkClock, linkTimes, linkStops, readLinkStops, readLinkDestination, linkTrim, linkText,
+  linkItem, linkString, LINK_PROVIDERS, LINK_PROVIDER_CODES, BVG_URL,
+  findableRide, departuresUrl, matchDeparture, confirmsRide,
 } = core;
 
 // Polling of the rides near now: every 30 s while the page is seen, every 2 min while hidden.
@@ -79,7 +80,8 @@ function parseRoute(hash) {
 }
 
 /**
- * Reads the fragment of a route link of any format: v3 ("3<language><data>", see expandRoute3),
+ * Reads the fragment of a route link of any format: v4 ("4<language><data>", see expandRoute4),
+ * v3 ("3<language><data>", see expandRoute3),
  * v2 ("v=2&l=<language>&d=<base64url of the v1 JSON, raw-deflated>") or v1 ("v=1&d=<base64url
  * JSON>"). Resolves to the checked route with the sender's language as [lang]; rejects with an
  * Error whose message is "version", "data" or "unsupported" (a browser that cannot unpack v2 or v3).
@@ -89,7 +91,8 @@ async function readRoute(hash) {
   let raw;
   try {
     raw = JSON.parse(link.text);
-    if (link.version === 3) raw = expandRoute3(raw);
+    if (link.version === 4) raw = expandRoute4(raw);
+    else if (link.version === 3) raw = expandRoute3(raw);
   } catch (e) {
     throw new Error('data');
   }
@@ -181,20 +184,48 @@ function encodeRoute(route) {
 }
 
 /*
- * Format v3 of the route link (written by routeLinkJson in JourneyShare.kt), before deflate with
- * LINK_DICTIONARY: the content of v1 without keys, [b, c, s, l, z], packed as the live link v3
- * (expandLive3 in web/live/app.js): times in whole minutes after the time written before, stops
- * once with positions in steps of 1e-5 degrees after the stop before, 0 for what is not there.
+ * Format v3 of the route link (written by the app before v4), before deflate with LINK_DICTIONARY:
+ * the content of v1 without keys, [b, c, s, l, z], packed as the live link v3 (expandLive3 in
+ * web/live/app.js): times in whole minutes after the time written before, stops once with
+ * positions in steps of 1e-5 degrees after the stop before, 0 for what is not there.
  *   l  a ride [f, t, d, a, p, trip, line, prod, dir, poly, dd, ad, plFrom, plTo, n + 1, b, flags,
  *      posFrom, posTo] (p 1 bvg, 2 tr; flags 1 be, 2 x); a walk [f, t, d, a, -1 (-2 by bike), m,
  *      poly, exit, entr, posTo]. The first point of poly is written after the position of stop f.
+ *
+ * Format v4 (written by routeLinkJson in JourneyShare.kt), before deflate with LINK_DICTIONARY_4:
+ * the arrays of v3, made much shorter where the page knows or can ask for the same:
+ *   - stop positions in steps of 1e-4 degrees (about 10 m), as in the live link;
+ *   - a way (poly) holds only the points between its two stops (the page draws it from the stop
+ *     f through them to the stop t), the first after the position of f in steps of 1e-5 degrees;
+ *   - a ride with a trip has no way at all: the page asks for the trip anyway (its stops, live
+ *     times and way, see fetchLeg) and draws the way from there, a line from stop to stop until then;
+ *   - a ride without a trip from a stop with a VBB number (one of VBB HAFAS or pte, whose trips
+ *     the page cannot ask for) has a coarse way only (100 m): the page looks for its trip at the
+ *     BVG (findableRide) and then draws the trip's way instead;
+ *   - z is 0 (left out) when the destination is the end of the last leg, with its name.
  */
+
+// The steps of the ways (1e-5 degrees) in one step of the stop positions of each format.
+const ROUTE_FORMATS = {
+  3: { grid: ROUTE_GRID, shapeSteps: 1 },
+  4: { grid: LIVE_GRID, shapeSteps: ROUTE_GRID / LIVE_GRID },
+};
 
 /** A v3 payload as the v1 payload it stands for; throws on anything malformed. */
 function expandRoute3(c) {
+  return expandRouteCompact(c, 3);
+}
+
+/** A v4 payload as the v1 payload it stands for; throws on anything malformed. */
+function expandRoute4(c) {
+  return expandRouteCompact(c, 4);
+}
+
+function expandRouteCompact(c, version) {
   if (!Array.isArray(c) || !Number.isInteger(c[0]) || !Array.isArray(c[3]) || c[3].length > LIMITS.legs) throw new Error('data');
+  const { grid, shapeSteps } = ROUTE_FORMATS[version];
   const base = c[0];
-  const { stops, last } = readLinkStops(c[2], ROUTE_GRID, 2 * LIMITS.legs + 2);
+  const { stops, last } = readLinkStops(c[2], grid, 2 * LIMITS.legs + 2);
   const time = linkTimes();
   const epoch = (step) => (base + time(step)) * 60;
   const stop = (index) => {
@@ -212,9 +243,14 @@ function expandRoute3(c) {
     out[timeKey] = t;
     return out;
   };
-  const shape = (text, s) => {
+  const shape = (text, s, e) => {
     const poly = linkString(text);
-    return poly && s.at ? rebasePolyline(poly, s.at[0], s.at[1]) : poly;
+    if (version === 3) return poly && s.at ? rebasePolyline(poly, s.at[0], s.at[1]) : poly;
+    if (!poly) return undefined;
+    // v4: the points between the two stops, drawn from the one stop to the other.
+    const inner = decodePolyline(s.at ? rebasePolyline(poly, s.at[0] * shapeSteps, s.at[1] * shapeSteps) : poly, 5);
+    const points = (s.at ? [[s.lat, s.lon]] : []).concat(inner, e.at ? [[e.lat, e.lon]] : []);
+    return points.length >= 2 ? encodePolyline(points, 5) : undefined;
   };
   const legs = c[3].map((x) => {
     if (!Array.isArray(x)) throw new Error('data');
@@ -227,7 +263,7 @@ function expandRoute3(c) {
       const leg = { from, to, walk: true };
       if (kind === -2) leg.bike = true;
       if (num(x[5])) leg.m = x[5];
-      leg.poly = shape(x[6], f);
+      leg.poly = shape(x[6], f, t);
       from.exit = linkString(x[7]);
       to.entr = linkString(x[8]);
       to.pos = linkString(x[9]);
@@ -252,37 +288,66 @@ function expandRoute3(c) {
       b: linkString(x[15]),
       be: (flags & 1) !== 0,
       x: (flags & 2) !== 0,
-      poly: shape(x[9], f),
+      poly: shape(x[9], f, t),
     };
   });
-  const dest = readLinkDestination(linkItem(c, 4) || [], last, ROUTE_GRID);
-  return {
-    legs,
-    dest: dest.lat !== null ? dest : { name: dest.name },
-    t: num(c[1]) !== null ? (base + c[1]) * 60 : null,
-  };
+  const z = linkItem(c, 4);
+  let dest;
+  if (version === 4 && z === 0) {
+    // The end of the last leg.
+    const end = legs[legs.length - 1].to;
+    dest = end.lat != null ? { name: end.name, lat: end.lat, lon: end.lon } : { name: end.name };
+  } else {
+    const d = readLinkDestination(z || [], last, grid);
+    dest = d.lat !== null ? d : { name: d.name };
+  }
+  return { legs, dest, t: num(c[1]) !== null ? (base + c[1]) * 60 : null };
 }
 
 /**
  * The v3 JSON of a route from plain objects (as encodeRoute takes them), written exactly as the
- * app writes it (routeLinkJson in JourneyShare.kt). Used by the tests and the demo.
+ * app wrote it before v4. Used by the tests.
  */
 function encodeRoute3(route) {
+  return encodeRouteCompact(route, 3);
+}
+
+/**
+ * The v4 JSON of a route from plain objects (as encodeRoute takes them, each way [poly] from end
+ * to end), written exactly as the app writes it (routeLinkJson in JourneyShare.kt, whose ways are
+ * already only the points between). Writes every way it is given: the app leaves out those of
+ * rides with a trip. Used by the tests and the measurements.
+ */
+function encodeRoute4(route) {
+  return encodeRouteCompact(route, 4);
+}
+
+function encodeRouteCompact(route, version) {
+  const { grid, shapeSteps } = ROUTE_FORMATS[version];
   const base = Math.floor((route.legs.length && route.legs[0].from.dep != null ? route.legs[0].from.dep : route.t) / 60);
   const next = linkClock(base);
-  const stops = linkStops(ROUTE_GRID);
+  const stops = linkStops(grid);
   const stopIndex = (p) => {
     const id = linkText(p.id) || null;
-    const at = gridPosition(p.lat, p.lon, ROUTE_GRID);
+    const at = gridPosition(p.lat, p.lon, grid);
     return stops.add(id + '|' + p.name + '|' + (at ? at[0] + ',' + at[1] : ''), p.name, id, p.lat, p.lon);
+  };
+  const shape = (text, start) => {
+    let poly = linkText(text);
+    if (!poly) return 0;
+    if (version === 4) {
+      const inner = decodePolyline(poly, 5).slice(1, -1);
+      if (!inner.length) return 0;
+      poly = encodePolyline(inner, 5);
+    }
+    return start ? rebasePolyline(poly, -start[0] * shapeSteps, -start[1] * shapeSteps) : poly;
   };
   const legs = route.legs.map((l) => {
     const from = stopIndex(l.from);
     const to = stopIndex(l.to);
     const dep = next(l.from.dep);
     const arr = next(l.to.arr);
-    const start = stops.positionOf(from);
-    const poly = linkText(l.poly) && start ? rebasePolyline(l.poly.trim(), -start[0], -start[1]) : linkText(l.poly);
+    const poly = shape(l.poly, stops.positionOf(from));
     if (l.walk) {
       return linkTrim([from, to, dep, arr, l.bike ? -2 : -1, l.m > 0 ? l.m : 0, poly, linkText(l.from.exit), linkText(l.to.entr), linkText(l.to.pos)]);
     }
@@ -294,7 +359,15 @@ function encodeRoute3(route) {
       linkText(l.from.pos), linkText(l.to.pos),
     ]);
   });
-  return JSON.stringify([base, Math.floor(route.t / 60) - base, stops.entries, legs, stops.destination(route.dest.name, route.dest.lat, route.dest.lon)]);
+  const created = Math.floor(route.t / 60) - base;
+  if (version === 3) return JSON.stringify([base, created, stops.entries, legs, stops.destination(route.dest.name, route.dest.lat, route.dest.lon)]);
+  // v4: no destination when it is the end of the last leg, with its name.
+  const end = route.legs[route.legs.length - 1].to;
+  const at = gridPosition(route.dest.lat, route.dest.lon, grid);
+  const endAt = gridPosition(end.lat, end.lon, grid);
+  const samePlace = at && endAt ? at[0] === endAt[0] && at[1] === endAt[1] : !at && !endAt;
+  const dest = route.dest.name === end.name && samePlace ? 0 : stops.destination(route.dest.name, route.dest.lat, route.dest.lon);
+  return JSON.stringify(linkTrim([base, created, stops.entries, legs, dest]));
 }
 
 /** The fragment of a route link for [route] (plain objects as encodeRoute takes them). */
@@ -352,14 +425,13 @@ function computeSteps(route, live) {
         between = stops.slice(1, -1).map((s) => ({
           name: s.name, time: expectedTime(s, 'arr'), cancelled: !!s.cancelled, pos: s.pos,
         }));
-        if (!path) {
-          const a = first.pos || leg.from.pos;
-          const b = last.pos || leg.to.pos;
-          // Cut between the very calls of the ride, each on its own pass of the way (a ring).
-          path = data.path && data.path.length > 1
-            ? cutPathBetween(data.path, data.stops, i, j) || cutPath(data.path, a, b)
-            : stops.map((s) => s.pos).filter(Boolean);
-        }
+        const a = first.pos || leg.from.pos;
+        const b = last.pos || leg.to.pos;
+        // Cut between the very calls of the ride, each on its own pass of the way (a ring). The
+        // trip's own way wins over one in the link (a coarse one for a ride found at the BVG).
+        const cut = data.path && data.path.length > 1 ? cutPathBetween(data.path, data.stops, i, j) || cutPath(data.path, a, b) : null;
+        if (cut && cut.length > 1) path = cut;
+        else if (!path) path = stops.map((s) => s.pos).filter(Boolean);
       }
     }
     if (!path || path.length < 2) path = [leg.from.pos, leg.to.pos].filter(Boolean);
@@ -393,11 +465,17 @@ function computeSteps(route, live) {
       live: liveOk,
       realtime,
       cancelled,
-      trackable: !leg.walk && !!(leg.trip && leg.provider),
+      trackable: !leg.walk && (!!(leg.trip && leg.provider) || findableRide(leg)),
     });
   });
   return out;
 }
+
+/*
+ * Rides without a trip the page can ask for (VBB HAFAS "vbb~", public-transport-enabler "pte~"):
+ * the page looks for their trip at the BVG (findableRide, departuresUrl, matchDeparture,
+ * confirmsRide in web/shared/core.js, shared with the live page since rv96).
+ */
 
 /**
  * Where the route stands at [now], for someone who travels it:
@@ -691,7 +769,7 @@ const TEXTS = {
     destination: 'Ziel',
     start: 'Start',
     openApp: 'In Next Stop öffnen',
-    getApp: 'Bald bei Google Play',
+    getApp: 'Bei Google Play laden',
   },
   en: {
     lang: 'en',
@@ -773,7 +851,7 @@ const TEXTS = {
     destination: 'Destination',
     start: 'Start',
     openApp: 'Open in Next Stop',
-    getApp: 'Coming soon to Google Play',
+    getApp: 'Get it on Google Play',
   },
 };
 
@@ -804,10 +882,10 @@ function bannerModel(T, status) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    parseRoute, readRoute, encodeRoute, routeFragment, expandRoute3, encodeRoute3, computeSteps, routeStatus, stepStatus, realtimeKind, ridesToPoll,
+    parseRoute, readRoute, parseRoutePayload, encodeRoute, routeFragment, expandRoute3, encodeRoute3, expandRoute4, encodeRoute4, computeSteps, routeStatus, stepStatus, realtimeKind, ridesToPoll,
     pollDelay, googleWalkUrl, transitousSearchUrl, appSearchUrl, platformText, spotText, exitText, entranceText,
     boardText, durationText, metersText, dayText, countdownText, bannerModel, pickTexts, samePlatform, TEXTS, heroSummary,
-    boardParts, minutesMark, PLAY_URL,
+    boardParts, minutesMark, PLAY_URL, findableRide, departuresUrl, matchDeparture, confirmsRide,
     POLL_MS, REALTIME_WINDOW_MS, encodePolyline, toBase64Url, parseBvgTrip, parseTransitousTrip,
   };
 }
@@ -835,6 +913,7 @@ if (typeof document !== 'undefined') {
     $('later-title').textContent = T.laterTitle;
     $('title').textContent = T.title;
     $('get-app-label').textContent = T.getApp;
+    $('get-app').href = PLAY_URL;
 
     let demo = null;
     const nowMs = () => (demo ? demo.now() : Date.now());
@@ -1341,11 +1420,37 @@ if (typeof document !== 'undefined') {
             headers: { Accept: 'application/json' },
             referrerPolicy: 'strict-origin-when-cross-origin',
           };
+          if (!leg.trip) {
+            // A ride of a backend the page cannot ask: its trip at the BVG, once.
+            const found = await (demo ? demo.fetch(departuresUrl(leg), options) : fetch(departuresUrl(leg), options));
+            if (found.status === 429) throw new Error('rate');
+            if (!found.ok) throw new Error('http ' + found.status);
+            const trip = matchDeparture(await found.json(), leg);
+            if (!trip) {
+              leg.unfindable = true;
+              return false;
+            }
+            leg.trip = trip;
+            leg.provider = 'bvg';
+            leg.found = true;
+          }
           const response = await (demo ? demo.fetch(tripUrl(leg), options) : fetch(tripUrl(leg), options));
           if (response.status === 429) throw new Error('rate');
           if (!response.ok) throw new Error('http ' + response.status);
           const json = await response.json();
-          live[index] = leg.provider === 'tr' ? parseTransitousTrip(json) : parseBvgTrip(json);
+          const data = leg.provider === 'tr' ? parseTransitousTrip(json) : parseBvgTrip(json);
+          if (leg.found && !leg.confirmed) {
+            // A trip found by line and minute: only once it runs from the ride's stop to its
+            // destination (not the other direction); else the coarse way stays, no more asking.
+            if (!confirmsRide(data, leg)) {
+              leg.trip = null;
+              leg.provider = null;
+              leg.unfindable = true;
+              return false;
+            }
+            leg.confirmed = true;
+          }
+          live[index] = data;
           failures[index] = 0;
           lastOk = nowMs();
           return true;

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A change in the chart that is missed by the clock: the next ride leaves this many minutes before the arriving one comes in. -->
+    <string name="change_missed_minutes">−%1$d′</string>
+</resources>

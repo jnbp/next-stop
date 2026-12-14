@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv74_plan">Planen</string>
+    <string name="rv74_planned">Geplant</string>
+    <string name="rv74_start_now">Live-Fahrt jetzt starten</string>
+    <string name="rv74_leave_moved">Losgehen jetzt %1$s statt %2$s</string>
+    <string name="rv74_late">%1$s +%2$d</string>
+    <string name="rv74_on_time">%1$s pünktlich</string>
+    <string name="rv74_delay_only">%1$s jetzt +%2$d · Losgehen weiter um %3$s</string>
+    <string name="rv74_cancelled">%1$s fällt aus</string>
+    <string name="rv74_broken">Umstieg in %1$s auf %2$s klappt nicht mehr</string>
+    <string name="rv74_plan_b"> – Plan B: %1$s um %2$s, an %3$s</string>
+    <string name="rv74_no_plan_b"> – noch kein Plan B gefunden</string>
+    <string name="rv74_sprint">Umstieg in %1$s auf %2$s jetzt nur noch als Sprint</string>
+    <string name="rv74_platform">%1$s fährt von Gleis %2$s statt %3$s</string>
+    <string name="rv74_notice">%1$s: %2$s</string>
+    <string name="rv74_reminder_moved">Erinnerung jetzt um %1$s</string>
+    <string name="rv74_footer">Nach %1$s · los um %2$s</string>
+    <string name="rv74_take">Übernehmen</string>
+    <string name="rv74_view">Ansehen</string>
+    <string name="rv74_taken">Plan B übernommen</string>
+    <string name="rv74_taken_text">Losgehen um %1$s · %2$s um %3$s</string>
+    <string name="rv74_chan">Geplante Fahrten</string>
+    <string name="rv74_chan_text">Neues zu einer geplanten Fahrt vor dem Losgehen: Verspätungen, Gleise, Hinweise.</string>
+    <string name="rv74_watch_title">Geplante Fahrten im Hintergrund prüfen</string>
+    <string name="rv74_watch_text">Am Vorabend sowie 2 h, 1 h und 30 min vor dem Losgehen; eine Meldung nur, wenn sich etwas ändert.</string>
+</resources>

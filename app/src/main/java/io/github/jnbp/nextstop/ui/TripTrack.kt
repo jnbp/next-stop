@@ -42,6 +42,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.delay
+import io.github.jnbp.nextstop.data.CompanionPosition
 import io.github.jnbp.nextstop.data.RideTracker
 import io.github.jnbp.nextstop.data.Stopover
 import io.github.jnbp.nextstop.data.plausible
@@ -437,6 +438,14 @@ internal fun badgeRim(color: Color): Color =
     if (color.luminance() < 0.06f) lerp(color, Color.White, 0.35f) else lerp(color, Color.Black, 0.42f)
 
 /**
+ * rv81: whether the vehicle of [tripId] may take the traveller's dot by being near it (see
+ * [carries]): without the companion's positions ([tracked] false) as before; with them only the
+ * vehicle ridden by position ([onBoard]) or waited for at its stop ([waiting]).
+ */
+internal fun mayCarryNear(tripId: String, tracked: Boolean, onBoard: String?, waiting: String?): Boolean =
+    !tracked || tripId == onBoard || tripId == waiting
+
+/**
  * Whether a traveller at [own] is in or at the vehicle at [vehicle]: closer than
  * [CARRY_METRES] ([CARRY_LEAVE_METRES] once carried), or near the stop [stop] the vehicle
  * stands at.
@@ -453,7 +462,8 @@ internal fun carries(vehicle: DoubleArray, own: DoubleArray, stop: DoubleArray?,
  * shade of the line's colour. They glide along their way with the clock. The trips in
  * [realtime] are placed by live data: their badge carries the live dot. With [own], the
  * traveller in or at a vehicle is shown on its badge (a small blue mark at its edge, the dot
- * of its own hidden, see [OwnDot.carriedBy]); a vehicle standing at a stop has its badge
+ * of its own hidden, see [OwnDot.carriedBy]; [ridesIn]: the trip the traveller rides in by the
+ * times, which carries them wherever it is); a vehicle standing at a stop has its badge
  * beside the stop's ring instead of on top of it.
  */
 @Composable
@@ -465,6 +475,7 @@ fun TrackMarkers(
     realtime: Set<String> = emptySet(),
     own: OwnDot? = null,
     holds: Map<String, Int> = emptyMap(),
+    ridesIn: String? = null,
 ) {
     if (map == null) return
     val beat = rememberBeat()
@@ -531,7 +542,13 @@ fun TrackMarkers(
                                 // Standing at a stop, and the traveller in or at the vehicle: placed while
                                 // placing, a change only recomposes the marker.
                                 val stop = if (track.stopNear(spot[0], spot[1], AT_STOP_METRES, stopSpot)) stopSpot else null
-                                val carried = own != null && own.shown(ownSpot) && carries(spot, ownSpot, stop, carrying)
+                                // Riding by the times ([ridesIn], no position of the device): the traveller is put
+                                // into this vehicle (see travellerByTimes), so it carries them, near or not this frame.
+                                // rv81: near a vehicle is not in it. With the companion's positions only the vehicle the
+                                // traveller rides by position, or waits for at its stop, takes their dot; on foot to the
+                                // station the dot stays the device's own (the marker sat on the train coming in).
+                                val near = mayCarryNear(track.tripId, CompanionPosition.fix.value != null, RideTracker.onBoardTripId, RideTracker.waitingTripId)
+                                val carried = own != null && own.shown(ownSpot) && (track.tripId == ridesIn || (near && carries(spot, ownSpot, stop, carrying)))
                                 if (own != null) {
                                     if (carried) {
                                         if (own.carriedBy == null) own.carriedBy = track.tripId

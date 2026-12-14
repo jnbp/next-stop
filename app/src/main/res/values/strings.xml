@@ -15,7 +15,7 @@
     <string name="loading">Loading…</string>
     <string name="searching_connections">Searching connections…</string>
     <string name="no_connections">No connections found. If the place lies away from stops, try a stop nearby.</string>
-    <string name="location_fallback">No active data source covers your location, showing Alexanderplatz.</string>
+    <string name="location_fallback">Your location is outside the areas of your data sources – showing Alexanderplatz in Berlin instead.</string>
     <string name="location_searching">Looking for your location…</string>
     <string name="location_unavailable">The device found no location, showing Alexanderplatz.</string>
     <string name="location_no_permission">Location access is not allowed, showing Alexanderplatz.</string>
@@ -101,10 +101,10 @@
     <string name="comfort_choice_text">Shows a choice of how tight changes may be; otherwise Normal applies.</string>
     <string name="comfort_more">Learn more</string>
     <string name="comfort_less">Show less</string>
-    <string name="tightness_comfortable">relaxed</string>
-    <string name="tightness_tight">normal</string>
-    <string name="tightness_risky">tight</string>
-    <string name="tightness_very_risky">sprint</string>
+    <string name="tightness_comfortable">Relaxed</string>
+    <string name="tightness_tight">Normal</string>
+    <string name="tightness_risky">Tight</string>
+    <string name="tightness_very_risky">Sprint</string>
     <string name="tone_long_wait">long wait</string>
     <string name="tone_with_long_wait">%1$s, long wait</string>
     <string name="transfer_rated">%1$d′ from arrival to departure · %2$s</string>
@@ -145,6 +145,8 @@
     <string name="time_arrive_by">Arrive by %1$s</string>
     <string name="date_and_clock">%1$s, %2$s</string>
     <string name="time_chip">Time: %1$s</string>
+    <string name="time_chip_departure">Change departure time, %1$s</string>
+    <string name="time_chip_arrival">Change arrival time, %1$s</string>
     <string name="time_departure">Departure</string>
     <string name="time_arrival">Arrival</string>
     <string name="time_plus_quarter">+15′</string>
@@ -441,10 +443,10 @@
     </plurals>
     <string name="level_included">included</string>
     <string name="transfer_filter_question">Transfer times</string>
-    <string name="level_tag_relaxed">relaxed</string>
-    <string name="level_tag_normal">normal</string>
-    <string name="level_tag_risky">tight</string>
-    <string name="level_tag_very_risky">sprint</string>
+    <string name="level_tag_relaxed">Relaxed</string>
+    <string name="level_tag_normal">Normal</string>
+    <string name="level_tag_risky">Tight</string>
+    <string name="level_tag_very_risky">Sprint</string>
     <string name="action_route_save">Save route</string>
     <string name="action_route_saved">Route saved</string>
     <string name="action_calendar">Calendar</string>
@@ -463,8 +465,8 @@
     <string name="trip_share_live">Share trip live</string>
     <string name="live_link_share">Share live link</string>
     <string name="live_link_not_set">The address of the web pages in the settings is not valid</string>
-    <string name="live_link_text">Follow my trip live: %1$s</string>
-    <string name="route_link_text">How to get to %1$s, step by step with live times: %2$s</string>
+    <string name="live_link_text">Follow my trip live:</string>
+    <string name="route_link_text">How to get to %1$s, with live times:</string>
     <string name="settings_live_link">Live link</string>
     <string name="live_base_url_title">Address of the web pages</string>
     <string name="live_base_url_text">Where the web pages of the app are hosted (the web folder of the repository, e.g. on Cloudflare Pages or GitHub Pages). Shared live links lead to …/live/, shared connections to …/route/, and show them with live data in the browser. Empty: the project website (nextstop.bapo.me).</string>
@@ -508,7 +510,7 @@
     <string name="widget_appointment_name">Next appointment</string>
     <string name="widget_appointment_description">Your next appointment with a place and when to leave for it</string>
     <string name="widget_auto_name">Automatic</string>
-    <string name="widget_auto_description">Shows what matters now: your trip, your next appointment, the way to work or home, or the departures nearby</string>
+    <string name="widget_auto_description">Shows what matters now: your trip, your next appointment, the way you usually take at this time, the stop you are at, the way to work or home, or the departures nearby</string>
     <string name="widget_nearest_stop">Nearest stop</string>
     <string name="widget_no_departures">No departures right now</string>
     <string name="widget_loading">Loading …</string>
@@ -549,7 +551,7 @@
     <string name="widget_config_products">Means of transport</string>
     <string name="widget_config_favorite">Favourite place</string>
     <string name="widget_config_content">Content</string>
-    <string name="widget_config_automatic">This widget finds its content itself, from your trip, your calendar and your favourite places.</string>
+    <string name="widget_config_automatic">This widget finds its content itself: from your trip, your calendar, your favourite places and the ways you usually take at this time of day.</string>
     <string name="widget_config_colors">Colours</string>
     <string name="widget_config_done">Done</string>
     <string name="widget_colors_global">Like all</string>
@@ -629,7 +631,7 @@
     <string name="hint_very_risky_title">Sprint changes</string>
     <string name="hint_very_risky_text">These changes leave less time by the live times than the walk needs even at a brisk pace. You only make them by running or if the departing ride leaves late. Use them at your own risk.</string>
     <string name="hint_every_minute_title">Every minute counts</string>
-    <string name="hint_every_minute_text">For this trip only: the transfer level jumps to Sprint and the shortcut alert switches on. The app keeps searching from the next stop you can reach, tight and sprint changes included, and alerts you with sound from 1 minute faster. It never switches by itself: you decide.</string>
+    <string name="hint_every_minute_text">For this trip only: the transfer level jumps to Sprint and the shortcut alert switches on. The app keeps searching from the next stop you can reach, Tight and Sprint changes included, and alerts you with sound from 1 minute faster. It never switches by itself: you decide.</string>
     <string name="hint_understood">Got it</string>
     <string name="developer_options">Developer options</string>
     <string name="developer_unlocked">Developer options unlocked</string>
@@ -677,7 +679,7 @@
     <string name="setup_full_off">Two cards</string>
     <string name="setup_full_on">Single pages</string>
     <string name="setup_transfers_title">Transfer times</string>
-    <string name="setup_transfers_text">Without the choice the app shows normal and relaxed changes. With it you pick how tight they may be.</string>
+    <string name="setup_transfers_text">Without the choice the app shows Normal and Relaxed changes. With it you pick how tight they may be.</string>
     <string name="setup_start_title">Start page</string>
     <string name="setup_start_text">What the start page shows besides the search.</string>
     <string name="setup_notifications_title">Notifications</string>
@@ -812,13 +814,6 @@
     <string name="cancelled_ride_tag">Cancelled</string>
     <string name="chart_change_stops_title">Show change stops in the chart</string>
     <string name="chart_change_stops_text">Names the stop of every change between the rides of a connection. Off, the chart shows only the minutes; the stops are in the details.</string>
-    <string name="chart_total_time_title">Total travel time in the chart</string>
-    <string name="chart_total_time_text">Shows how long each connection takes door to door, walks at the start and end included: above or below its column, or pinned on one line to the top or bottom edge of the chart to compare them.</string>
-    <string name="chart_total_time_off">Off</string>
-    <string name="chart_total_time_above">Above</string>
-    <string name="chart_total_time_below">Below</string>
-    <string name="chart_total_time_pinned_top">Pinned top</string>
-    <string name="chart_total_time_pinned_bottom">Pinned bottom</string>
     <string name="chart_short_legs_title">Short legs in the chart</string>
     <string name="chart_short_legs_text">Every leg stands where its times say. Separate: short legs get smaller blocks, without the change minutes, their name or at last as a thin bar. Combine: a run of short legs is one block with the colours and names of their lines.</string>
     <string name="chart_short_legs_separate">Separate (default)</string>
@@ -895,7 +890,7 @@
     <string name="rating_level_risky">less, but it works at a brisk pace (the walk in %1$d %% of the time, no buffer) and the change is at least %2$d′</string>
     <string name="rating_level_sprint">otherwise: only by running or with luck</string>
     <string name="rating_extra_title">Extra rules</string>
-    <string name="rating_extra_live">Where the live arrival is only estimated (the provider\'s forecast does not fit), a change is normal at best, and tight with less than %1$d′ to spare.</string>
+    <string name="rating_extra_live">Where the live arrival is only estimated (the provider\'s forecast does not fit), a change is Normal at best, and Tight with less than %1$d′ to spare.</string>
     <string name="rating_extra_same">Only the change itself counts, not which search found the journey: the same change has the same live times and the same level in every journey.</string>
     <string name="rating_tuning_title">Adjust</string>
     <string name="rating_tuning_show">Adjust buffers</string>
@@ -973,7 +968,7 @@
     <string name="wake_alarm_screen_title">Allow the alarm over the lock screen</string>
     <string name="wake_alarm_screen_text">Without it the wake-up alarm comes as a pop-up notification.</string>
     <string name="platform_alerts_title">Notify platform changes</string>
-    <string name="platform_alerts_text">When the platform of a ride of your trip changes, with the new platform marked in the live trip.</string>
+    <string name="platform_alerts_text">When the platform where you board a ride of your trip changes, with the new platform marked in the live trip.</string>
     <string name="planned_lead_title">Reminder for planned trips</string>
     <string name="planned_lead_text">How long before leaving \u201cLeave soon\u201d comes; the live trip starts by itself when it is time to leave.</string>
     <string name="settings_group_trip_alarms">Alarms on the way</string>
@@ -986,7 +981,6 @@
     <string name="wake_alarm_trip_text">Rings %1$d′ before you get off a long ride, until you tap \u201cI\'m awake\u201d.</string>
     <string name="trip_get_off_clock">at %1$s</string>
     <string name="trip_get_off_in_long">Get off in %1$s · at %2$s</string>
-    <string name="plan_trip">Plan trip</string>
     <string name="plan_trip_cancel">Cancel planned trip</string>
     <string name="planned_toast">Planned: reminder at %1$s, the live trip starts at %2$s</string>
     <string name="planned_card_title">Planned trip</string>
@@ -1004,4 +998,49 @@
     <string name="fresh_stale_minutes">Updated %1$d′ ago</string>
     <string name="fresh_updating">Live · updating…</string>
     <string name="fresh_refresh">Refresh</string>
+    <!-- rv131: the arrival above the departure of a stop with a long stop in a course -->
+    <string name="rv131_course_arrival">arr. %1$s</string>
+    <!-- rv131 review: the folded Plan B row that knows only part of its ways (searched on opening, see planBHeadPartial) -->
+    <string name="rv131_planb_partial">ways when opened</string>
+    <string name="r146_open_in_google_maps">Open in Google Maps</string>
+    <string name="rv149_notice_hide_action">Hide</string>
+    <string name="rv149_barrier_title">Notices on lifts and step-free access</string>
+    <string name="rv149_barrier_text">Broken lifts and escalators in journeys and disruptions. Notifications about them only when you search step-free.</string>
+    <string name="rv149_barrier_always">Always on while you search step-free.</string>
+    <!-- rv148: "Plan B anzeigen als" -->
+    <string name="rv148_plan_b_view_title">Show Plan B as</string>
+    <string name="rv148_plan_b_view_text">How Plan B shows the other ways at a change.</string>
+    <string name="rv148_plan_b_view_as">Like overview</string>
+    <string name="rv148_plan_b_view_list_text">Each way as a row like in the connections list, your plan dashed on top.</string>
+    <string name="rv148_plan_b_view_chart_text">The ways as a small chart on a time axis, as in the connections chart.</string>
+    <string name="rv148_plan_b_view_as_text">Follows the view set in the connections overview: list or chart.</string>
+    <!-- rv153: several planned trips -->
+    <string name="rv153_planned_head">Planned</string>
+    <string name="rv153_day_today">Today</string>
+    <string name="rv153_day_tomorrow">Tomorrow</string>
+    <string name="rv153_day_pattern">EEEE, MMM d</string>
+    <string name="rv153_from_to">%1$s → %2$s</string>
+    <string name="rv153_arrive">arr. %1$s</string>
+    <string name="rv153_more_planned_open">Show in My routes</string>
+    <plurals name="rv153_more_planned">
+        <item quantity="one">%d more planned trip</item>
+        <item quantity="other">%d more planned trips</item>
+    </plurals>
+    <!-- rv154: the end of the connections list -->
+    <string name="rv154_list_later">Later connections</string>
+    <string name="rv154_list_later_failed">Not loaded · Try again</string>
+    <string name="rv154_list_later_end">No further connections</string>
+    <!-- rv156: Plan B's compact rows: departure to arrival, and the changes beside the lines. -->
+    <string name="rv156_way_span">%1$s → %2$s</string>
+    <string name="rv156_direct">direct</string>
+    <plurals name="rv156_changes">
+        <item quantity="one">%d change</item>
+        <item quantity="other">%d changes</item>
+    </plurals>
+    <string name="rv156_col_dep">Dep</string>
+    <string name="rv156_col_arr">Arr</string>
+    <string name="rv156_col_lines">Lines</string>
+    <string name="rv156_col_gain">Gain</string>
+    <string name="rv156_row_test_title">Plan B list (test build only)</string>
+    <string name="rv156_row_test_text">Four compact forms to compare on the device. The released app always uses B.</string>
 </resources>

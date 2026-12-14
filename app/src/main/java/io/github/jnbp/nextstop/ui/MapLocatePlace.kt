@@ -27,3 +27,47 @@ fun locateButtonTop(bottomEdge: Float, topCover: Float, height: Float, button: F
  */
 fun mapStillCovered(visible: Boolean, entering: Boolean, resting: Boolean, waking: Boolean): Boolean =
     visible && (!entering || resting || waking)
+
+/**
+ * Whether what is drawn over the map in Compose (the own position, saved places, the buttons of
+ * the map) may show: once the map came in for the first time ([mapIn]) and only while it is not
+ * under its loading ground ([covered], see [mapStillCovered]): its style loaded and its place
+ * drawn. A map made anew or woken when coming back to a page covers them again until then.
+ */
+fun mapMarksShown(mapIn: Boolean, covered: Boolean): Boolean = mapIn && !covered
+
+/** The quiet pause between the map coming in at the start and the floating button following it. */
+const val LOCATE_SETTLE_MILLIS = 400L
+
+/** The longest the floating button waits for a position at the start; then it comes anyway, to ask for one. */
+const val LOCATE_WAIT_MILLIS = 4_000L
+
+/**
+ * How much longer the floating button waits at the start of the app, [sinceMapMillis] after the
+ * map began to come in: at least the pause [LOCATE_SETTLE_MILLIS] (at the animator [scale];
+ * none without animations), and until a position is known ([ownKnown], also a last known one),
+ * none can come ([noFix]: no permission, location off, no fix) or [LOCATE_WAIT_MILLIS] have
+ * passed. 0 when it may come in.
+ */
+fun locateStartWait(sinceMapMillis: Long, ownKnown: Boolean, noFix: Boolean, scale: Float): Long {
+    val since = sinceMapMillis.coerceAtLeast(0L)
+    val pause = (scaledMillis(LOCATE_SETTLE_MILLIS, scale) - since).coerceAtLeast(0L)
+    if (ownKnown || noFix) return pause
+    return maxOf(pause, LOCATE_WAIT_MILLIS - since).coerceAtLeast(0L)
+}
+
+/** The entries of LocalMapCover: what covers the top of the map, its bottom, its left side. */
+const val COVER_TOP = 0
+const val COVER_BOTTOM = 1
+const val COVER_START = 2
+
+/**
+ * The edge of an element (its bounds on the screen) that it covers the map up to, as [index]
+ * names it: the lower edge for what covers the top, the upper edge for what covers the bottom,
+ * the right edge for a panel on the left.
+ */
+fun coverEdgeOf(index: Int, left: Float, top: Float, right: Float, bottom: Float): Float = when (index) {
+    COVER_TOP -> bottom
+    COVER_BOTTOM -> top
+    else -> right
+}

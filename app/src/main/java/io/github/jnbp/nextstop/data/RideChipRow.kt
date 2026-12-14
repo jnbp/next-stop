@@ -3,7 +3,8 @@ package io.github.jnbp.nextstop.data
 /*
  * Where the small chips of a compact ride card go (#236): beside the main chip (the boarding
  * hint) where both fit in full, else on a line of their own below it, never by cutting the
- * hint. The small chips always end at the right edge. The same rule places the rating badge
+ * hint. The small chips end at the right edge (on a ride card without a hint at the left, see
+ * chipBlockRight). The same rule places the rating badge
  * beside the head of a change card (#242). Since #247 the ride card's hint wraps beside the
  * chips instead (hintChipArrangement, #264); the change card keeps chipRowPlacement.
  */
@@ -71,6 +72,14 @@ const val HINT_MIN_SHARE = 2f / 3f
 
 /** The share of the row the boarding hint keeps beside the chips stacked in a column (#264). */
 const val HINT_STACKED_SHARE = 0.75f
+
+/**
+ * Where the right edge of the small chips [blockWidth] wide goes in a compact ride card's row
+ * [rowWidth] wide: at the row's right edge beside a boarding hint ([hasHint]); without one they
+ * stand where the hint would, at the left (r40board: a sun chip alone at the right looked lost).
+ */
+fun chipBlockRight(rowWidth: Int, blockWidth: Int, hasHint: Boolean): Int =
+    if (hasHint) rowWidth else blockWidth.coerceIn(0, rowWidth.coerceAtLeast(0))
 
 /** Where chips [chipsWidth] wide start in a row [rowWidth] wide: at its right edge (never left of 0). */
 fun chipsStartX(rowWidth: Int, chipsWidth: Int): Int = (rowWidth - chipsWidth).coerceAtLeast(0)

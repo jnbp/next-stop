@@ -501,6 +501,12 @@ test('v3: the dictionary is the one of the app, byte for byte (link-dictionary.t
   assert.equal(zlib.crc32(DICTIONARY).toString(16), crc);
 });
 
+test('v4 is a format of route links: the live page refuses it as a version it does not read', async () => {
+  const json = '[0,0,[["A"],["B"]],[[0,1,0,2,-1]]]';
+  const data = zlib.deflateRawSync(Buffer.from(json, 'utf8'), { level: 9, dictionary: Buffer.from(core.LINK_DICTIONARY_4, 'utf8') }).toString('base64url');
+  await assert.rejects(live.readFragment('#4d' + data), /version/);
+});
+
 test('v3: the fixture deflated by Java (as the app does it) reads back as the same trip as v2', async () => {
   const j = await live.readFragment('#3d' + V3_FROM_JAVA);
   checkV2Journey(j);
@@ -922,4 +928,85 @@ test('what the traveller does: changing between rides, the bus by its product, t
   assert.equal(doing(1200), 'gerade: in der S41');
   assert.equal(doing(1600), 'gerade: zu Fuß auf dem letzten Stück');
   assert.equal(doing(1900), '');
+});
+
+// rv96: a ride the app found at VBB HAFAS or public-transport-enabler has no trip the page can ask
+// for; as the route page, the live page looks for its trip at the BVG among the departures of its
+// stop and keeps it once that trip runs on to where the ride is left.
+test('a ride without a trip: the live page finds it at the BVG by its stop, minute and line', async () => {
+  const tagged = JSON.parse(JSON.stringify(sample));
+  delete tagged.legs[1].p;
+  delete tagged.legs[1].trip;
+  const j = live.parseFragment(fragment(tagged));
+  const u8 = j.legs[1];
+  assert.equal(u8.trip, null);
+  assert.equal(live.findableRide(u8), true);
+  assert.equal(live.askable(u8), true);
+  assert.equal(live.askable(j.legs[0]), false);
+  // It is polled like a ride with a trip.
+  const legs = live.computeLegs(j, {});
+  assert.deepEqual(live.legsToPoll(j, legs, (T0 + 600) * 1000), [1]);
+  const at = (s) => new Date(s * 1000).toISOString();
+  const departures = { departures: [
+    { tripId: 'other', line: { name: 'U2', product: 'subway' }, direction: 'Pankow', plannedWhen: at(T0 + 360) },
+    { tripId: '1|31911|21|86|13112026', line: { name: 'U8', product: 'subway' }, direction: 'Hermannstraße', plannedWhen: at(T0 + 360) },
+  ] };
+  const asked = [];
+  const get = async (url) => {
+    asked.push(url);
+    if (url.includes('/departures')) return departures;
+    return bvgTrip;
+  };
+  const data = await live.fetchRideData(u8, get);
+  assert.ok(data && data.stops.length === 3);
+  assert.equal(u8.trip, '1|31911|21|86|13112026');
+  assert.equal(u8.provider, 'bvg');
+  assert.ok(asked[0].startsWith(core.BVG_URL + '/stops/900100005/departures?when='), asked[0]);
+  assert.ok(asked[1].startsWith(core.BVG_URL + '/trips/'), asked[1]);
+  // Found once: the next round asks the trip only.
+  asked.length = 0;
+  await live.fetchRideData(u8, get);
+  assert.equal(asked.length, 1);
+});
+
+test('a ride found at the BVG that does not run on to its stop is dropped, and nothing is asked again', async () => {
+  const tagged = JSON.parse(JSON.stringify(sample));
+  delete tagged.legs[1].p;
+  delete tagged.legs[1].trip;
+  const u8 = live.parseFragment(fragment(tagged)).legs[1];
+  const at = (s) => new Date(s * 1000).toISOString();
+  const departures = [{ tripId: 'back', line: { name: 'U8', product: 'subway' }, direction: 'Hermannstraße', plannedWhen: at(T0 + 360) }];
+  // The trip calls at the stops the other way round.
+  const reversed = JSON.parse(JSON.stringify(bvgTrip));
+  reversed.trip.stopovers.reverse();
+  const get = async (url) => (url.includes('/departures') ? departures : reversed);
+  assert.equal(await live.fetchRideData(u8, get), null);
+  assert.equal(u8.trip, null);
+  assert.equal(u8.unfindable, true);
+  assert.equal(live.askable(u8), false);
+  // Nothing at that minute: not found, not asked again.
+  const other = live.parseFragment(fragment(tagged)).legs[1];
+  assert.equal(await live.fetchRideData(other, async () => []), null);
+  assert.equal(other.unfindable, true);
+  // Not a VBB stop: never asked.
+  const far = live.parseFragment(fragment(tagged)).legs[1];
+  far.from.id = 'de-DELFI_000:22';
+  let calls = 0;
+  assert.equal(await live.fetchRideData(far, async () => { calls++; return []; }), null);
+  assert.equal(calls, 0);
+});
+
+test('v3: a ride the app found at VBB or pte (live-v3-found.json): no trip, findable at the BVG, written again byte for byte', async () => {
+  // LiveLinkFoundTest.kt checks that the app writes exactly this JSON for such a ride.
+  const json = fs.readFileSync(fixturePath('live-v3-found.json'), 'utf8').trim();
+  const j = await live.readFragment(fragment3(json));
+  const s5 = j.legs[0];
+  assert.equal(s5.trip, null);
+  assert.equal(s5.provider, null);
+  assert.equal(s5.line, 'S5');
+  assert.equal(s5.direction, 'Strausberg Nord');
+  assert.equal(s5.from.id, '900100003');
+  assert.equal(live.findableRide(s5), true);
+  assert.equal(live.askable(s5), true);
+  assert.equal(live.encodeLive3(live.expandLive3(JSON.parse(json))), json);
 });

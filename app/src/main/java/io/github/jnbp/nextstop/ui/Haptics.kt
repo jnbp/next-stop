@@ -54,7 +54,7 @@ internal fun hapticStrength(type: HapticFeedbackType): HapticStrength = when (ty
 }
 
 /** The constant of View.performHapticFeedback for [strength] (minSdk 31: CONFIRM and REJECT exist). */
-private fun hapticConstant(strength: HapticStrength): Int = when (strength) {
+internal fun hapticConstant(strength: HapticStrength): Int = when (strength) {
     // EFFECT_TICK: light, for frequent ticks.
     HapticStrength.Tick -> HapticFeedbackConstants.CONTEXT_CLICK
     // EFFECT_CLICK: a clear click for chips, segments, switches turned off.
@@ -69,10 +69,17 @@ private fun hapticConstant(strength: HapticStrength): Int = when (strength) {
  * a Pixel (see [hapticStrength]), silent while the setting is off. It still follows the
  * system's own "touch feedback" setting.
  */
-private class GatedHaptics(private val view: View) : HapticFeedback {
+internal class GatedHaptics(
+    /** Whether the setting is on; rv139 review: given here so a test can turn it off. */
+    private val on: () -> Boolean = { HapticSetting.on },
+    /** Plays the constant of View.performHapticFeedback. */
+    private val perform: (Int) -> Unit,
+) : HapticFeedback {
+    constructor(view: View) : this(perform = { view.performHapticFeedback(it) })
+
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
-        if (!HapticSetting.on) return
-        view.performHapticFeedback(hapticConstant(hapticStrength(hapticFeedbackType)))
+        if (!on()) return
+        perform(hapticConstant(hapticStrength(hapticFeedbackType)))
     }
 }
 
@@ -128,8 +135,24 @@ class Ticks internal constructor(private val feedback: HapticFeedback) {
     /** Something important was done: a ride started or ended. */
     fun confirm() = feedback.performHapticFeedback(HapticFeedbackType.Confirm)
 
+    /** The tick of a slider for [tick] (see sliderTick): light per step, clearer at ends and levels. */
+    fun slide(tick: SliderTick) = when (tick) {
+        SliderTick.None -> Unit
+        SliderTick.Step -> feedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        SliderTick.Strong -> feedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+
     /** A row was picked up to be dragged to another place. */
     fun pickUp() = feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+
+    /**
+     * rv139: [action] of a long press with the app's tick of a long press first, for a
+     * combinedClickable with hapticFeedbackEnabled = false: its own tick would ignore the setting.
+     */
+    fun longPressed(action: () -> Unit): () -> Unit = {
+        feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        action()
+    }
 }
 
 /** The ticks of the controls here, silent while the setting "Haptik bei Bedienung" is off. */

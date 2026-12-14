@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv83: Regionen und Daten (docs/regions.md): die erkannte Region, die Abdeckungskarte, die Seite „Regionen & Daten", die Zeile auf der Startseite. -->
+    <string name="rv83_regions_entry">Regionen &amp; Daten</string>
+    <string name="rv83_regions_intro">Welche Daten es wo gibt, was auf dem Gerät ist und was von selbst nachkommt.</string>
+    <string name="rv83_none_detected">Noch keine Region erkannt</string>
+    <string name="rv83_none_detected_text">Sobald die App weiß, wo du bist, zeigt sie deine Region hier. Du kannst sie auch selbst wählen.</string>
+    <string name="rv83_choose">Selbst auswählen</string>
+    <string name="rv83_part_realtime">Echtzeit</string>
+    <string name="rv83_part_some_realtime">teils Echtzeit</string>
+    <string name="rv83_part_platforms">Gleise</string>
+    <string name="rv83_part_walks">Umstiegswege</string>
+    <string name="rv83_no_pack_here">Für diese Region gibt es noch keine Stationsdaten zum Laden.</string>
+    <string name="rv83_continue">du kannst weitermachen, es lädt weiter</string>
+    <string name="rv83_map_title">Abdeckung</string>
+    <string name="rv83_map_desc">Karte der Datenlage weltweit, nach Datenlage eingefärbt. Die Liste darunter hat dieselben Regionen.</string>
+    <string name="rv83_map_desc_setup">Karte der Datenlage weltweit, nach Datenlage eingefärbt. Deine Region und ihre Daten stehen oben.</string>
+    <string name="rv83_map_hint">Tippe auf ein Gebiet für Daten und Größe.</string>
+    <string name="rv83_legend_loaded">Auf dem Gerät</string>
+    <string name="rv83_downloaded">Geladen</string>
+    <string name="rv83_delete_all_title">Alle Regionen löschen?</string>
+    <string name="rv83_hint_loading">Stationsdaten für %1$s werden geladen · %2$d %%</string>
+    <string name="rv83_hint_no_data">Keine Stationsdaten für %1$s auf dem Gerät</string>
+</resources>

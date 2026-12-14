@@ -44,9 +44,27 @@ fun changeStepLine(from: String?, to: String?, line: String?): String? {
     }
     val ride = line?.takeIf { it.isNotBlank() }
     return when {
+        // r45fb: a platform that names its lines already ("2 (U1/U3)") gets no "(U3)" again.
+        step != null && ride != null && namesLineInBrackets(b ?: a, ride) -> step
         step != null && ride != null -> "$step ($ride)"
         else -> step ?: ride
     }
+}
+
+// The part in round brackets at the end of a platform: "2 (U1/U3)".
+private val TRAILING_BRACKET = Regex("""\(([^()]+)\)\s*$""")
+private val LINE_SEPARATORS = Regex("""\s*[/,;+&]\s*""")
+
+/**
+ * Whether [platform] ends with its lines in brackets and [line] is one of them: "2 (U1/U3)"
+ * names the U3, "1 (U7)" the U7; "3 (Ost)" names no line. A line with its kind in front
+ * ("Bus 285", "Tram M10") counts by its name alone too.
+ */
+fun namesLineInBrackets(platform: String?, line: String): Boolean {
+    val inner = platform?.let { TRAILING_BRACKET.find(it)?.groupValues?.get(1) } ?: return false
+    val key = { s: String -> s.lowercase().filter { it.isLetterOrDigit() } }
+    val wanted = setOfNotNull(key(line), line.trim().substringAfterLast(' ').let(key)).filter { it.isNotEmpty() }
+    return inner.split(LINE_SEPARATORS).map(key).any { it.isNotEmpty() && it in wanted }
 }
 
 /**

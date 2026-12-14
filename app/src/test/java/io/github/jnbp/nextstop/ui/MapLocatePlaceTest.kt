@@ -37,4 +37,28 @@ class MapLocatePlaceTest {
         // A hidden map covers nothing (the button goes with the map anyway).
         assertFalse(mapStillCovered(visible = false, entering = false, resting = true, waking = false))
     }
+
+    @Test
+    fun marks_wait_for_the_map_each_time_it_is_covered() {
+        // Before the map ever came in: nothing over the logo.
+        assertFalse(mapMarksShown(mapIn = false, covered = true))
+        // The map in and drawn: the dot and the markers show.
+        assertTrue(mapMarksShown(mapIn = true, covered = false))
+        // Back on the home page, the map made anew or woken under its ground: hidden again,
+        // although it came in once before (the dot stood on the empty map).
+        assertFalse(mapMarksShown(mapIn = true, covered = true))
+    }
+
+    @Test
+    fun the_cards_of_the_plan_keep_the_button_above_them() {
+        // The cards and the button of the plan cover the map from their top edge: the button
+        // stands its gap above that, never on the big button at the foot.
+        val cardsTop = coverEdgeOf(COVER_BOTTOM, left = 36f, top = 1700f, right = 1044f, bottom = 2100f)
+        assertEquals(1700f, cardsTop, 0.01f)
+        val top = locateButtonTop(cardsTop, Float.NaN, 2400f, 130f, 30f)!!
+        assertTrue(top + 130f <= 1700f - 30f + 0.01f)
+        // The header covers to its lower edge, a side panel to its right edge.
+        assertEquals(320f, coverEdgeOf(COVER_TOP, 0f, 80f, 1080f, 320f), 0.01f)
+        assertEquals(600f, coverEdgeOf(COVER_START, 0f, 0f, 600f, 1080f), 0.01f)
+    }
 }

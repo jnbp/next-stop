@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sheet of the mark "Jede Minute zählt" in the Live-Fahrt: what the mode does, in full. -->
+    <string name="r34f_every_minute_sheet_text">Nur für diese Fahrt. Die Umstiegszeit springt auf Sprint, damit auch sehr knappe Umstiege zählen. Der Abkürzungs-Alarm ist an und meldet sich mit Ton schon ab 1 Minute früherer Ankunft. Gesucht wird immer wieder ab dem nächsten Halt, an dem du noch umsteigen kannst. Solange die Fahrt läuft, werden ihre Echtzeitdaten doppelt so oft abgefragt (höchstens alle 15 Sekunden). Gewechselt wird nie von selbst: Du entscheidest.</string>
+    <!-- Setup: the tag of a setting that has nothing to do with trips (the disruption check runs on its own times). -->
+    <string name="r34f_setup_tag_always">Einstellung, gilt immer</string>
+    <!-- Setup: the tag of the card "Jede Minute zählt", which is switched on for one trip. -->
+    <string name="r34f_setup_tag_one_trip">Nur für eine Fahrt</string>
+</resources>

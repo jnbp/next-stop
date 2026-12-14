@@ -6,6 +6,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -135,29 +142,74 @@ private fun measureWordSafe(measurer: TextMeasurer, text: String, style: TextSty
 /**
  * The main action of a list screen as the [EdgeButton] at the bottom edge: it grows to its full
  * size as the list reaches its end (pass the screen's scaffold [edgeScrollInfo]); icon and label
- * as in [WatchAction], tonal unless [primary].
+ * as in [WatchAction], tonal unless [primary]. The label is short and fits the button
+ * ([EdgeLabel]); [spoken] is what TalkBack says, the full wording.
  */
 @Composable
-fun EdgeAction(text: String, onClick: () -> Unit, icon: Int? = null, primary: Boolean = false) {
+fun EdgeAction(text: String, onClick: () -> Unit, icon: Int? = null, primary: Boolean = false, spoken: String = text, size: EdgeButtonSize = EdgeButtonSize.Medium) {
     val press = remember { MutableInteractionSource() }
     EdgeButton(
         onClick = onClick,
-        buttonSize = EdgeButtonSize.Medium,
+        buttonSize = size,
         colors = if (primary) brandButtonColors() else brandTonalButtonColors(),
         interactionSource = press,
     ) {
-        if (icon != null) {
-            Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        EdgeLabel(text, spoken = spoken, icon = icon)
     }
 }
 
 /**
- * The scroll info of [state] for a scaffold with an [EdgeButton], without moving the time at the
- * top: the time of the trip pages stays put (see TIME_TEXT_NOTE in TripCompanion), only the
- * EdgeButton follows the list.
+ * The label of an edge button (r31wear): one line that never ends in "…" where it can fit. The
+ * room of an edge button is narrow (about 80 dp on a 192 dp watch, whatever its size), so the
+ * [icon] stays only while the label fits beside it (a little smaller at most), else the label
+ * stands alone and shrinks as far as needed (see edgeLabelPlan). TalkBack says [spoken].
+ */
+@Composable
+internal fun EdgeLabel(text: String, spoken: String = text, icon: Int? = null, fontWeight: FontWeight? = null) {
+    val base = LocalTextStyle.current
+    val style = if (fontWeight != null) base.merge(TextStyle(fontWeight = fontWeight)) else base
+    val measurer = rememberTextMeasurer()
+    val labelWidth = remember(text, style, measurer) {
+        measurer.measure(text, style, maxLines = 1, softWrap = false).size.width.toFloat()
+    }
+    val iconRoom = if (icon != null) with(LocalDensity.current) { (ButtonDefaults.IconSize + EDGE_ICON_GAP).toPx() } else 0f
+    BoxWithConstraints(
+        modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+        contentAlignment = Alignment.Center,
+    ) {
+        val available = if (constraints.hasBoundedWidth) constraints.maxWidth.toFloat() else 0f
+        val plan = edgeLabelPlan(labelWidth, iconRoom, available)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (plan.icon && icon != null) {
+                Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                Spacer(Modifier.width(EDGE_ICON_GAP))
+            }
+            Text(
+                text,
+                style = if (plan.scale < 1f && style.fontSize.isSpecified) {
+                    style.copy(
+                        fontSize = style.fontSize * plan.scale,
+                        lineHeight = if (style.lineHeight.isSpecified) style.lineHeight * plan.scale else style.lineHeight,
+                    )
+                } else {
+                    style
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+// The room between the icon and the label of an edge button.
+private val EDGE_ICON_GAP = 6.dp
+
+/**
+ * The scroll info of [state] for a scaffold, without moving the time at the top: the time stays
+ * put on every screen (see TIME_TEXT_NOTE in TripCompanion, r31wear), only the scroll indicator
+ * and an EdgeButton follow the list.
  */
 fun edgeScrollInfo(state: ScalingLazyListState): ScrollInfoProvider {
     val base = ScrollInfoProvider(state)
@@ -165,3 +217,11 @@ fun edgeScrollInfo(state: ScalingLazyListState): ScrollInfoProvider {
         override val isScrollAwayValid: Boolean get() = false
     }
 }
+
+/**
+ * The scroll info of a list screen's scaffold (r31wear): the system time stays at the top on
+ * every screen and the list scrolls and fades under it ([fadeUnderTimeText]). Given the plain
+ * scroll state, the scaffold would scroll the time away with the list (Wear's ScrollAway).
+ */
+@Composable
+fun rememberTimeStays(state: ScalingLazyListState): ScrollInfoProvider = remember(state) { edgeScrollInfo(state) }

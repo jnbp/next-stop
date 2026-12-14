@@ -6,7 +6,7 @@
     <string name="r6chan_important">Live-Fahrt: Wichtig</string>
     <string name="r6chan_important_text">Wenn du handeln musst: Aussteigen, Gleiswechsel, Anschluss klappt nicht mehr und Losgehen bei geplanten Fahrten. Mit Ton und Vibration.</string>
     <string name="r6chan_suggestions">Live-Fahrt: Vorschläge</string>
-    <string name="r6chan_suggestions_text">Abkürzungen während einer Fahrt. Wird still angezeigt, ohne Ton.</string>
+    <string name="r6chan_suggestions_text">Abkürzungen während einer Fahrt, mit Ton.</string>
     <string name="r6chan_alarm">Wecker</string>
     <string name="r6chan_alarm_text">Der Aufwach-Alarm vor dem Aussteigen nach einer langen Fahrt: klingelt wie ein Wecker, im Vollbild.</string>
     <string name="r6chan_disruptions">Störungen</string>

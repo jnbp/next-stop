@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -13,6 +14,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,15 +62,36 @@ object LiveFreshness {
     // Counts the requests for a refresh by hand, per source (see awaitRefresh).
     private val asks = Array(LiveSource.entries.size) { MutableStateFlow(0) }
 
-    /** Fresh live data of [source] came in just now. */
-    fun mark(source: LiveSource) {
+    // Whether the data of each source carries live times at all; false: timetable only (see mark).
+    private val live = Array(LiveSource.entries.size) { mutableStateOf(true) }
+
+    /**
+     * Fresh data of [source] came in just now. [realtime] says whether any of it is live
+     * (false: an answer by the timetable alone, as Transitous gives where the operator
+     * publishes no live times; the chip then says "Fahrplan", not "Live"); null leaves that as
+     * it was.
+     */
+    fun mark(source: LiveSource, realtime: Boolean? = null) {
+        if (realtime != null) live[source.ordinal].value = realtime
         at[source.ordinal].longValue = System.currentTimeMillis()
     }
+
+    /**
+     * rv131 (Tokyo, 11.12.: "Live · vor 5 s" over a board whose every row said "laut Plan"): a
+     * board just came in; the chip says "Live" only where a row of it has live data, else
+     * "Fahrplan" (see boardCarriesRealtime). An empty board says nothing about it.
+     */
+    fun markBoard(departures: List<io.github.jnbp.nextstop.data.Departure>?) =
+        mark(LiveSource.Departures, io.github.jnbp.nextstop.data.boardCarriesRealtime(departures.orEmpty()))
 
     /** The data of [source] is gone (a closed search): nothing to tell the age of. */
     fun clear(source: LiveSource) {
         at[source.ordinal].longValue = 0L
+        live[source.ordinal].value = true
     }
+
+    /** False where the data of [source] shown now is the timetable alone. Observable. */
+    fun realtime(source: LiveSource): Boolean = live[source.ordinal].value
 
     /** When live data of [source] last came in (wall clock, ms), 0 for none. Observable. */
     fun at(source: LiveSource): Long = at[source.ordinal].longValue
@@ -175,8 +200,34 @@ fun FreshnessChip(
     trailing: (@Composable () -> Unit)? = null,
     // Without the chip around it: the dot and the words in a line of text (the departures header, #223).
     plain: Boolean = false,
+    // rv100: keeps the width of its widest words, so the chips after it in a row do not shift as the seconds go by (see FreshSteadyWidth.kt).
+    steadyWidth: Boolean = false,
 ) {
-    val markedAt = LiveFreshness.at(source)
+    FreshnessChipAt(LiveFreshness.at(source), LiveFreshness.realtime(source), onRefresh, modifier, refreshing, minHeight, shortJustNow, trailing, plain, steadyWidth = steadyWidth)
+}
+
+/**
+ * [FreshnessChip] for data that is no [LiveSource] of its own (r59: the connections and the
+ * other ways under a change of the details, see ChangeChipRow): it came in at [markedAt] (wall
+ * clock, ms; 0: none yet, nothing shows) and is live or the timetable alone ([realtime]).
+ * [short]: only the dot and the age ("20 s", "2′", "jetzt", "…" while updating) where the full
+ * words have no room; read out with the full words either way. [tag]: its test tag.
+ */
+@Composable
+fun FreshnessChipAt(
+    markedAt: Long,
+    realtime: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    refreshing: Boolean = false,
+    minHeight: Dp = 36.dp,
+    shortJustNow: Boolean = false,
+    trailing: (@Composable () -> Unit)? = null,
+    plain: Boolean = false,
+    short: Boolean = false,
+    tag: String = UiTags.FRESHNESS_CHIP,
+    steadyWidth: Boolean = false,
+) {
     if (markedAt == 0L) return
     val staleSeconds = BatterySaver.pace(FRESH_STALE_MILLIS) / 1000L
     // The shared clock wakes for this chip only when its label changes (steps of 5 s, then
@@ -207,20 +258,40 @@ fun FreshnessChip(
         stale -> value.coerceAtLeast(1L)
         else -> value
     }
-    val template = when {
+    // An answer without any live time is the timetable, however fresh: the chip says so (r53).
+    val words = when {
+        stale && !updating -> R.string.fresh_stale_minutes
+        !realtime -> when {
+            updating -> R.string.r53_plan_updating
+            key == 0L -> if (shortJustNow) R.string.r53_plan_now else R.string.r53_plan_just_now
+            freshKeyInMinutes(key) -> R.string.r53_plan_minutes
+            else -> R.string.r53_plan_seconds
+        }
         updating -> R.string.fresh_updating
-        stale -> R.string.fresh_stale_minutes
         key == 0L -> if (shortJustNow) R.string.r5c_fresh_now else R.string.fresh_just_now
         freshKeyInMinutes(key) -> R.string.fresh_minutes
         else -> R.string.fresh_seconds
     }
+    // r59: the short face says the age alone; what is read out stays the full words.
+    val template = if (!short) {
+        words
+    } else {
+        when {
+            updating -> R.string.r59_fresh_short_updating
+            key == 0L -> R.string.r59_fresh_short_now
+            stale || freshKeyInMinutes(key) -> R.string.r59_fresh_short_minutes
+            else -> R.string.r59_fresh_short_seconds
+        }
+    }
+    val spoken = if (number != null) stringResource(words, number) else stringResource(words)
     val text = if (number != null) stringResource(template, number) else stringResource(template)
-    val words = if (number != null) aroundNumber(rawString(template)) else null
+    val around = if (number != null) aroundNumber(rawString(template)) else null
     val ticks = rememberTicks()
     val interactions = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = modifier
+            .testTag(tag)
             .springPress(interactions)
             .clip(shape)
             .then(if (plain) Modifier else glassGround().border(1.dp, glassRim(), shape))
@@ -239,7 +310,7 @@ fun FreshnessChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        FreshDot(markedAt = markedAt, stale = stale && !updating)
+        FreshDot(markedAt = markedAt, stale = (stale && !updating) || !realtime)
         val color = if (stale && !updating) AppColors.Muted else AppColors.Ink
         // Once the chip is on screen, a change of its words ("gerade eben" to "vor 5 s", seconds to
         // minutes, "aktualisiert…") cross-fades and the chip's width follows, and a number that
@@ -247,12 +318,22 @@ fun FreshnessChip(
         var settled by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { settled = true }
         val animated = rememberAnimationsOn()
+        // rv120: the width of the words shown now; rv125: with the number at its current digit
+        // count (equal-width digits), so a new value never moves the chips after it, and one more
+        // digit (9 s to 10 s) widens it once, softly. Narrower words take it back softly too.
+        val faceWidth = if (steadyWidth && !short) freshFaceWidth(template, freshDigits(number)) else 0.dp
+        val steady by animateDpAsState(
+            targetValue = faceWidth,
+            animationSpec = if (animated && settled) tween(220) else snap(),
+            label = "fresh width",
+        )
         FadeSwap(
-            target = FreshFace(template, number, text, words, color),
+            target = FreshFace(template, number, text, around, color, spoken),
             contentKey = { it.template },
             contentAlignment = Alignment.CenterStart,
+            modifier = if (steadyWidth && !short) Modifier.widthIn(min = steady) else Modifier,
         ) { face ->
-            FreshFaceText(face, rollIn = settled && animated)
+            FreshFaceText(face, rollIn = settled && animated, glide = steadyWidth && !short && animated)
         }
         trailing?.invoke()
     }
@@ -265,24 +346,31 @@ private data class FreshFace(
     val text: String,
     val words: Pair<String, String>?,
     val color: Color,
+    /** What is read out: the full words, also where the face shows the age alone (r59). */
+    val spoken: String = text,
 )
 
 /**
  * The words of [face], with its number rolling. With [rollIn] (the words came in place of others),
  * the number starts from 0 and rolls to its value; RollingText snaps where animations are off.
+ * With [glide] (the steady chip, animations on) a change of its width glides (rv125).
  */
 @Composable
-private fun FreshFaceText(face: FreshFace, rollIn: Boolean) {
+private fun FreshFaceText(face: FreshFace, rollIn: Boolean, glide: Boolean = false) {
     val number = face.number
     val words = face.words
     if (number == null || words == null) {
-        FreshWords(face.text, face.color)
+        FreshWords(face.text, face.color, if (face.spoken == face.text) Modifier else Modifier.speaks(spokenTime(face.spoken)))
         return
     }
     var shown by remember { mutableLongStateOf(if (rollIn) 0L else number) }
     LaunchedEffect(number) { shown = number }
     // Read out as one text ("Live · vor 10 Sekunden"), drawn with a rolling number.
-    Row(modifier = Modifier.speaks(spokenTime(face.text)), verticalAlignment = Alignment.CenterVertically) {
+    // rv125: one more digit (9 s to 10 s) widens the words softly, not at once (freshWidthGlide).
+    Row(
+        modifier = Modifier.speaks(spokenTime(face.spoken)).then(if (glide) Modifier.freshWidthGlide() else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         FreshWords(words.first, face.color, Modifier.alignByBaseline())
         RollingText(
             value = shown,

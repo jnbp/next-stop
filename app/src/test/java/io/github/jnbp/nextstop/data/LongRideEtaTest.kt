@@ -48,7 +48,9 @@ class LongRideEtaTest {
         // arrival holds, never the whole way to Berlin at the speed of the braking train.
         val journey = Journey(listOf(ice("10:58")))
         val first = matchPosition(journey, sample(50.0700, 8.5900, 30f, "10:52"), at("10:52"), null)
-        val fix = matchPosition(journey, sample(50.0800, 8.6100, 12f, "10:53"), at("10:53"), first)
+        val second = matchPosition(journey, sample(50.0733, 8.5967, 25f, "10:52").let { it.copy(atMillis = it.atMillis + 20_000) }, at("10:52").plusSeconds(20), first)
+        val third = matchPosition(journey, sample(50.0766, 8.6033, 20f, "10:52").let { it.copy(atMillis = it.atMillis + 40_000) }, at("10:52").plusSeconds(40), second)
+        val fix = matchPosition(journey, sample(50.0800, 8.6100, 12f, "10:53"), at("10:53"), third)
         assertEquals(FixKind.OnBoardEarly, fix.kind)
         val state = rideState(journey, at("10:53"), fix)
         assertEquals(at("15:17"), state.time)

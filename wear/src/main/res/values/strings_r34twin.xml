@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r34twin: the reasons of the automatic tile that the phone's choice (decideAuto) adds -->
+    <string name="r34twin_reason_habit">As usual</string>
+    <string name="r34twin_reason_at_stop">At %1$s</string>
+</resources>

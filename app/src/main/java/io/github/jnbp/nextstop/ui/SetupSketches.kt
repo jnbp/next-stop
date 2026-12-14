@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -40,19 +41,18 @@ private val liftImages = HashMap<Float, ImageBitmap>()
 
 private fun DrawScope.liftImage(): ImageBitmap = liftImages.getOrPut(density) { liftBitmap(density, escalator = false).asImageBitmap() }
 
-/** A flight of stairs: three steps rising to the right, standing on [bottom] around [centerX]. */
+/**
+ * A flight of stairs: a floor tread, three steps rising to the right and a landing, standing on
+ * [bottom] around [centerX] (see stairsGlyphPoints). As wide as before (15 dp), stroke 2 dp.
+ */
 private fun DrawScope.stairs(centerX: Float, bottom: Float, color: Color) {
-    val step = 5.dp.toPx()
+    val unit = 15.dp.toPx() / STAIRS_GLYPH_WIDTH
+    val points = stairsGlyphPoints(centerX, bottom, unit)
     val path = Path().apply {
-        moveTo(centerX - step * 1.5f, bottom)
-        lineTo(centerX - step * 1.5f, bottom - step)
-        lineTo(centerX - step * 0.5f, bottom - step)
-        lineTo(centerX - step * 0.5f, bottom - step * 2)
-        lineTo(centerX + step * 0.5f, bottom - step * 2)
-        lineTo(centerX + step * 0.5f, bottom - step * 3)
-        lineTo(centerX + step * 1.5f, bottom - step * 3)
+        moveTo(points[0], points[1])
+        for (index in 2 until points.size step 2) lineTo(points[index], points[index + 1])
     }
-    drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+    drawPath(path, color, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /**

@@ -97,6 +97,9 @@ object ChangePositions {
     private const val ASSET = "vbb-change-positions.ndjson"
     private const val OSM_ASSET = "osm-change-positions.ndjson"
 
+    // Berlin's records as its pack brings them, where Berlin is downloaded like the other regions.
+    private const val OSM_BERLIN_PACK = "osm-change-positions-berlin.ndjson"
+
     // Those of the other states, as tools/build_region_index.py --install puts them: in this
     // folder of the assets, or of the app's files (a download there wins), as OsmStations reads the packs.
     private const val REGION_DIR = "osm-regions"
@@ -150,7 +153,7 @@ object ChangePositions {
                 if (records == null) {
                     AllocProbe.measureAny(AllocProbe.CHANGE_POSITIONS) {
                         val vbb = read(context.applicationContext, ASSET, fromOsm = false)
-                        val osm = read(context.applicationContext, OSM_ASSET, fromOsm = true)
+                        val osm = readBerlin(context.applicationContext)
                         complexes = complexesOf(vbb + osm)
                         osmRecords = osm
                         records = vbb
@@ -159,6 +162,47 @@ object ChangePositions {
                 }
             }
         }
+    }
+
+    /**
+     * Berlin's pack was installed or updated (where Berlin is a pack to download, not built in):
+     * the records of Berlin are read anew and put in place of those in memory, with the VBB
+     * dataset as before. Nothing happens before [load].
+     */
+    suspend fun reloadBase(context: Context) {
+        val app = context.applicationContext
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                // A load still running was waited for (it holds the lock); before any load, nothing to do.
+                if (records == null) return@withLock
+                AllocProbe.measureAny(AllocProbe.CHANGE_POSITIONS) {
+                    val vbb = records.orEmpty()
+                    val osm = readBerlin(app)
+                    complexes = complexesOf(vbb + osm)
+                    osmRecords = osm
+                    // Another object for the kept ratings (see ratingRecords), with the same VBB records.
+                    records = ArrayList(vbb)
+                }
+                answers.clear()
+                DiagLog.i(LOG_TAG) { "Berlin's change positions read anew: ${osmRecords.size}" }
+            }
+        }
+    }
+
+    // Berlin's records: its download, else the assets (built in); none where neither has them.
+    private fun readBerlin(context: Context): List<ChangeRecord> {
+        val downloaded = File(File(context.filesDir, REGION_DIR), OSM_BERLIN_PACK)
+        if (downloaded.isFile) {
+            return try {
+                val shared = ReadShared()
+                downloaded.bufferedReader().useLines { lines ->
+                    lines.mapNotNull { line -> if (line.isBlank()) null else parse(line, fromOsm = true, shared) }.toList()
+                }
+            } catch (e: Exception) {
+                emptyList()
+            }
+        }
+        return read(context, OSM_ASSET, fromOsm = true)
     }
 
     /**
@@ -183,6 +227,18 @@ object ChangePositions {
                 }
             }
         }
+    }
+
+    /** Puts the records of [vbb] and [osm] (lines of the datasets) in place of the loaded ones; for tests. */
+    internal fun loadForTest(vbb: List<String>, osm: List<String> = emptyList()) {
+        val shared = ReadShared()
+        val main = vbb.mapNotNull { if (it.isBlank()) null else parse(it, fromOsm = false, shared) }
+        val extra = osm.mapNotNull { if (it.isBlank()) null else parse(it, fromOsm = true, shared) }
+        complexes = complexesOf(main + extra)
+        osmRecords = extra
+        regions = emptyList()
+        records = main
+        answers.clear()
     }
 
     /**
@@ -217,14 +273,39 @@ object ChangePositions {
         return result
     }
 
+    /**
+     * The record for [query] in [all]: first by its lines; else by the tracks (see
+     * [byTrack]), for a line the records do not list at the station, as on a diversion.
+     */
     private fun match(all: List<ChangeRecord>, complexes: Map<String, Int>, query: ChangeQuery, steps: StringBuilder): ChangePosition? {
+        matchBy(all, complexes, query, steps, byTrack = false)?.let { return it }
+        steps.append("; by track: ")
+        return matchBy(all, complexes, query, steps, byTrack = true)
+    }
+
+    /**
+     * The record for [query] in [all], by the lines of the change. With [byTrack], a record
+     * counts for any line of the same family (see [lineFamily]) where the stations before and
+     * after both name its stations: the dataset gives the position by the track a train runs
+     * on and the direction, and the lines it lists are those that usually run there. A train
+     * of another line on that track (a Ring train led over another line, an S9 where the
+     * records name the S45) stops the same way. Guesses that fit no record count for nothing then.
+     */
+    private fun matchBy(
+        all: List<ChangeRecord>,
+        complexes: Map<String, Int>,
+        query: ChangeQuery,
+        steps: StringBuilder,
+        byTrack: Boolean,
+    ): ChangePosition? {
         val fromLine = normalLine(query.fromLine)
         val toLine = normalLine(query.toLine)
+        fun fits(lines: Set<String>, line: String): Boolean = line in lines || (byTrack && lineFamilyIn(lines, line))
         // Station and lines first. The station of a change is one complex: some providers give
         // the same id for the arriving and the departing platform, so either id of a record counts.
         var base = all.filter { record ->
-            fromLine in record.fromLines &&
-                toLine in record.toLines &&
+            fits(record.fromLines, fromLine) &&
+                fits(record.toLines, toLine) &&
                 atChange(record, query.fromStation, query.fromName) &&
                 atChange(record, query.toStation, query.toName)
         }
@@ -235,8 +316,8 @@ object ChangePositions {
             // complex. Then the station counts by its complex, by id or by base name, and the
             // lines and the stations before and after pick the record.
             base = all.filter { record ->
-                fromLine in record.fromLines &&
-                    toLine in record.toLines &&
+                fits(record.fromLines, fromLine) &&
+                    fits(record.toLines, toLine) &&
                     inComplex(complexes, record, query.fromStation, query.fromName) &&
                     inComplex(complexes, record, query.toStation, query.toName)
             }
@@ -247,11 +328,11 @@ object ChangePositions {
                 .append(", by name ").append(base.size - byId).append(')')
             if (base.isEmpty()) return null
         }
-        val byPrevious = narrow(complexes, base, query.previousStation, query.previousName, query.previousCertain) { it.previousStation }
+        val byPrevious = narrow(complexes, base, query.previousStation, query.previousName, query.previousCertain || byTrack, byTrack) { it.previousStation }
             ?.let { found -> found.filterNot { sameStation(it.previousStation, query.previousExcluded, query.previousExcludedName) } }
         steps.append(", previous ").append(byPrevious?.size ?: 0)
         if (byPrevious.isNullOrEmpty()) return null
-        val byNext = narrow(complexes, byPrevious, query.nextStation, query.nextName, query.nextCertain) { it.nextStation }
+        val byNext = narrow(complexes, byPrevious, query.nextStation, query.nextName, query.nextCertain || byTrack, byTrack) { it.nextStation }
             ?.let { found -> found.filterNot { sameStation(it.nextStation, query.nextExcluded, query.nextExcludedName) } }
         steps.append(", next ").append(byNext?.size ?: 0)
         if (byNext.isNullOrEmpty()) return null
@@ -262,8 +343,9 @@ object ChangePositions {
     }
 
     /**
-     * The records whose station [of] is [id]. An unknown station keeps all of them; a guess that
-     * fits none keeps all as well, a known station that fits none none (null).
+     * The records whose station [of] is [id]. An unknown station keeps all of them (none where
+     * it must be [known]); a guess that fits none keeps all as well, a known station that fits
+     * none none (null).
      */
     private fun narrow(
         complexes: Map<String, Int>,
@@ -271,9 +353,10 @@ object ChangePositions {
         id: String?,
         name: String?,
         certain: Boolean,
+        known: Boolean,
         of: (ChangeRecord) -> ChangeStation,
     ): List<ChangeRecord>? {
-        if (id == null && name == null) return records
+        if (id == null && name == null) return if (known) null else records
         val fitting = records.filter { sameStation(of(it), id, name) }
             // A neighbour named by another id of its interchange.
             .ifEmpty { records.filter { sameComplex(complexes, of(it), id, name) } }
@@ -349,8 +432,9 @@ object ChangePositions {
     }
 
     private fun read(context: Context, asset: String, fromOsm: Boolean): List<ChangeRecord> = try {
+        val shared = ReadShared()
         context.assets.open(asset).bufferedReader().useLines { lines ->
-            lines.mapNotNull { line -> if (line.isBlank()) null else parse(line, fromOsm) }.toList()
+            lines.mapNotNull { line -> if (line.isBlank()) null else parse(line, fromOsm, shared) }.toList()
         }
     } catch (e: Exception) {
         emptyList()
@@ -361,25 +445,42 @@ object ChangePositions {
         val file = "osm-change-positions-$name.ndjson"
         val downloaded = File(File(context.filesDir, REGION_DIR), file)
         val reader = if (downloaded.isFile) downloaded.bufferedReader() else context.assets.open("$REGION_DIR/$file").bufferedReader()
+        val shared = ReadShared()
         reader.useLines { lines ->
-            lines.mapNotNull { line -> if (line.isBlank()) null else parse(line, fromOsm = true) }.toList()
+            lines.mapNotNull { line -> if (line.isBlank()) null else parse(line, fromOsm = true, shared) }.toList()
         }
     } catch (e: Exception) {
         // No file for this state (none was built, or it had no records), or not readable.
         emptyList()
     }
 
-    private fun parse(line: String, fromOsm: Boolean): ChangeRecord? = try {
+    // The stations and lines of one file, made once each and shared by all its records: a
+    // station is in many records, and its id and name key are worked out by patterns.
+    private class ReadShared {
+        private val stations = HashMap<String, HashMap<String, ChangeStation>>()
+        private val lines = HashMap<String, String>()
+        private val lineSets = HashMap<Set<String>, Set<String>>()
+
+        fun station(id: String, name: String): ChangeStation =
+            stations.getOrPut(id) { HashMap(2) }.getOrPut(name) { ChangeStation(id, name) }
+
+        fun lines(array: org.json.JSONArray): Set<String> {
+            val set = (0 until array.length()).mapTo(LinkedHashSet()) { i -> array.getString(i).let { lines.getOrPut(it) { normalLine(it) } } }
+            return lineSets.getOrPut(set) { set }
+        }
+    }
+
+    private fun parse(line: String, fromOsm: Boolean, shared: ReadShared): ChangeRecord? = try {
         val item = JSONObject(line)
         val fromLines = item.getJSONArray("fromLines")
         val toLines = item.getJSONArray("toLines")
         ChangeRecord(
-            fromStation = station(item.getJSONObject("fromStation")),
-            fromLines = (0 until fromLines.length()).map { normalLine(fromLines.getString(it)) }.toSet(),
-            previousStation = station(item.getJSONObject("previousStation")),
-            toStation = station(item.getJSONObject("toStation")),
-            toLines = (0 until toLines.length()).map { normalLine(toLines.getString(it)) }.toSet(),
-            nextStation = station(item.getJSONObject("nextStation")),
+            fromStation = station(item.getJSONObject("fromStation"), shared),
+            fromLines = shared.lines(fromLines),
+            previousStation = station(item.getJSONObject("previousStation"), shared),
+            toStation = station(item.getJSONObject("toStation"), shared),
+            toLines = shared.lines(toLines),
+            nextStation = station(item.getJSONObject("nextStation"), shared),
             position = ChangePosition(
                 fromPosition = item.optDouble("fromPosition", 0.5).toFloat().coerceIn(0f, 1f),
                 samePlatform = item.optBoolean("samePlatform", false),
@@ -391,11 +492,31 @@ object ChangePositions {
         null
     }
 
-    private fun station(item: JSONObject): ChangeStation = ChangeStation(item.getString("id"), item.optString("name", ""))
+    private fun station(item: JSONObject, shared: ReadShared): ChangeStation = shared.station(item.getString("id"), item.optString("name", ""))
 }
 
 private const val LOG_TAG = "ChangePos"
 
+
+/**
+ * The family of a line as the dataset names it ([normalLine] form): "S" for the S-Bahn, "U"
+ * for the U-Bahn, "R" for regional trains (RE, RB), else its letters; empty for none.
+ */
+internal fun lineFamily(line: String): String {
+    val letters = line.takeWhile { it.isLetter() }.uppercase()
+    return when {
+        letters.isEmpty() -> ""
+        letters == "S" || letters == "U" -> letters
+        letters == "RE" || letters == "RB" -> "R"
+        else -> letters
+    }
+}
+
+/** True when one of [lines] is of the family of [line] (see [lineFamily]); never for a line without one. */
+internal fun lineFamilyIn(lines: Set<String>, line: String): Boolean {
+    val family = lineFamily(line)
+    return family.isNotEmpty() && lines.any { lineFamily(it) == family }
+}
 
 private fun isVbbNumber(id: String): Boolean = id.length == 9 && id.startsWith("900") && id.all { it.isDigit() }
 
@@ -404,21 +525,43 @@ private fun isVbbNumber(id: String): Boolean = id.length == 9 && id.startsWith("
  * "S+U", "S", "U" in front, the lines and places in brackets or behind, and punctuation.
  */
 fun stationNameKey(name: String): String {
+    // Each pattern only where it can match (it runs for every name of every pack read): the
+    // same result as applying them all, with far less garbage.
     var text = name.lowercase()
-        .replace(NAME_BRACKETS, " ")
-        .replace("straße", "str").replace("strasse", "str")
-        .replace(NAME_SEPARATORS, " ")
-        .trim()
-    text = text.replace(NAME_RAPID_PREFIX, "")
+    if (text.indexOf('(') >= 0) text = text.replace(NAME_BRACKETS, " ")
+    text = separatorsToSpace(text.replace("straße", "str").replace("strasse", "str")).trim()
+    if (text.startsWith("s ") || text.startsWith("u ")) text = text.replace(NAME_RAPID_PREFIX, "")
     // Lines named behind the station, as in the dataset: "... s2 u7".
-    text = text.replace(NAME_LINE_SUFFIX, "")
+    if (text.isNotEmpty() && text.last() in '0'..'9') text = text.replace(NAME_LINE_SUFFIX, "")
     text = text.removePrefix("berlin ").removeSuffix(" berlin").removeSuffix(" bhf").trim()
     return text.replace(" ", "")
 }
 
 // The patterns of [stationNameKey], compiled once: it runs for every stop on the map.
 private val NAME_BRACKETS = Regex("\\(.*?\\)")
-private val NAME_SEPARATORS = Regex("[^a-z0-9äöüß]+")
+
+// [text] with every run of characters other than a-z, 0-9, ä, ö, ü and ß as one space (the
+// regular expression "[^a-z0-9äöüß]+" replaced by " "); [text] itself where it has none.
+internal fun separatorsToSpace(text: String): String {
+    fun kept(c: Char) = c in 'a'..'z' || c in '0'..'9' || c == 'ä' || c == 'ö' || c == 'ü' || c == 'ß'
+    var i = 0
+    while (i < text.length && kept(text[i])) i++
+    if (i == text.length) return text
+    val out = StringBuilder(text.length)
+    out.append(text, 0, i)
+    var inRun = false
+    while (i < text.length) {
+        val c = text[i++]
+        if (kept(c)) {
+            out.append(c)
+            inRun = false
+        } else if (!inRun) {
+            out.append(' ')
+            inRun = true
+        }
+    }
+    return out.toString()
+}
 private val NAME_RAPID_PREFIX = Regex("^(s u|s|u)\\s+")
 private val NAME_LINE_SUFFIX = Regex("(\\s+(s|u|re|rb)\\d+)+$")
 
@@ -428,7 +571,8 @@ private val NAME_LINE_SUFFIX = Regex("(\\s+(s|u|re|rb)\\d+)+$")
  * with a prefix and a platform after it ("de:11000:900" and six digits, then "::2").
  */
 fun normalStationId(id: String): String {
-    VBB_ID.find(id)?.let { match ->
+    // A VBB number holds "900"; the pattern is only tried where it can match.
+    if (id.contains("900")) VBB_ID.find(id)?.let { match ->
         val digits = match.value
         return if (digits.length == 12) "900" + digits.substring(6) else digits
     }

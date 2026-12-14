@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r36legal_texts_group">Lizenztexte</string>
+    <string name="r36legal_texts_text">Volltext, in der App</string>
+    <string name="r36legal_fix_map_title">Fehler in der Karte melden</string>
+    <string name="r36legal_fix_map_use">Stimmt etwas auf der Karte, bei Wegen oder Orten nicht oder fehlt etwas? OpenStreetMap kann jede und jeder verbessern.</string>
+    <string name="r36legal_weather_credit">Wetterdaten von Open-Meteo.com (CC BY 4.0)</string>
+</resources>

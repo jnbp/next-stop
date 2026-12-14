@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv74: far ahead the main button of a journey plans instead of starting. -->
+    <string name="rv74_plan">Plan</string>
+    <string name="rv74_planned">Planned</string>
+    <string name="rv74_start_now">Start live trip now</string>
+    <!-- rv74: news of a planned trip found in the background (see PlannedTripWatch). -->
+    <string name="rv74_leave_moved">Leave at %1$s instead of %2$s</string>
+    <string name="rv74_late">%1$s +%2$d</string>
+    <string name="rv74_on_time">%1$s on time</string>
+    <string name="rv74_delay_only">%1$s now +%2$d · still leave at %3$s</string>
+    <string name="rv74_cancelled">%1$s is cancelled</string>
+    <string name="rv74_broken">The change at %1$s to %2$s no longer works</string>
+    <string name="rv74_plan_b"> – Plan B: %1$s at %2$s, arrives %3$s</string>
+    <string name="rv74_no_plan_b"> – no Plan B found yet</string>
+    <string name="rv74_sprint">The change at %1$s to %2$s is now a Sprint</string>
+    <string name="rv74_platform">%1$s leaves from platform %2$s instead of %3$s</string>
+    <string name="rv74_notice">%1$s: %2$s</string>
+    <string name="rv74_reminder_moved">Reminder now at %1$s</string>
+    <string name="rv74_footer">To %1$s · leave at %2$s</string>
+    <string name="rv74_take">Take it</string>
+    <string name="rv74_view">View</string>
+    <string name="rv74_taken">Plan B taken</string>
+    <string name="rv74_taken_text">Leave at %1$s · %2$s at %3$s</string>
+    <string name="rv74_chan">Planned trips</string>
+    <string name="rv74_chan_text">News about a planned trip before you leave: delays, platforms, notices.</string>
+    <string name="rv74_watch_title">Check planned trips in the background</string>
+    <string name="rv74_watch_text">The evening before and 2 h, 1 h and 30 min before leaving; a notification only when something changes.</string>
+</resources>

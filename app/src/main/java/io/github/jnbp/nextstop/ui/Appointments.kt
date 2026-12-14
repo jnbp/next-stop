@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.Appointment
+import io.github.jnbp.nextstop.data.appointmentLate
 import io.github.jnbp.nextstop.ui.theme.AppColors
 
 /**
@@ -58,13 +60,53 @@ data class AppointmentTileState(
     val shown: Appointment?,
     val leaveAt: OffsetDateTime?,
     val placeMissing: Boolean = false,
+    val leaveStatus: LeaveStatus = if (leaveAt != null) LeaveStatus.Found else LeaveStatus.Searching,
 )
+
+/** rv79: what the tile shows on its right for the appointment in front: never nothing. */
+enum class LeaveStatus { Searching, Found, Open }
+
+/**
+ * rv79: the right side of the appointment tile (for an appointment far from where the user is, it showed
+ * nothing at all: the search took long, failed or found no journey there in time, and each of
+ * these left the place empty). [leaveAt] is the time to leave once found; [searched] is true
+ * once the search for the place and the way ended (with or without a journey); [canSearch] is
+ * false where no search can run (no start place, the app in the background).
+ * The time to leave where known; "Suche …" while the search runs; else the way to the
+ * connections, which a tap opens.
+ */
+fun appointmentLeaveStatus(leaveAt: OffsetDateTime?, searched: Boolean, canSearch: Boolean): LeaveStatus = when {
+    leaveAt != null -> LeaveStatus.Found
+    searched || !canSearch -> LeaveStatus.Open
+    else -> LeaveStatus.Searching
+}
+
+/**
+ * rv79 review: whether the place found before for the appointment in front is used again: for the
+ * same appointment ([sameAppointment]) where it was found ([placeKnown]) or found missing; not
+ * where its search failed ([failed] without a place), so a network error is tried again instead
+ * of staying "not found".
+ */
+fun appointmentPlaceReused(sameAppointment: Boolean, placeKnown: Boolean, failed: Boolean): Boolean =
+    sameAppointment && (placeKnown || !failed)
+
+/** What the card offers before the calendar may be read. */
+enum class AppointmentAsk { Allow, NoThanks, Remove, Later }
+
+/**
+ * rv89: the buttons of the card without the calendar: "Kalender erlauben" or "Nein danke" (the
+ * card goes for good; the settings bring it back) before asking; once refused, "Entfernen" or
+ * "Später".
+ */
+fun appointmentAskActions(denied: Boolean): List<AppointmentAsk> =
+    if (denied) listOf(AppointmentAsk.Remove, AppointmentAsk.Later) else listOf(AppointmentAsk.Allow, AppointmentAsk.NoThanks)
 
 /** When an appointment starts, with its day where that is not today. */
 @Composable
 fun appointmentTime(appointment: Appointment, now: OffsetDateTime): String {
-    val day = appointment.begin.berlinDate()
-    return if (day == now.berlinDate()) {
+    // rv106: the day on the clocks the appointment carries (the phone's), not Berlin's.
+    val day = appointment.begin.toLocalDate()
+    return if (sameClockDay(appointment.begin, now)) {
         appointment.begin.clock()
     } else {
         stringResource(R.string.appointment_when, day.dayLabel(), appointment.begin.clock())
@@ -75,7 +117,8 @@ fun appointmentTime(appointment: Appointment, now: OffsetDateTime): String {
  * The next appointment of the device calendar with a place: title, start and when to
  * leave, and a tap searches the way there for arrival by its start. Below it the
  * following ones, to pick one of them instead. Without the permission it offers to ask
- * for it; without appointments it says so in one calm line.
+ * for it, or to go away for good ("Nein danke"; the settings bring it back); without
+ * appointments it says so in one calm line.
  */
 @Composable
 fun AppointmentTile(
@@ -108,24 +151,34 @@ fun AppointmentTile(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (state.denied) {
-                        PrimaryButton(
-                            text = stringResource(R.string.appointment_remove),
-                            onClick = onRemove,
-                            minHeight = 40.dp,
-                        )
-                        SecondaryButton(
-                            text = stringResource(R.string.appointment_later),
-                            onClick = onLater,
-                            ground = AppColors.Chip,
-                            minHeight = 40.dp,
-                        )
-                    } else {
-                        PrimaryButton(
-                            text = stringResource(R.string.appointment_allow),
-                            onClick = onEnable,
-                            minHeight = 40.dp,
-                        )
+                    appointmentAskActions(state.denied).forEach { action ->
+                        when (action) {
+                            AppointmentAsk.Allow -> PrimaryButton(
+                                text = stringResource(R.string.appointment_allow),
+                                onClick = onEnable,
+                                minHeight = 40.dp,
+                            )
+                            // rv89: a calm way out before asking at all: the card goes for good, as "Entfernen"
+                            // after a refusal; the settings bring it back ("Nächster Termin auf der Startseite").
+                            AppointmentAsk.NoThanks -> SecondaryButton(
+                                text = stringResource(R.string.appointment_no_thanks),
+                                onClick = onRemove,
+                                ground = AppColors.Chip,
+                                minHeight = 40.dp,
+                                modifier = Modifier.testTag(UiTags.APPOINTMENT_NO_THANKS),
+                            )
+                            AppointmentAsk.Remove -> PrimaryButton(
+                                text = stringResource(R.string.appointment_remove),
+                                onClick = onRemove,
+                                minHeight = 40.dp,
+                            )
+                            AppointmentAsk.Later -> SecondaryButton(
+                                text = stringResource(R.string.appointment_later),
+                                onClick = onLater,
+                                ground = AppColors.Chip,
+                                minHeight = 40.dp,
+                            )
+                        }
                     }
                 }
             }
@@ -222,6 +275,8 @@ fun AppointmentTile(
                     // A plain holder, not state: kept for the exit only, read in the same pass.
                     val lastLeave = remember { arrayOfNulls<OffsetDateTime>(1) }
                     if (leave != null) lastLeave[0] = leave
+                    // rv79: while there is no time to leave, a quiet word instead of an empty place.
+                    if (!state.placeMissing && leave == null) LeaveHint(state.leaveStatus)
                     AnimatedVisibility(
                         visible = leave != null && !state.placeMissing,
                         enter = expandHorizontally(LEAVE_PILL_SPRING, expandFrom = Alignment.End) +
@@ -231,13 +286,19 @@ fun AppointmentTile(
                     ) {
                         val pill = lastLeave[0] ?: return@AnimatedVisibility
                         Text(
-                            text = stringResource(R.string.leave_pill, pill.clock()),
+                            // Once the time to leave has passed, never a time gone by: "Jetzt los".
+                            text = if (appointmentLate(shown.begin, pill, now)) {
+                                stringResource(R.string.r35t_leave_now)
+                            } else {
+                                stringResource(R.string.leave_pill, pill.clock())
+                            },
                             color = AppColors.OnBlue,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 14.sp,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
+                                .testTag(UiTags.APPOINTMENT_LEAVE)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(AppColors.Blue)
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
@@ -272,6 +333,44 @@ fun AppointmentTile(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * rv79: the right side of the tile while no time to leave is known: "Suche …" in the muted ink
+ * while the way is searched, and "Verbindungen ansehen" as a calm chip where none was found in
+ * time or the search failed (the tap on the tile opens the search, as everywhere on it).
+ */
+@Composable
+private fun LeaveHint(status: LeaveStatus) {
+    when (status) {
+        LeaveStatus.Found -> Unit
+        LeaveStatus.Searching -> Text(
+            text = stringResource(R.string.rv79_leave_searching),
+            color = AppColors.Muted,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag(UiTags.APPOINTMENT_SEARCHING),
+        )
+        LeaveStatus.Open -> {
+            val spoken = stringResource(R.string.rv79_leave_open_spoken)
+            Text(
+                text = stringResource(R.string.rv79_leave_open),
+                color = AppColors.Ink,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .testTag(UiTags.APPOINTMENT_OPEN)
+                    .semantics { contentDescription = spoken }
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(AppColors.Chip)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
@@ -107,7 +108,12 @@ internal fun BoxScope.FloatingLocateButton(
     if (onLocate != null) lastLocate[0] = onLocate
     AnimatedVisibility(
         visible = shown,
-        enter = if (animate) fadeIn(tween(LOCATE_FADE_MILLIS)) + scaleIn(initialScale = 0.8f) else EnterTransition.None,
+        // A relaxed entrance: a slower fade and a soft settle from a little smaller.
+        enter = if (animate) {
+            fadeIn(tween(LOCATE_ENTER_MILLIS, easing = FastOutSlowInEasing)) + scaleIn(Motion.settle(), initialScale = 0.8f)
+        } else {
+            EnterTransition.None
+        },
         exit = if (animate) fadeOut(tween(LOCATE_FADE_MILLIS)) + scaleOut(targetScale = 0.8f) else ExitTransition.None,
         modifier = Modifier
             .align(Alignment.TopEnd)
@@ -124,3 +130,4 @@ internal fun BoxScope.FloatingLocateButton(
 }
 
 private const val LOCATE_FADE_MILLIS = 180
+private const val LOCATE_ENTER_MILLIS = 320

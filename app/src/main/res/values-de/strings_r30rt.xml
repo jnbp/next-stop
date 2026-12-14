@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Echtzeitquellen über Transitous (Einstellungen > Erweitert). -->
+    <string name="r30rt_overlays_note">Als inoffiziell markiert sind die öffentlichen Fahrplanserver der Verkehrsverbünde, wie Öffi sie nutzt; sie können sich jederzeit ändern oder gesperrt werden.</string>
+    <string name="r30rt_kind_trips">Verspätungen und Ausfälle</string>
+    <string name="r30rt_kind_siri">Verspätungen</string>
+    <string name="r30rt_kind_alerts">Störungsmeldungen (Beta)</string>
+    <string name="r30rt_kind_efa">Verspätungen an der Haltestelle</string>
+    <string name="r30rt_overlay_open">Offene Daten · %1$s · %2$s</string>
+    <string name="r30rt_overlay_efa">%1$s · inoffiziell, keine offene Lizenz</string>
+    <string name="r30rt_link_licence">Lizenz</string>
+    <string name="r30rt_sources_use">Echtzeit und Störungsmeldungen zusätzlich zu Transitous</string>
+    <!-- Entwickleroptionen: Prüfung der Echtzeitquellen. -->
+    <string name="r30rt_check">Datenquellen-Prüfung</string>
+    <string name="r30rt_check_text">Vergleicht die Echtzeit von Transitous mit allen Echtzeitquellen einer Haltestelle, solange dieses Fenster offen ist.</string>
+    <string name="r30rt_check_stop">Haltestelle</string>
+    <string name="r30rt_check_search">Suchen</string>
+    <string name="r30rt_check_trip">Halte der aktuellen Fahrt</string>
+    <string name="r30rt_check_running">Prüfe %1$s · Runde %2$d</string>
+    <string name="r30rt_check_idle">Haltestelle wählen.</string>
+    <string name="r30rt_check_copy">Kopieren</string>
+    <string name="r30rt_check_copied">Prüfung kopiert</string>
+    <string name="r30rt_check_close">Schließen</string>
+</resources>

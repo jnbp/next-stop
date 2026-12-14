@@ -1,5 +1,12 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlin.math.roundToInt
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
 import android.content.Context
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -64,7 +71,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,6 +78,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.getValue
@@ -116,8 +123,11 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.font.FontStyle
+import io.github.jnbp.nextstop.data.estimatedClockText
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
@@ -133,6 +143,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import io.github.jnbp.nextstop.R
+import io.github.jnbp.nextstop.data.LAST_MINUTE_NOW
 import io.github.jnbp.nextstop.data.isBareTrainNumber
 import io.github.jnbp.nextstop.data.FailureKind
 import io.github.jnbp.nextstop.data.failureKind
@@ -180,7 +191,12 @@ import io.github.jnbp.nextstop.ui.theme.readableOn
 internal val BERLIN: ZoneId = ZoneId.of("Europe/Berlin")
 private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
-fun OffsetDateTime.clock(): String = atZoneSameInstant(BERLIN).format(CLOCK)
+/**
+ * The time as the clocks at its stop show it: in the offset it carries (see data/StopTimeZones.kt).
+ * The sources of Berlin send Berlin's offset, Transitous the time zone of each stop; a journey
+ * whose stops are not on the phone's time says so in its footer (TimesFooter).
+ */
+fun OffsetDateTime.clock(): String = format(CLOCK)
 
 fun minutesBetween(from: OffsetDateTime, to: OffsetDateTime): Long = Duration.between(from, to).toMinutes()
 
@@ -369,23 +385,43 @@ val LocalMapCover = compositionLocalOf<FloatArray?> { null }
 
 /** Reports this element as what covers the top of the map, by its lower edge. */
 @Composable
-fun Modifier.coversMapTop(): Modifier {
-    val edges = LocalMapCover.current ?: return this
-    return this.onGloballyPositioned { MapEdges.report(edges, 0, it.boundsInRoot().bottom) }
-}
+fun Modifier.coversMapTop(): Modifier = coversMapEdge(COVER_TOP)
 
 /** Reports this element as what covers the bottom of the map, by its upper edge. */
 @Composable
-fun Modifier.coversMapBottom(): Modifier {
-    val edges = LocalMapCover.current ?: return this
-    return this.onGloballyPositioned { MapEdges.report(edges, 1, it.boundsInRoot().top) }
-}
+fun Modifier.coversMapBottom(): Modifier = coversMapEdge(COVER_BOTTOM)
 
 /** Reports this element as a panel that covers the left side of the map, by its right edge. */
 @Composable
-fun Modifier.coversMapStart(): Modifier {
-    val edges = LocalMapCover.current?.takeIf { it.size > 2 } ?: return this
-    return this.onGloballyPositioned { edges[2] = it.boundsInRoot().right }
+fun Modifier.coversMapStart(): Modifier = coversMapEdge(COVER_START)
+
+/**
+ * Reports the edge [index] of this element (see coverEdgeOf) into LocalMapCover as it is placed,
+ * and again each time its page comes in front ([LocalPageInFront]): AppRoot clears the covers
+ * when the page changes, and a page that already lay in place before (underneath a back
+ * gesture, faded in without moving) is not placed anew, so its edge would stay unknown and the
+ * floating "centre on me" button fell back to the foot of the screen, over the page's button.
+ */
+@Composable
+private fun Modifier.coversMapEdge(index: Int): Modifier {
+    val edges = LocalMapCover.current?.takeIf { it.size > index } ?: return this
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val inFront = LocalPageInFront.current
+    LaunchedEffect(edges, inFront) {
+        if (!inFront) return@LaunchedEffect
+        val at = placed[0]?.takeIf { it.isAttached } ?: return@LaunchedEffect
+        reportCover(edges, index, at.boundsInRoot())
+    }
+    return this.onGloballyPositioned {
+        placed[0] = it
+        reportCover(edges, index, it.boundsInRoot())
+    }
+}
+
+private fun reportCover(edges: FloatArray, index: Int, bounds: Rect) {
+    val value = coverEdgeOf(index, bounds.left, bounds.top, bounds.right, bounds.bottom)
+    // The side panel is read only by the framing, which needs no count (as before).
+    if (index == COVER_START) edges[index] = value else MapEdges.report(edges, index, value)
 }
 
 /**
@@ -452,7 +488,7 @@ fun LineBadge(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             if (mode != null) ModeMark(mode, ink, MODE_MARK_SIZE)
             Text(
-                text = badgeLine(line) ?: "?",
+                text = rideBadge(line, product),
                 color = ink,
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 15.sp,
@@ -648,11 +684,14 @@ fun MinutesPill(
     live: Boolean,
     cancelled: Boolean = false,
     modifier: Modifier = Modifier,
-    // The time counted down to: in its last minute the pill counts seconds ("in 45 s") instead of "now".
+    // The time counted down to: from its last minute on the pill says "now" (see lastMinuteLabel).
     at: OffsetDateTime? = null,
+    // Whether the last minute counts seconds ("in 45 s") instead of "now": off in every list
+    // (boards, nearby, connections); on the phone only the Live-Fahrt counts seconds (HeroMinutes).
+    seconds: Boolean = false,
 ) {
     val gone = minutes != null && minutes < 0
-    val lastSeconds = rememberLastMinuteSeconds(at, near = !cancelled && minutes != null && minutes in 0L..1L)
+    val lastSeconds = rememberLastMinuteSeconds(at, near = !cancelled && minutes != null && minutes in 0L..1L, seconds = seconds)
     val background = when {
         cancelled -> AppColors.DelayRed
         live && !gone -> AppColors.Lime
@@ -669,14 +708,18 @@ fun MinutesPill(
         minutes == null -> "–"
         minutes <= -FAR_MINUTES -> stringResource(R.string.span_ago, spanLabel(-minutes))
         // The minutes of the page may lag a little behind the clock of the last minute: it goes first.
+        lastSeconds == LAST_MINUTE_NOW -> stringResource(R.string.now)
         lastSeconds != null -> stringResource(R.string.r9_in_seconds, lastSeconds)
         minutes < 0 -> stringResource(R.string.minutes_ago, -minutes)
         minutes <= 0 -> stringResource(R.string.now)
         else -> waitLabel(minutes)
     }
+    val nowText = stringResource(R.string.now)
     Box(
         modifier = modifier
             .speaks(spokenTime(label))
+            // "now" in a list pulses gently, the whole pill (the Live-Fahrt counts seconds instead).
+            .then(rememberNowPulse(on = !seconds && !cancelled && label == nowText))
             .clip(RoundedCornerShape(20.dp))
             .background(background)
             .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -760,10 +803,14 @@ fun timeToneColor(tone: TimeTone, plain: Color): Color = when (tone) {
 fun countInk(estimated: Boolean, plain: Color = AppColors.OnLime): Color =
     if (estimated) readableOn(AppColors.Lime, AppColors.Blue) else plain
 
-/** #277: "ca." ([about]) and the clock time [time] the app estimated from the position, both blue. */
-fun AnnotatedString.Builder.appendEstimatedTime(about: String, time: OffsetDateTime) {
-    withStyle(SpanStyle(color = timeToneColor(TimeTone.Estimated, AppColors.Blue))) {
-        append(about + " " + time.clock())
+/** rv110: the style of a clock time the app estimated (see estimatedClockText): italic, in [color] (the blue of estimates). */
+fun estimatedTimeStyle(color: Color = timeToneColor(TimeTone.Estimated, AppColors.Blue)): SpanStyle =
+    SpanStyle(color = color, fontStyle = FontStyle.Italic)
+
+/** #277, rv110: the clock time [time] the app estimated, "~09:20" in italics and blue (see estimatedClockText). */
+fun AnnotatedString.Builder.appendEstimatedTime(time: OffsetDateTime, color: Color = timeToneColor(TimeTone.Estimated, AppColors.Blue)) {
+    withStyle(estimatedTimeStyle(color)) {
+        append(estimatedClockText(time.clock()))
     }
 }
 
@@ -812,7 +859,7 @@ fun AnnotatedString.Builder.appendDelayedTime(
 /**
  * One time of a ride ([time]) as the delay setting says (see shownTime), in one line: the
  * timetable time struck through, the clock time green, red or [plain], the small "+2". A time
- * the app estimated is blue with "ca." and without a delay (#277); [passed] stops are grey and plain.
+ * the app estimated is "~09:20" in italics and blue, without a delay (#277, rv110); [passed] stops are grey.
  */
 @Composable
 fun DelayedTime(
@@ -822,20 +869,24 @@ fun DelayedTime(
     fontWeight: FontWeight = FontWeight.SemiBold,
     plain: Color = AppColors.Ink,
     passed: Boolean = false,
+    live: Boolean = false,
 ) {
     val display = LocalDelayDisplay.current
-    Text(
-        text = when {
-            time.estimated && !passed -> buildAnnotatedString { appendEstimatedTime(stringResource(R.string.estimated_prefix), time.actual) }
-            time.estimated -> AnnotatedString(stringResource(R.string.estimated_prefix) + " " + time.actual.clock())
+    val text = when {
+            time.estimated && !passed -> buildAnnotatedString { appendEstimatedTime(time.actual) }
+            // Passed: grey as every passed time, still marked as the estimate it was.
+            time.estimated -> buildAnnotatedString { appendEstimatedTime(time.actual, AppColors.Muted) }
             passed -> AnnotatedString(display.clockOf(time.actual, time.planned).clock())
             else -> buildAnnotatedString { appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain) }
-        },
+        }
+    Text(
+        text = text,
         color = if (time.estimated || passed) AppColors.Muted else plain,
         fontWeight = fontWeight,
         fontSize = fontSize,
         maxLines = 1,
-        modifier = modifier,
+        // Read out "ca. 09:20" as before the mark; rv111: a tap on an estimated time says why ([live]: on the live trip).
+        modifier = modifier.then(estimatesSpoken(text)).estimateWhy(time.actual, time.basis, time.estimated, live),
     )
 }
 
@@ -848,12 +899,11 @@ fun DelayedTime(
 fun delayedTimeText(pattern: Int, time: StopTime, plain: Color, args: List<String?> = listOf(null)): AnnotatedString {
     val display = LocalDelayDisplay.current
     val template = stringResource(pattern, *args.map { it ?: "\u0000" }.toTypedArray())
-    val about = stringResource(R.string.estimated_prefix)
     return buildAnnotatedString {
         template.forEach { char ->
             when {
                 char != '\u0000' -> append(char)
-                time.estimated -> appendEstimatedTime(about, time.actual)
+                time.estimated -> appendEstimatedTime(time.actual)
                 else -> appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain)
             }
         }
@@ -878,13 +928,16 @@ fun journeySpanText(journey: Journey, pattern: Int, plain: Color): AnnotatedStri
     val template = stringResource(pattern, "\u0000", "\u0001")
     val first = journey.legs.first()
     val last = journey.legs.last()
+    // A walk at either end is live as the ride it is timed from (see journeyDepartureLive).
+    val departureLive = io.github.jnbp.nextstop.data.journeyDepartureLive(journey)
+    val arrivalLive = io.github.jnbp.nextstop.data.journeyArrivalLive(journey)
     return buildAnnotatedString {
         template.forEach { char ->
             when {
                 char == '\u0000' && journey.cancelled -> append(journey.departure.clock())
                 char == '\u0001' && journey.cancelled -> append(journey.arrival.clock())
-                char == '\u0000' -> appendDelayedTime(display, first.departure, first.plannedDeparture, first.departureDelayMinutes, first.realtime, plain)
-                char == '\u0001' -> appendDelayedTime(display, last.arrival, last.plannedArrival, last.arrivalDelayMinutes, last.realtime, plain)
+                char == '\u0000' -> appendDelayedTime(display, first.departure, first.plannedDeparture, first.departureDelayMinutes, departureLive, plain)
+                char == '\u0001' -> appendDelayedTime(display, last.arrival, last.plannedArrival, last.arrivalDelayMinutes, arrivalLive, plain)
                 else -> append(char)
             }
         }
@@ -894,8 +947,11 @@ fun journeySpanText(journey: Journey, pattern: Int, plain: Color): AnnotatedStri
 /** The setting "show the stops of changes in the chart"; off, the gaps show only their minutes. */
 val LocalChartChangeStops = compositionLocalOf { false }
 
-/** The setting where the chart shows the total time of each journey (see ChartTotalTime). */
-val LocalChartTotalTime = compositionLocalOf { io.github.jnbp.nextstop.data.ChartTotalTime.Off }
+/**
+ * Where the chart shows the total time of each journey (see ChartTotalTime): always pinned to the
+ * top edge since rv130 (no longer a setting); a local only so a preview or test can draw another.
+ */
+val LocalChartTotalTime = compositionLocalOf { io.github.jnbp.nextstop.data.ChartTotalTime.PinnedTop }
 
 @Composable
 fun DepartureRow(
@@ -956,7 +1012,7 @@ fun DepartureRow(
                     RollingText(
                         value = time.toEpochSecond() / 60,
                         // A departure of another day says which day.
-                        text = if (time.berlinDate() == now.berlinDate()) time.clock() else dateTimeLabel(time),
+                        text = if (sameClockDay(time, now)) time.clock() else dateTimeLabel(time),
                         color = timeToneColor(timeTone(realtime && !separate, delayMinutes.toLong()), AppColors.Muted),
                         fontWeight = if (realtime) FontWeight.Bold else FontWeight.Normal,
                         fontSize = 12.sp,
@@ -1081,7 +1137,7 @@ private val MORE_DOT_GAP = 5.5.dp
 
 /**
  * The menu of a row without a ⋮ of its own (the stops between, #186): the row itself is the
- * visible control, a tap opens the menu and so does a long press (Joel's rule: nothing may be
+ * visible control, a tap opens the menu and so does a long press (the owner's rule: nothing may be
  * reachable by a long press alone). A screen reader offers both, named [label].
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -1202,72 +1258,143 @@ fun CountingText(
 private val SHEET_PULL = 36.dp
 
 /**
- * Content at the lower edge that can be put away: dragging it down, or a tap on its
- * handle, leaves only the handle, so what lies behind is free. Dragging the handle up, or
- * another tap, brings the content back.
+ * A sheet at the lower edge that can be put away: dragging it down, or a tap on its handle,
+ * leaves only the handle, so what lies behind is free. Dragging the handle up, or another tap,
+ * brings the content back. The handle is the sheet's top edge, inside its glass (as the sheet
+ * of the Live-Fahrt): while the sheet is dragged it moves with it, and put away the sheet
+ * shrinks to a small handle in the middle. [content] is the sheet's content, without a
+ * surface of its own.
+ *
+ * rv137: [edge] is applied where the sheet is drawn, its pull by the finger included, so what
+ * reports its edge (coversMapBottom) follows the sheet in every frame of a drag and of its going
+ * away or coming back. It goes and comes calmly (COURSE_SHEET_MILLIS, decelerating, no
+ * overshoot; at once without animations), and with [reportsRest] it tells CourseSheetRest where
+ * it will rest as soon as it starts to move, so the camera can go along in step.
  */
 @Composable
 fun CollapsibleBottom(
     collapsed: Boolean,
     onCollapsed: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    edge: Modifier = Modifier,
+    reportsRest: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    // How far the finger has pulled, in pixels; the content follows at half the pace.
+    // How far the finger has pulled, in pixels; the sheet follows at half the pace.
     var pull by remember { mutableFloatStateOf(0f) }
-    val threshold = with(LocalDensity.current) { SHEET_PULL.toPx() }
+    val density = LocalDensity.current
+    val threshold = with(density) { SHEET_PULL.toPx() }
     val handleLabel = stringResource(if (collapsed) R.string.sheet_show else R.string.sheet_hide)
-    Column(
-        modifier = modifier.draggable(
-            state = rememberDraggableState { delta -> pull += delta },
-            orientation = Orientation.Vertical,
-            onDragStopped = {
-                if (pull > threshold) onCollapsed(true) else if (pull < -threshold) onCollapsed(false)
-                // The content settles back with a spring.
-                animate(
-                    initialValue = pull,
-                    targetValue = 0f,
-                    animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
-                ) { value, _ -> pull = value }
-            },
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        GlassSurface(shape = RoundedCornerShape(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .semantics { contentDescription = handleLabel }
-                    .clickable { onCollapsed(!collapsed) }
-                    .size(width = 96.dp, height = 32.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(AppColors.Muted),
-                )
+    val animationsOn = rememberAnimationsOn()
+    // Where the sheet lies without the pull: [0] its lower edge, [1] its height put away, [2] its
+    // height with the content (each as last measured at rest), [3] until when (uptime) it moves.
+    val measured = remember { floatArrayOf(Float.NaN, Float.NaN, Float.NaN, 0f) }
+    val shownCollapsed by rememberUpdatedState(collapsed)
+    val handleHeight = with(density) { SHEET_HANDLE_HEIGHT.toPx() }
+    val shownAnimationsOn by rememberUpdatedState(animationsOn)
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val scope = rememberCoroutineScope()
+    // At rest only: the edge it rests at, and its height for the next move.
+    fun atRest(at: LayoutCoordinates) {
+        if (android.os.SystemClock.uptimeMillis() < measured[3] || !at.isAttached) return
+        val bounds = at.boundsInRoot()
+        measured[0] = bounds.bottom
+        measured[if (shownCollapsed) 1 else 2] = bounds.height
+        CourseSheetRest.resting(bounds.top)
+    }
+    fun move(collapse: Boolean) {
+        if (collapse == shownCollapsed) return
+        if (reportsRest) {
+            val away = measured[1].takeIf { !it.isNaN() } ?: handleHeight
+            CourseSheetRest.moving(sheetRestingTop(collapse, measured[0], away, measured[2]))
+            val settle = SystemAnimation.millis(COURSE_SHEET_MILLIS.toLong()) + 60L
+            measured[3] = (android.os.SystemClock.uptimeMillis() + settle).toFloat()
+            // Measured again once it rests, should no new placement come after that.
+            scope.launch {
+                kotlinx.coroutines.delay(settle + 20L)
+                placed[0]?.let { atRest(it) }
             }
         }
-        AnimatedVisibility(
-            visible = !collapsed,
-            enter = expandVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+        onCollapsed(collapse)
+    }
+    if (reportsRest) DisposableEffect(Unit) { onDispose { CourseSheetRest.clear() } }
+    val sheetSpec = courseSheetSpec<IntSize>(animationsOn)
+    Box(
+        modifier = modifier
+            .draggable(
+                state = rememberDraggableState { delta -> pull += delta },
+                orientation = Orientation.Vertical,
+                onDragStopped = {
+                    if (pull > threshold) move(true) else if (pull < -threshold) move(false)
+                    // The sheet settles back calmly, without a bounce (at once without animations).
+                    animate(
+                        initialValue = pull,
+                        targetValue = 0f,
+                        animationSpec = courseSheetSpec(shownAnimationsOn, COURSE_SHEET_SETTLE_BACK_MILLIS),
+                    ) { value, _ -> pull = value }
+                },
+            )
+            .then(
+                if (!reportsRest) {
+                    Modifier
+                } else {
+                    Modifier.onGloballyPositioned {
+                        placed[0] = it
+                        atRest(it)
+                    }
+                },
+            )
+            // The whole sheet, handle included, follows the finger: down freely, up a little. In
+            // the placement, so what reports its edge below goes along.
+            .offset { IntOffset(0, (pull * 0.5f).coerceAtLeast(-threshold * 0.5f).roundToInt()) }
+            .then(edge),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        GlassSurface(
+            modifier = Modifier
+                .then(if (collapsed) Modifier.width(SHEET_HANDLE_WIDTH) else Modifier.fillMaxWidth())
+                .animateContentSize(sheetSpec),
+            shape = RoundedCornerShape(if (collapsed) 16.dp else 32.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .graphicsLayer {
-                        val down = pull.coerceAtLeast(0f)
-                        translationY = down * 0.5f
-                        alpha = 1f - (down / (threshold * 3f)).coerceIn(0f, 0.6f)
-                    },
-            ) {
-                content()
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                // The whole width of the top edge is the handle, so it is easy to catch.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(SHEET_HANDLE_HEIGHT)
+                        .semantics { contentDescription = handleLabel }
+                        .clickable { move(!collapsed) }
+                        .testTag(UiTags.SHEET_HANDLE),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 36.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(AppColors.Muted.copy(alpha = 0.5f)),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = !collapsed,
+                    enter = expandVertically(courseSheetSpec(animationsOn)) + fadeIn(courseSheetSpec(animationsOn)),
+                    exit = shrinkVertically(courseSheetSpec(animationsOn)) + fadeOut(courseSheetSpec(animationsOn)),
+                ) {
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            alpha = 1f - (pull.coerceAtLeast(0f) / (threshold * 3f)).coerceIn(0f, 0.6f)
+                        },
+                    ) {
+                        content()
+                    }
+                }
             }
         }
     }
 }
+
+// The handle of a sheet: its height at the top edge, and the width of a sheet put away.
+private val SHEET_HANDLE_HEIGHT = 24.dp
+private val SHEET_HANDLE_WIDTH = 96.dp
 
 /**
  * A chip button. Active chips are white and opaque, inactive ones are glass.
@@ -1282,6 +1409,9 @@ fun ChoiceChip(
     description: String? = null,
     strong: Boolean = false,
     minHeight: Dp = 48.dp,
+    // The label with signs in it (see HereMark.kt) in place of [text], and what draws them.
+    rich: AnnotatedString? = null,
+    inline: Map<String, InlineTextContent> = emptyMap(),
 ) {
     val shape = RoundedCornerShape(24.dp)
     // A pressed chip gives way and springs back, with a light click (see Haptics).
@@ -1310,12 +1440,13 @@ fun ChoiceChip(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = text,
+            text = rich ?: AnnotatedString(text),
             color = if (active && strong) AppColors.OnBlue else AppColors.Ink,
             fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
             fontSize = 14.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            inlineContent = inline,
         )
     }
 }
@@ -1350,10 +1481,13 @@ fun WarningMark(modifier: Modifier = Modifier, size: Dp = 16.dp) {
     }
 }
 
+/** rv99: how wide the band of a warning is at the right edge of a block (see warningBand); a name in the block keeps clear of it. */
+internal val WARNING_BAND_WIDTH = 7.dp
+
 /** Thin orange stripes along the right edge of a ride block: this ride has a disruption notice. */
 fun Modifier.warningBand(): Modifier = drawWithContent {
     drawContent()
-    val band = 7.dp.toPx()
+    val band = WARNING_BAND_WIDTH.toPx()
     val left = size.width - band
     val step = 5.dp.toPx()
     clipRect(left = left, top = 0f, right = size.width, bottom = size.height) {
@@ -1399,7 +1533,12 @@ fun Modifier.stripes(color: Color, fromShare: () -> Float, step: Dp = 7.dp, widt
  * A tap unfolds them, so they do not push the journey itself down the page.
  */
 @Composable
-fun WarningSummary(warnings: List<Warning>, modifier: Modifier = Modifier) {
+fun WarningSummary(
+    warnings: List<Warning>,
+    modifier: Modifier = Modifier,
+    // rv120: "Ausblenden" under each notice unfolded (the page of a journey, see JourneyNotices); null: none.
+    onHide: ((Warning) -> Unit)? = null,
+) {
     if (warnings.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     val animate = rememberAnimationsOn()
@@ -1408,6 +1547,7 @@ fun WarningSummary(warnings: List<Warning>, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
             .background(AppColors.WarningContainer)
+            .testTag(UiTags.NOTICE_SUMMARY)
             .clickable { open = !open }
             .then(if (animate) Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)) else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1448,6 +1588,12 @@ fun WarningSummary(warnings: List<Warning>, modifier: Modifier = Modifier) {
                     if (warning.summary.isNotEmpty() && warning.text.isNotEmpty()) {
                         Text(text = linkedText(warning.text, AppColors.Blue), color = AppColors.Muted, fontSize = 13.sp)
                     }
+                    // r45fb: a notice put into the app's language: its own words behind "Original anzeigen".
+                    warning.original?.let { OriginalNoticeText(it) }
+                    // rv120 review: a remark that a run or stop is cancelled can never be hidden (see noticeHideable).
+                    if (onHide != null && io.github.jnbp.nextstop.data.noticeHideable(warning)) {
+                        NoticeActionLink(stringResource(R.string.rv120_notice_hide), UiTags.NOTICE_HIDE, onClick = { onHide(warning) })
+                    }
                 }
             }
         }
@@ -1483,7 +1629,7 @@ enum class Glyph {
     Back, Close, Gear, Star, StarFilled, Play, Swap, Plus, Minus, Locate, Search, Home, Work, Recent, Route, Map, Walk,
     Heart, Gym, School, Shop, Station, Navigate, Share, Calendar, Family, Friends, Party, Pin, Via, More, Bike,
     Paste, LiveShare, Message, Doctor, Food, Airport, Culture, Park, Hotel,
-    Alarm, Bolt, Flag, OpenFull,
+    Alarm, Bolt, Flag, OpenFull, Run, Transfer, Refresh, Import,
 }
 
 /** The icon a favourite place is drawn with. */
@@ -1601,6 +1747,46 @@ fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = AppCol
                 drawPath(polyline(0.51f, 0.64f, 0.67f, 0.8f, 0.83f, 0.64f), color, style = stroke)
             }
 
+            // "Anschluss" (2A, the owner 20.11.): two arrows the other way round, one over the other,
+            // lying (Swap stands, for "from" and "to").
+            Glyph.Transfer -> {
+                segment(0.18f, 0.34f, 0.8f, 0.34f)
+                drawPath(polyline(0.64f, 0.18f, 0.8f, 0.34f, 0.64f, 0.5f), color, style = stroke)
+                segment(0.82f, 0.66f, 0.2f, 0.66f)
+                drawPath(polyline(0.36f, 0.5f, 0.2f, 0.66f, 0.36f, 0.82f), color, style = stroke)
+            }
+
+            // "Andere Wege neu suchen" (2A): a ring open at the top, its end an arrow turning clockwise.
+            Glyph.Refresh -> {
+                val radius = w * 0.3f
+                val start = -80f
+                val sweep = 300f
+                drawArc(
+                    color,
+                    startAngle = start,
+                    sweepAngle = sweep,
+                    useCenter = false,
+                    topLeft = Offset(center.x - radius, center.y - radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    style = stroke,
+                )
+                val end = (start + sweep) * PI.toFloat() / 180f
+                val tip = Offset(center.x + radius * cos(end), center.y + radius * sin(end))
+                // Along the turn (clockwise on screen) and across it.
+                val along = Offset(-sin(end), cos(end))
+                val across = Offset(cos(end), sin(end))
+                val head = w * 0.16f
+                drawPath(
+                    Path().apply {
+                        moveTo(tip.x - along.x * head + across.x * head, tip.y - along.y * head + across.y * head)
+                        lineTo(tip.x, tip.y)
+                        lineTo(tip.x - along.x * head - across.x * head, tip.y - along.y * head - across.y * head)
+                    },
+                    color,
+                    style = stroke,
+                )
+            }
+
             Glyph.Plus -> {
                 segment(0.2f, 0.5f, 0.8f, 0.5f)
                 segment(0.5f, 0.2f, 0.5f, 0.8f)
@@ -1704,6 +1890,15 @@ fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = AppCol
                 drawPath(polyline(0.24f, 0.9f, 0.36f, 0.74f, 0.46f, 0.58f, 0.6f, 0.72f, 0.63f, 0.9f), color, style = stroke)
             }
 
+            // A running figure (as Material's "directions_run"): leaning forward, arms swung,
+            // the back leg stretched out behind, the front knee up.
+            Glyph.Run -> {
+                drawCircle(color, radius = w * 0.09f, center = Offset(w * 0.64f, w * 0.13f))
+                segment(0.58f, 0.31f, 0.45f, 0.57f)
+                drawPath(polyline(0.26f, 0.4f, 0.4f, 0.3f, 0.58f, 0.31f, 0.68f, 0.46f, 0.82f, 0.42f), color, style = stroke)
+                drawPath(polyline(0.14f, 0.66f, 0.3f, 0.74f, 0.45f, 0.57f, 0.64f, 0.68f, 0.6f, 0.9f), color, style = stroke)
+            }
+
             // A bicycle from the side: two wheels, the frame, saddle and handlebar.
             Glyph.Bike -> {
                 val thin = Stroke(width = w * 0.075f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -1764,6 +1959,13 @@ fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = AppCol
                 color,
                 style = stroke,
             )
+
+            // rv129share: "Reise importieren": an arrow coming down into an open tray.
+            Glyph.Import -> {
+                segment(0.5f, 0.14f, 0.5f, 0.58f)
+                drawPath(polyline(0.32f, 0.42f, 0.5f, 0.6f, 0.68f, 0.42f), color, style = stroke)
+                drawPath(polyline(0.16f, 0.58f, 0.16f, 0.82f, 0.84f, 0.82f, 0.84f, 0.58f), color, style = stroke)
+            }
 
             // Three dots joined by two lines: one end hands on to the other two.
             Glyph.Share -> {
@@ -2199,7 +2401,7 @@ fun LegBar(journey: Journey, modifier: Modifier = Modifier, labels: Boolean = fa
                 val leg = part.leg
                 with(density) {
                     when {
-                        leg != null -> measurer.measure(badgeLine(leg.line) ?: "?", labelStyle).size.width.toDp() + 12.dp +
+                        leg != null -> measurer.measure(rideBadge(leg.line, leg.product), labelStyle).size.width.toDp() + 12.dp +
                             (if (modeHint(leg.line, leg.product) != null) BAR_MODE_MARK_SIZE + 2.dp else 0.dp)
                         part.walkMinutes > 0 -> 34.dp
                         else -> 8.dp
@@ -2251,7 +2453,7 @@ fun LegBar(journey: Journey, modifier: Modifier = Modifier, labels: Boolean = fa
                             // The kind of vehicle where the name does not tell it (see modeHint).
                             modeHint(leg.line, leg.product)?.let { ModeMark(it, ink, BAR_MODE_MARK_SIZE) }
                             Text(
-                                text = badgeLine(leg.line) ?: "?",
+                                text = rideBadge(leg.line, leg.product),
                                 color = ink,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 13.sp,
@@ -2332,40 +2534,61 @@ data class PlaceTile(
 )
 
 /**
- * The header of a place tile: [title] (its glyph and name) at the start and [time] at the end
- * of one row where both fit whole; else the title keeps the whole width and the time goes
- * under it (see [tileTimeBelowTitle]). The title is measured once at its natural width, so
- * the choice costs nothing per frame.
+ * The travel time of a place tile at the end of its first row ("21′", from an hour on "2:37 h").
+ * It comes in with the journey, fading and taking its room softly; the last minutes stay while
+ * they go. A function of its own, so its AnimatedVisibility is not the one of a column scope
+ * around it (it would be refused inside the Box of the row).
  */
 @Composable
-private fun TileHeader(title: @Composable () -> Unit, time: @Composable () -> Unit) {
-    Layout(
-        contents = listOf(title, time),
-        modifier = Modifier.fillMaxWidth(),
-    ) { (titleParts, timeParts), constraints ->
-        val gap = 6.dp.roundToPx()
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val titlePlaceable = titleParts.firstOrNull()?.measure(loose)
-        val timePlaceables = timeParts.map { it.measure(loose) }
-        val titleWidth = titlePlaceable?.width ?: 0
-        val titleHeight = titlePlaceable?.height ?: 0
-        val timeWidth = timePlaceables.maxOfOrNull { it.width } ?: 0
-        val timeHeight = timePlaceables.maxOfOrNull { it.height } ?: 0
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else titleWidth + gap + timeWidth
-        val below = tileTimeBelowTitle(titleWidth, timeWidth, gap, width)
-        val height = when {
-            timeHeight == 0 -> titleHeight
-            below -> titleHeight + gap + timeHeight
-            else -> maxOf(titleHeight, timeHeight)
-        }.coerceIn(constraints.minHeight, constraints.maxHeight)
-        layout(width, height) {
-            if (below) {
-                titlePlaceable?.place(0, 0)
-                timePlaceables.forEach { it.place(0, titleHeight + gap) }
+private fun TileDuration(journey: Journey?, here: Boolean) {
+    val minutes = journey?.durationMinutes?.toInt()
+    val heldMinutes = remember { IntArray(1) }
+    if (minutes != null) heldMinutes[0] = minutes
+    val shownMinutes = heldMinutes[0]
+    AnimatedVisibility(
+        visible = minutes != null && !here,
+        // As before, when the time sat in the column of the tile.
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+    ) {
+        // From an hour on in hours and minutes ("2:23" and a small "h"), never one
+        // big number; read out in words ("2 Stunden 23 Minuten").
+        val clock = durationClock(shownMinutes.toLong())
+        Row(modifier = Modifier.speaks(spokenDuration(shownMinutes.toLong()))) {
+            if (clock != null) {
+                RollingText(
+                    value = shownMinutes.toLong(),
+                    text = clock,
+                    color = AppColors.Ink,
+                    fontSize = 22.sp,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                Text(
+                    text = stringResource(R.string.hours_unit),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .alignByBaseline()
+                        .padding(start = 3.dp),
+                )
             } else {
-                val rowHeight = maxOf(titleHeight, timeHeight)
-                titlePlaceable?.place(0, (rowHeight - titleHeight) / 2)
-                timePlaceables.forEach { it.place(width - it.width, (rowHeight - it.height) / 2) }
+                CountingText(
+                    value = shownMinutes,
+                    color = AppColors.Ink,
+                    fontSize = 22.sp,
+                    modifier = Modifier.alignByBaseline(),
+                )
+                // The prime of minutes hugs its number, at the number's size.
+                Text(
+                    text = stringResource(R.string.minutes_unit),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = unitSize(stringResource(R.string.minutes_unit), 12.sp, 22.sp),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .alignByBaseline()
+                        .padding(start = unitGap(stringResource(R.string.minutes_unit), 3.dp)),
+                )
             }
         }
     }
@@ -2428,73 +2651,35 @@ fun PlaceTileCard(tile: PlaceTile, modifier: Modifier = Modifier, onNaturalHeigh
                 },
                 verticalArrangement = Arrangement.spacedBy(7.dp),
             ) {
-                // The title has priority over the time: on a narrow tile the whole "Zuhause"
-                // stays, and the time moves under it (see TileHeader, tileTimeBelowTitle).
-                TileHeader(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            GlyphIcon(tile.glyph, size = 20.dp)
-                            Text(
-                                text = tile.title,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    },
-                ) {
-                    // The minutes come in with the journey, fading and taking their room softly; the
-                    // last ones stay while they go.
-                    val minutes = journey?.durationMinutes?.toInt()
-                    val heldMinutes = remember { IntArray(1) }
-                    if (minutes != null) heldMinutes[0] = minutes
-                    val shownMinutes = heldMinutes[0]
-                    AnimatedVisibility(visible = minutes != null && !tile.here) {
-                        // From an hour on in hours and minutes ("2:23" and a small "h"), never one
-                        // big number; read out in words ("2 Stunden 23 Minuten").
-                        val clock = durationClock(shownMinutes.toLong())
-                        Row(modifier = Modifier.speaks(spokenDuration(shownMinutes.toLong()))) {
-                            if (clock != null) {
-                                RollingText(
-                                    value = shownMinutes.toLong(),
-                                    text = clock,
-                                    color = AppColors.Ink,
-                                    fontSize = 22.sp,
-                                    modifier = Modifier.alignByBaseline(),
-                                )
-                                Text(
-                                    text = stringResource(R.string.hours_unit),
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .alignByBaseline()
-                                        .padding(start = 3.dp),
-                                )
-                            } else {
-                                CountingText(
-                                    value = shownMinutes,
-                                    color = AppColors.Ink,
-                                    fontSize = 22.sp,
-                                    modifier = Modifier.alignByBaseline(),
-                                )
-                                // The prime of minutes hugs its number, at the number's size.
-                                Text(
-                                    text = stringResource(R.string.minutes_unit),
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = unitSize(stringResource(R.string.minutes_unit), 12.sp, 22.sp),
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .alignByBaseline()
-                                        .padding(start = unitGap(stringResource(R.string.minutes_unit), 3.dp)),
-                                )
-                            }
+                // One fixed header (#99, "Option B"): the glyph at the start and the travel time at
+                // the end of the first row, always there, and the name on its own line under them.
+                // The first row keeps the height of the time even while there is none, so neither
+                // the time nor anything under it moves when it comes or goes.
+                Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        // Unseen, in the style of the time (see RollingText): holds the row at its height.
+                        Text(
+                            text = " ",
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            modifier = Modifier.alpha(0f).clearAndSetSemantics {},
+                        )
+                        GlyphIcon(tile.glyph, size = 20.dp, modifier = Modifier.align(Alignment.CenterStart))
+                        // Never over the glyph, however large the font.
+                        Box(modifier = Modifier.align(Alignment.CenterEnd).padding(start = 26.dp)) {
+                            TileDuration(journey = journey, here = tile.here)
                         }
                     }
+                    Text(
+                        text = tile.title,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        lineHeight = 18.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 // The journey, its shimmering placeholder or a note: a change between them cross-fades
                 // instead of switching; a newer journey in place of the last one just updates.
@@ -2611,7 +2796,7 @@ val LocalStopMenuHost = compositionLocalOf<StopMenuHost?> { null }
 
 /**
  * The small menu of a stop: "Von hier", "Hierhin", "Abfahrten hier", "Auf der Karte zeigen",
- * "Auf den Startbildschirm", "Als Lieblingshaltestelle" (see stopMenuEntries). It closes itself
+ * "In Google Maps öffnen", "Auf den Startbildschirm", "Als Lieblingshaltestelle" (see stopMenuEntries). It closes itself
  * after a choice. [omit] leaves out what the place it opens from offers on its own. With the
  * [place] given, the favourite entry says whether it is one already (see LocalStopMenuHost).
  */
@@ -2631,12 +2816,14 @@ fun StopMenu(
     val favoriteOk = host != null && place != null && place.kind == PlaceKind.Stop
     val favorite = favoriteOk && host!!.favoriteIds.contains(place!!.id)
     DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-        stopMenuEntries(pinnable, favoriteOk, omit).forEach { action ->
+        // rv146: "In Google Maps öffnen" where the stop's position is known.
+        stopMenuEntries(pinnable, favoriteOk, omit, googleMaps = place?.position != null).forEach { action ->
             val label = when (action) {
                 StopAction.From -> R.string.from_here
                 StopAction.To -> R.string.to_here
                 StopAction.Departures -> R.string.departures_here
                 StopAction.Map -> R.string.show_on_map
+                StopAction.GoogleMaps -> R.string.r146_open_in_google_maps
                 StopAction.Pin -> R.string.pin_to_home
                 StopAction.Favorite -> if (favorite) R.string.r6_stop_favorite_remove else R.string.r6_stop_favorite_add
             }
@@ -2646,6 +2833,7 @@ fun StopMenu(
                     onDismiss()
                     onAction(action)
                 },
+                modifier = if (action == StopAction.GoogleMaps) Modifier.testTag(UiTags.STOP_MENU_GOOGLE_MAPS) else Modifier,
             )
         }
     }
@@ -2735,6 +2923,8 @@ private fun SegmentRow(
     first: Int = 0,
     // The parts all as high as the highest (in a grid, where one label may wrap).
     even: Boolean = false,
+    // How the parts share the width of the row (see segmentWeights); null: as [fill] says.
+    weights: List<Float>? = null,
     shapeOf: (Int) -> Shape = { index ->
         when (index) {
             0 -> RoundedCornerShape(24.dp, 8.dp, 8.dp, 24.dp)
@@ -2759,7 +2949,11 @@ private fun SegmentRow(
                 label = "segmentInk",
             )
             Box(
-                modifier = (if (fill) Modifier.weight(1f) else Modifier)
+                modifier = when {
+                    weights != null -> Modifier.weight(weights[index])
+                    fill -> Modifier.weight(1f)
+                    else -> Modifier
+                }
                     .then(if (even) Modifier.fillMaxHeight() else Modifier)
                     .clip(shape)
                     .background(background)
@@ -2812,15 +3006,28 @@ private fun WrappingSegments(
                 measurer.measure(label, style.merge(TextStyle(fontSize = fontSize, fontWeight = FontWeight.Bold)), maxLines = 1).size.width
             }
         }
+        val padding = with(density) { (if (fill || count > 3) 4.dp else 14.dp).roundToPx() }
+        val gap = with(density) { 3.dp.roundToPx() }
         val layout = segmentLayout(
             labelWidths = widths,
             available = constraints.maxWidth,
-            padding = with(density) { (if (fill || count > 3) 4.dp else 14.dp).roundToPx() },
-            gap = with(density) { 3.dp.roundToPx() },
+            padding = padding,
+            gap = gap,
             evenly = fill,
         )
         when (layout) {
-            SegmentLayout.Row -> SegmentRow(labels, selected, onSelect, Modifier.fillMaxWidth(), minHeight, ground, fill, twoLines = false)
+            // Side by side the parts take the whole width of the row, alike where they fit so.
+            SegmentLayout.Row -> SegmentRow(
+                labels = labels,
+                selected = selected,
+                onSelect = onSelect,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = minHeight,
+                ground = ground,
+                fill = fill,
+                twoLines = false,
+                weights = if (fill) null else segmentWeights(widths, constraints.maxWidth, padding, gap),
+            )
             SegmentLayout.Grid -> Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 labels.chunked(2).forEachIndexed { row, pair ->
                     val lastRow = row == (count - 1) / 2
@@ -2946,6 +3153,8 @@ fun PlaceSymbols(place: Stop, modifier: Modifier = Modifier, size: Dp = 22.dp) {
             PlaceKind.Poi -> PoiSymbol(size)
             PlaceKind.Address -> DotSymbol(AppColors.Muted, size)
             PlaceKind.Stop -> {
+                // rv99: the products as found; the sign of each provider's own stop is applied where
+                // it is read (signedProducts), so a row joined from "S X" and "U X" nearby keeps both.
                 val products = place.products
                 val suburban = "suburban" in products
                 val subway = "subway" in products
@@ -3018,9 +3227,10 @@ private fun DotSymbol(color: Color, size: Dp) {
 /**
  * The switch of the mode "Every minute counts" of a search or a trip: a pill with a small
  * switch in it, so its state reads at a glance and it does not pass for a plain button. Off it
- * is pale glass with a grey switch; on it fills blue and the knob slides over. No rim: as all
- * glass in the app it stands out by brightness alone. A tap toggles it; to accessibility
- * services it is a switch ([Role.Switch]) with its state.
+ * is glass with a grey switch and the same 1 dp rim as its neighbours in the chip row
+ * ([ChoiceChip], [FreshnessChip]); on it fills blue, the rim turns blue with it and the knob
+ * slides over. A tap toggles it; to accessibility services it is a switch ([Role.Switch]) with
+ * its state.
  */
 @Composable
 fun EveryMinuteChip(active: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier, minHeight: Dp = 48.dp) {
@@ -3041,6 +3251,8 @@ fun EveryMinuteChip(active: Boolean, onToggle: (Boolean) -> Unit, modifier: Modi
         label = "everyMinuteTrack",
     )
     val knob by animateColorAsState(if (active) AppColors.Blue else AppColors.Card, Motion.quick(), label = "everyMinuteKnob")
+    // rv171: the rim of the other chips of the row, so off it looks like them; blue when on.
+    val rim by animateColorAsState(everyMinuteRim(active, offRim = glassRim(), onRim = AppColors.Blue), Motion.quick(), label = "everyMinuteRim")
     val knobOffset by animateDpAsState(
         if (active) EVERY_MINUTE_TRACK_WIDTH - EVERY_MINUTE_KNOB - 2.dp else 2.dp,
         Motion.quick(),
@@ -3052,6 +3264,7 @@ fun EveryMinuteChip(active: Boolean, onToggle: (Boolean) -> Unit, modifier: Modi
             .clip(shape)
             .then(glassGround())
             .background(fill)
+            .border(1.dp, rim, shape)
             .toggleable(
                 value = active,
                 interactionSource = interactions,
@@ -3095,6 +3308,9 @@ fun EveryMinuteChip(active: Boolean, onToggle: (Boolean) -> Unit, modifier: Modi
         )
     }
 }
+
+/** rv171: the rim of the pill of "Every minute counts": the glass rim of its neighbours when off, blue when on. */
+internal fun everyMinuteRim(active: Boolean, offRim: Color, onRim: Color): Color = if (active) onRim else offRim
 
 // The size of the small switch in the pill of "Every minute counts".
 private val EVERY_MINUTE_TRACK_WIDTH = 28.dp

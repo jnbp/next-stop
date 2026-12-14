@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv105_area_loaded">%1$d von %2$d Regionen geladen</string>
+    <string name="rv105_area_all_in_list">Alle %1$d Regionen stehen in der Liste der Länder.</string>
+</resources>

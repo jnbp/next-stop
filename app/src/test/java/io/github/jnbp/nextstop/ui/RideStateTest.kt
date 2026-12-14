@@ -121,7 +121,7 @@ class RideStateTest {
 
     @Test
     fun onTheBusAheadOfItsLiveTimeTheArrivalComesFromThePosition() {
-        // 09:45 (Joel's screenshot): 2 km before the end at 15 m/s, the live time still says 10:20.
+        // 09:45 (the owner's screenshot): 2 km before the end at 15 m/s, the live time still says 10:20.
         val now = at("09:45")
         val fix = PositionFix(withLiveTram.id, 0, FixKind.OnRide, 1_500.0, 2_000.0, -1, 0L, speed = 15f)
         val state = rideState(withLiveTram, now, fix)

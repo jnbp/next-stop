@@ -211,3 +211,24 @@ fun flixLineName(name: String, product: String): String {
         else -> name
     }
 }
+
+/**
+ * rv99: the products of the stop [name] as its signs show them. A name with the sign of its
+ * network in front says which of S-Bahn and U-Bahn stop there ("U Alt-Tegel": the U-Bahn only;
+ * "S+U": both); a provider (or two merged, see mergeStops) may still list the other one for a
+ * station of another name nearby. Where the name has a sign and the product of that sign is
+ * among [products], the product the sign leaves out goes; otherwise [products] as they are.
+ */
+fun signedProducts(name: String, products: Set<String>): Set<String> {
+    val sign = NETWORK_SIGN.find(name.trim())?.groupValues?.get(1) ?: return products
+    val suburban = 'S' in sign
+    val subway = 'U' in sign
+    if ((suburban && "suburban" !in products) || (subway && "subway" !in products)) return products
+    var shown = products
+    if (!suburban) shown = shown - "suburban"
+    if (!subway) shown = shown - "subway"
+    return shown
+}
+
+// The sign of the network in front of a stop's name: "S+U ", "S ", "U ".
+private val NETWORK_SIGN = Regex("^(S\\+U|S|U)\\s")

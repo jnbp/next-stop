@@ -10,6 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -41,10 +52,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.OffsetDateTime
+import java.time.ZoneId
+import io.github.jnbp.nextstop.data.StopZones
+import io.github.jnbp.nextstop.data.zonedPick
 import java.time.ZoneOffset
-import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import io.github.jnbp.nextstop.R
@@ -56,8 +68,27 @@ import io.github.jnbp.nextstop.ui.theme.AppColors
  */
 data class TimeChoice(val time: OffsetDateTime, val arrival: Boolean = false)
 
-/** The day this moment falls on in Berlin, where all times of the app are shown. */
+/** The day this moment falls on in Berlin. */
 fun OffsetDateTime.berlinDate(): LocalDate = atZoneSameInstant(BERLIN).toLocalDate()
+
+/**
+ * rv106: true when [time] falls on the same day as [now] on the clocks [time] is shown in (its
+ * stop's, see StopTimeZones.kt): a departure in Tokyo is "today" by Tokyo's calendar. At home,
+ * where both carry Berlin's offset, the same as comparing [berlinDate]s.
+ */
+fun sameClockDay(time: OffsetDateTime, now: OffsetDateTime, device: ZoneId = ZoneId.systemDefault()): Boolean {
+    // The zone with its rules, not the bare offset of [time]: in the night the clocks change,
+    // [now] and [time] carry different offsets of one zone (00:30 +02:00 and 23:30 +01:00 on
+    // 25 October are one day in Berlin). The phone's or Berlin's zone where it fits, else the one
+    // known for that offset abroad.
+    val instant = time.toInstant()
+    val zone: ZoneId = when (time.offset) {
+        device.rules.getOffset(instant) -> device
+        BERLIN.rules.getOffset(instant) -> BERLIN
+        else -> io.github.jnbp.nextstop.data.zoneForOffset(time, device)
+    }
+    return time.atZoneSameInstant(zone).toLocalDate() == now.atZoneSameInstant(zone).toLocalDate()
+}
 
 /** Short weekday, day and month in the order and spelling of the device language. */
 fun LocalDate.dayLabel(): String {
@@ -73,7 +104,7 @@ fun LocalDate.dayLabel(): String {
 /** Day and clock time of a moment, such as "Thu 12 Nov, 08:30". */
 @Composable
 fun dateTimeLabel(time: OffsetDateTime): String =
-    stringResource(R.string.date_and_clock, time.berlinDate().dayLabel(), time.clock())
+    stringResource(R.string.date_and_clock, time.toLocalDate().dayLabel(), time.clock())
 
 /** The chip that shows the time a search runs for and opens the sheet to change it. */
 @Composable
@@ -83,14 +114,47 @@ fun TimeChip(choice: TimeChoice?, onClick: () -> Unit, modifier: Modifier = Modi
         choice.arrival -> stringResource(R.string.time_arrive_by, dateTimeLabel(choice.time))
         else -> dateTimeLabel(choice.time)
     }
+    // rv166: a clock in front of the time ("Jetzt" alone did not read as something to tap), a
+    // flag for an arrival time; read out as what a tap does.
+    val glyph = timeChipGlyph(choice)
+    val rich = remember(label) { timeChipText(label) }
     ChoiceChip(
         text = label,
         active = choice != null,
         onClick = onClick,
         modifier = modifier,
-        description = stringResource(R.string.time_chip, label),
+        description = stringResource(if (choice?.arrival == true) R.string.time_chip_arrival else R.string.time_chip_departure, label),
         minHeight = minHeight,
+        rich = rich,
+        inline = timeChipInline(glyph, AppColors.Ink),
     )
+}
+
+internal const val TIME_MARK = "time"
+
+/** rv166: the sign in front of the time: a clock, or a flag when the journey must arrive by it. */
+internal fun timeChipGlyph(choice: TimeChoice?): Glyph = if (choice?.arrival == true) Glyph.Flag else Glyph.Recent
+
+/** rv166: [label] behind the sign of the time chip (inline content [TIME_MARK], read as nothing). */
+internal fun timeChipText(label: String): AnnotatedString = buildAnnotatedString {
+    appendInlineContent(TIME_MARK, " ")
+    append(label)
+}
+
+@Composable
+private fun timeChipInline(glyph: Glyph, color: Color): Map<String, InlineTextContent> {
+    val size = with(LocalDensity.current) { 14.sp.toDp() }
+    return remember(glyph, color, size) {
+        mapOf(
+            TIME_MARK to InlineTextContent(
+                Placeholder(width = 1.4.em, height = 1.em, placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter),
+            ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                    GlyphIcon(glyph, color = color, size = size)
+                }
+            },
+        )
+    }
 }
 
 /**
@@ -105,8 +169,15 @@ fun TimeSheet(
     onApply: (TimeChoice?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val opened = remember { OffsetDateTime.now().atZoneSameInstant(BERLIN) }
-    val start = remember { current?.time?.atZoneSameInstant(BERLIN) ?: opened }
+    // The clock of the sheet is the origin's: of the place the journey search starts at, or of
+    // the stop whose departures are shown (only the journey search can ask for an arrival);
+    // the phone's where that is not known (r53; it was Berlin's for every place before).
+    val zone = remember {
+        val device = ZoneId.systemDefault()
+        if (allowArrival) StopZones.journeyZone(device) else StopZones.departuresZone(device)
+    }
+    val opened = remember { OffsetDateTime.now().atZoneSameInstant(zone) }
+    val start = remember { current?.time?.atZoneSameInstant(zone) ?: opened }
     val today = opened.toLocalDate()
     var arrival by remember { mutableStateOf(allowArrival && current?.arrival == true) }
     var date by remember { mutableStateOf(start.toLocalDate()) }
@@ -123,7 +194,9 @@ fun TimeSheet(
         GlassSurface(shape = RoundedCornerShape(32.dp)) {
             // The clock face is tall: on a small screen the sheet scrolls.
             Column(
+                // A dialog is a window of its own: its tags too for the UI walkthrough (see UiTags).
                 modifier = Modifier
+                    .uiTagsAsIds()
                     .verticalScroll(rememberScrollState())
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -144,7 +217,7 @@ fun TimeSheet(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    SheetChip(text = stringResource(R.string.time_now), onClick = { onApply(null) })
+                    SheetChip(text = stringResource(R.string.time_now), onClick = { onApply(null) }, tag = UiTags.TIME_NOW)
                     SheetChip(
                         text = stringResource(R.string.time_plus_quarter),
                         onClick = { onApply(TimeChoice(fullMinute(OffsetDateTime.now().plusMinutes(15)), arrival)) },
@@ -152,12 +225,13 @@ fun TimeSheet(
                     SheetChip(
                         text = stringResource(R.string.time_plus_hour),
                         onClick = { onApply(TimeChoice(fullMinute(OffsetDateTime.now().plusHours(1)), arrival)) },
+                        tag = UiTags.TIME_PLUS_HOUR,
                     )
                     SheetChip(
                         text = stringResource(R.string.time_tomorrow_morning),
                         onClick = {
-                            val tomorrow = OffsetDateTime.now().berlinDate().plusDays(1)
-                            onApply(TimeChoice(berlinTime(tomorrow, 8, 0), arrival))
+                            val tomorrow = OffsetDateTime.now().atZoneSameInstant(zone).toLocalDate().plusDays(1)
+                            onApply(TimeChoice(zonedPick(tomorrow, 8, 0, zone), arrival))
                         },
                     )
                 }
@@ -172,7 +246,7 @@ fun TimeSheet(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(28.dp))
                         .background(AppColors.Blue)
-                        .clickable { onApply(TimeChoice(berlinTime(date, clockState.hour, clockState.minute), arrival)) }
+                        .clickable { onApply(TimeChoice(zonedPick(date, clockState.hour, clockState.minute, zone), arrival)) }
                         .defaultMinSize(minHeight = 56.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -229,9 +303,10 @@ fun TimeSheet(
 
 /** A chip inside the sheet; grey, because glass does not show on the light sheet. */
 @Composable
-private fun SheetChip(text: String, onClick: () -> Unit) {
+private fun SheetChip(text: String, onClick: () -> Unit, tag: String? = null) {
     Box(
         modifier = Modifier
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(RoundedCornerShape(20.dp))
             .background(AppColors.Chip)
             .clickable(onClick = onClick)
@@ -248,9 +323,5 @@ private fun SheetChip(text: String, onClick: () -> Unit) {
         )
     }
 }
-
-/** A day and a clock time in Berlin as a moment. */
-private fun berlinTime(date: LocalDate, hour: Int, minute: Int): OffsetDateTime =
-    ZonedDateTime.of(date, LocalTime.of(hour, minute), BERLIN).toOffsetDateTime()
 
 private fun fullMinute(time: OffsetDateTime): OffsetDateTime = time.withSecond(0).withNano(0)

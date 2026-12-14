@@ -17,6 +17,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -39,6 +41,9 @@ enum class DataSource(val key: String, val prefix: String, val area: ((Double, D
  * authorization that public-transport-enabler sends (JSON, as {"type":"AID","aid":"…"}); both
  * are kept on the device only. [builtInVbbAccessId] is the VBB key built into the app (see
  * BuiltInKeys), used while the user has entered none; it is never stored with the settings.
+ * [vbbBaseUrl] is the system of the VBB API the build asks (see VbbHafasSource); a system for
+ * development (the VBB's demo system, see [isVbbTestSystem]) is asked only with [vbbTestOn],
+ * the switch "VBB (offiziell, Testsystem)", so a built-in id alone never changes what answers.
  */
 data class SourceChoice(
     val order: List<Backend> = Backend.entries,
@@ -46,7 +51,13 @@ data class SourceChoice(
     val vbbAccessId: String = "",
     val pteAuthorization: String = "",
     val builtInVbbAccessId: String = "",
+    val vbbBaseUrl: String = VbbHafasSource.PRODUCTION_URL,
+    val vbbTestOn: Boolean = false,
 ) {
+    /** True when the VBB API of this build is a system for development (see [isVbbTestSystem]). */
+    val vbbTestSystem: Boolean
+        get() = isVbbTestSystem(vbbBaseUrl)
+
     /** The VBB key in use: the one entered, else the built-in one. */
     val vbbKey: String
         get() = effectiveKey(vbbAccessId, builtInVbbAccessId)
@@ -57,7 +68,7 @@ data class SourceChoice(
 
     /** True when [backend] has what it needs to be asked. */
     fun configured(backend: Backend): Boolean = when (backend) {
-        Backend.Vbb -> vbbKey.isNotBlank()
+        Backend.Vbb -> vbbKey.isNotBlank() && (!vbbTestSystem || vbbTestOn)
         Backend.Pte -> PteSource.INCLUDED && pteAuthorization.isNotBlank()
         Backend.Bvg, Backend.Transitous -> true
     }
@@ -82,7 +93,7 @@ data class SourceChoice(
         val DEFAULT_ENABLED: Set<Backend> = Backend.entries.toSet()
     }
 
-    /** True when a provider in use has data for a position: a local one in its area, a wide one (Transitous) all over Europe. */
+    /** True when a provider in use has data for a position: a local one in its area, a wide one (Transitous) wherever it has feeds (inWideArea). */
     fun covers(latitude: Double, longitude: Double): Boolean =
         active.any { source -> source.area?.invoke(latitude, longitude) ?: inWideArea(latitude, longitude) }
 }
@@ -92,12 +103,14 @@ fun inGermany(latitude: Double, longitude: Double): Boolean =
     latitude in 47.2..55.1 && longitude in 5.8..15.1
 
 /**
- * True inside a rough box around Europe, the area of the wide providers (Transitous has data
- * for much of Europe; how good it is differs by country). The app is made for Germany: the
- * offline station data (lifts, entrances, positions, walks) exists only there.
+ * True in the area of the wide providers: Transitous, which has timetable data in about a
+ * hundred countries on every continent (how good it is differs by country). Europe counts as a
+ * whole as before rv106 ([inEurope]); beyond it the countries of Transitous's feed list
+ * ([inTransitousReach], see WorldReach.kt). The offline station data (lifts, entrances,
+ * positions, walks) exists only where a region pack is.
  */
 fun inWideArea(latitude: Double, longitude: Double): Boolean =
-    latitude in 34.0..71.5 && longitude in -25.0..45.0
+    inEurope(latitude, longitude) || inTransitousReach(latitude, longitude)
 
 /**
  * Picks the provider for each request from the ones in use (see [SourceChoice]): a local one
@@ -120,6 +133,10 @@ class RoutingSource(
     private val health: SourceHealth = SourceHealth.shared,
     /** False for work in the background (widgets, the disruption check): no HAFAS lookups of names there (#271). */
     private val kindLookups: Boolean = true,
+    /** The client of each family in place of the real ones; for the timing harness and tests (rv82). */
+    private val clients: ((DataSource) -> TransitSource?)? = null,
+    /** rv138: how the provider families fared lately (see ProviderBreaker). */
+    private val breaker: ProviderBreaker = ProviderBreaker.shared,
 ) : TransitSource {
     // The client of the Berlin server, made anew when its address changes.
     @Volatile
@@ -132,6 +149,9 @@ class RoutingSource(
             return BvgRestSource(url).also { bvgClient = url to it }
         }
     private val transitous = TransitousSource(userAgent)
+
+    // rv82: Transitous is asked without a chain that cuts it: every request of it has an end (see CappedSource).
+    private val transitousCapped = CappedSource(transitous)
     private val photon = PhotonSearch()
 
     // The clients of the backends with an access key, made anew when the key changes.
@@ -141,15 +161,17 @@ class RoutingSource(
     @Volatile
     private var pteClient: Pair<String, PteSource>? = null
 
-    private fun vbb(accessId: String): VbbHafasSource =
-        vbbClient?.takeIf { it.first == accessId }?.second ?: VbbHafasSource(accessId).also { vbbClient = accessId to it }
+    private fun vbb(accessId: String, baseUrl: String): VbbHafasSource {
+        val key = "$baseUrl|$accessId"
+        return vbbClient?.takeIf { it.first == key }?.second ?: VbbHafasSource(accessId, baseUrl).also { vbbClient = key to it }
+    }
 
     private fun pte(authorization: String): PteSource =
         pteClient?.takeIf { it.first == authorization }?.second
             ?: PteSource(authorization).also { pteClient = authorization to it }
 
     private fun backendClient(backend: Backend, choice: SourceChoice): TransitSource = when (backend) {
-        Backend.Vbb -> vbb(choice.vbbKey)
+        Backend.Vbb -> vbb(choice.vbbKey, choice.vbbBaseUrl)
         Backend.Bvg -> bvg
         Backend.Pte -> pte(choice.pteAuthorization.trim())
         Backend.Transitous -> transitous
@@ -165,9 +187,12 @@ class RoutingSource(
     // The names of long-distance trains of Transitous checked against the regional HAFAS (#271, see RideKinds).
     private val kindCheck = RideKindCheck(vbbFamily) { kindLookups && DataSource.Bvg in choice().active }
 
-    /** [page] with the kinds of its long-distance trains as HAFAS knows them, where it came from Transitous (see RideKindCheck). */
+    /**
+     * [page] with the kinds of its long-distance trains as HAFAS knows them, where it came from
+     * Transitous (see RideKindCheck), and the freshest live times of the realtime overlays (see RealtimeOverlays).
+     */
     private fun withKinds(source: DataSource, page: JourneyPage): JourneyPage =
-        if (source != DataSource.Transitous) page else page.copy(journeys = kindCheck.journeys(page.journeys))
+        if (source != DataSource.Transitous) page else page.copy(journeys = kindCheck.journeys(RealtimeOverlays.journeys(page.journeys, fetched = true)))
 
     /**
      * Where the user is, or the middle of the map: the search for places puts those nearby
@@ -183,6 +208,14 @@ class RoutingSource(
      */
     @Volatile
     var searchRegion: Pair<Double, Double>? = null
+
+    /**
+     * rv106: a place the open search is about, set by the search panel while it is open: the
+     * other end of the journey being planned, or the middle of the map searched on. Only one far
+     * abroad of the user's region takes its place (see searchRegionWith).
+     */
+    @Volatile
+    var searchAnchor: Pair<Double, Double>? = null
 
     // The other stops of a station complex found by a search, by the id of the stop shown for
     // it: the tram and bus stops beside a rail station, or the same station of another provider.
@@ -201,15 +234,27 @@ class RoutingSource(
      * of Transitous, looked up once from the stops around it (a request kept for a while).
      */
     private suspend fun foreignTwinMembers(stopId: String): List<String> {
+        if (!twinLookupWanted(stopId)) return emptyList()
         val stop = seenStops[stopId] ?: return emptyList()
-        if (sourceOf(stopId) != DataSource.Transitous || "express" !in stop.products) return emptyList()
         if (!twinChecked.add(stopId)) return emptyList()
         val at = stop.position ?: return emptyList()
         val around = attempt { nearbyStops(at.first, at.second, TWIN_NEARBY_STOPS) }.getOrDefault(emptyList())
         val twins = foreignTwinsOf(stop, around).map { it.id }
-        if (twins.isNotEmpty()) joinComplex(stopId, twins)
+        if (twins.isNotEmpty()) {
+            twinIds.addAll(twins)
+            joinComplex(stopId, twins)
+        }
         return twins
     }
+
+    /** True when [stopId] is a long-distance station of Transitous not yet looked at for twins (see foreignTwinMembers); no request. */
+    private fun twinLookupWanted(stopId: String): Boolean {
+        val stop = seenStops[stopId] ?: return false
+        return sourceOf(stopId) == DataSource.Transitous && "express" in stop.products && stopId !in twinChecked
+    }
+
+    // The twins of other feeds found so far: extras of their station's board, not waited for (rv82).
+    private val twinIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // The answer of a provider other than Transitous to the latest query, by provider and query: the
     // search and the search for far stations, asked at once, share one request (see sharedHits).
@@ -225,7 +270,9 @@ class RoutingSource(
         // Only the latest query of each provider is kept.
         providerHits.keys.removeIf { it != key && it.startsWith(prefix) }
         return try {
-            client(source).searchStops(query, results).also { fresh.complete(it) }
+            // rv138 review: noted by the breaker here, by the one who asked: one who waits for the same
+            // request must not count its failure a second time, nor the cancelled one's as a failure.
+            noted(source) { client(source).searchStops(query, results) }.also { fresh.complete(it) }
         } catch (e: Throwable) {
             providerHits.remove(key, fresh)
             // One who waits for it is not cancelled with the one who asked: a plain failure for it.
@@ -247,18 +294,19 @@ class RoutingSource(
     /** True when a provider in use has data for a position. */
     fun covers(latitude: Double, longitude: Double): Boolean = choice().covers(latitude, longitude)
 
-    private fun client(source: DataSource): TransitSource = when (source) {
+    private fun client(source: DataSource): TransitSource = clients?.invoke(source) ?: when (source) {
         DataSource.Bvg -> vbbFamily
-        DataSource.Transitous -> transitous
+        DataSource.Transitous -> transitousCapped
     }
 
     override suspend fun nearbyStops(latitude: Double, longitude: Double, results: Int): List<Stop> {
         val source = sourceAt(latitude, longitude)
+        fun standInFor() = choice().active.firstOrNull { it != source && coversPosition(it, latitude, longitude) }
         return try {
-            reached(source) { client(source).nearbyStops(latitude, longitude, results) }.map { signed(source, it) }
+            reached(source) { briefWhileFailing(source, standInFor() != null) { client(source).nearbyStops(latitude, longitude, results) } }.map { signed(source, it) }
         } catch (e: SourceUnreachableException) {
             // Another family in use that covers the place stands in, with its own stops.
-            val standIn = choice().active.firstOrNull { it != source && coversPosition(it, latitude, longitude) } ?: throw e
+            val standIn = standInFor() ?: throw e
             val stops = reached(standIn) { client(standIn).nearbyStops(latitude, longitude, results) }.map { signed(standIn, it) }
             noteStandIn(standIn)
             stops
@@ -274,77 +322,97 @@ class RoutingSource(
     }
 
     private fun coversPosition(source: DataSource, latitude: Double, longitude: Double): Boolean =
-        source.area?.invoke(latitude, longitude) ?: inWideArea(latitude, longitude)
+        SourcePolicy.covers(source, latitude, longitude)
 
     override suspend fun nearestPlace(latitude: Double, longitude: Double): Stop? {
         val source = sourceAt(latitude, longitude)
         return client(source).nearestPlace(latitude, longitude)?.let { marked(source, it) }
     }
 
-    override suspend fun searchStops(query: String, results: Int): List<Stop> = coroutineScope {
+    override suspend fun searchStops(query: String, results: Int): List<Stop> = searchStopsEarly(query, results, null)
+
+    /**
+     * The places for [query]: all providers in use at once, and OpenStreetMap (Photon) for the
+     * points of interest and addresses they lack; one that fails leaves the results of the others.
+     * rv79: only the providers that cover the region of the search are waited for in full (see
+     * [gatherAnswers]); a provider far from its area (the BVG in Dresden) and Photon add what they
+     * have by then and a short grace after, and [early] gets the results of the awaited ones at
+     * once while the others are still on their way.
+     */
+    override suspend fun searchStopsEarly(query: String, results: Int, early: (suspend (List<Stop>) -> Unit)?): List<Stop> {
         val near = searchNear
-        val region = near ?: searchRegion
+        val region = searchRegionWith(near ?: searchRegion, searchAnchor)
         // Transitous and Photon are asked for places near the region first.
         transitous.searchBias = region
-        // All providers in use are asked at once, and OpenStreetMap (Photon) for the points of
-        // interest and addresses they lack; one that fails leaves the results of the others.
-        val asked = choice().active.map { source ->
-            source to async {
-                attempt {
-                    val found = if (source == DataSource.Transitous) {
-                        client(source).searchStops(query, results)
-                    } else {
-                        sharedHits(source, query, results)
-                    }
-                    found.map { signed(source, it) }
+        val active = choice().active
+        val covering = active.filter { source -> region == null || coversPosition(source, region.first, region.second) }
+        val tasks: List<GatherTask<String, List<Stop>>> = active.map { source ->
+            // rv138: a provider whose breaker is open is not waited for in full where another covering one is.
+            val awaited = source in covering && (!breaker.open(source) || covering.none { it != source && !breaker.open(it) })
+            GatherTask(source.key, awaited = awaited) {
+                // sharedHits notes the outcome itself, once per request sent (rv138 review).
+                val found = if (source == DataSource.Transitous) {
+                    noted(source) { client(source).searchStops(query, results) }
+                } else {
+                    sharedHits(source, query, results)
                 }
+                found.map { signed(source, it) }
             }
+        } + GatherTask(OSM_KEY, awaited = false) { photon.search(query, near, results, bias = region) }
+        val chosen = choice()
+        // Merging and ranking off the main thread, which the search field asks from (#109).
+        suspend fun merged(answers: Map<String, Result<List<Stop>>>): Pair<List<Stop>, Map<String, List<String>>> =
+            withContext(Dispatchers.Default) {
+                val joined = mutableMapOf<String, List<String>>()
+                val found = active.map { it to answers.getValue(it.key) }
+                mergeSearch(query, found, answers.getValue(OSM_KEY), results, near, region, { latitude, longitude -> chosen.covers(latitude, longitude) }, joined) to joined
+            }
+        // rv79 review: an empty answer does not start the grace (OpenStreetMap may be the only one with the address).
+        val answers = gatherAnswers(
+            tasks, PLACE_SEARCH_GRACE_MILLIS, PLACE_SEARCH_CAP_MILLIS,
+            emptyGraceMillis = PLACE_SEARCH_EMPTY_GRACE_MILLIS, useful = { it.isNotEmpty() },
+        ) { partial ->
+            if (early != null) merged(partial).first.takeIf { it.isNotEmpty() }?.let { early(it) }
         }
-        val fromOsm = async { attempt { photon.search(query, near, results, bias = region) } }
-        val found = asked.map { (source, answer) -> source to answer.await() }
-        val osm = fromOsm.await()
+        val found = active.map { it to answers.getValue(it.key) }
+        val osm = answers.getValue(OSM_KEY)
         if (found.all { it.second.isFailure } && osm.isFailure) {
             throw found.firstNotNullOfOrNull { it.second.exceptionOrNull() } ?: IOException("search failed")
         }
         // Every stop found, for the board of one opened from here (see foreignTwinMembers).
         found.forEach { (_, answer) -> answer.getOrNull()?.forEach { if (it.kind == PlaceKind.Stop) seenStops[it.id] = it } }
-        val chosen = choice()
-        // Merging and ranking off the main thread, which the search field asks from (#109).
-        withContext(Dispatchers.Default) {
-            val joined = mutableMapOf<String, List<String>>()
-            val providers = mergeStops(found.map { (source, answer) -> source to answer.getOrDefault(emptyList()) }, results, joined)
-            // The stops of one station complex are remembered, so its departures come from all of them.
-            joined.forEach { (host, members) -> complexes[host] = members }
-            // A place of OpenStreetMap that a provider has too is shown once, as the provider has it.
-            val extra = osm.getOrDefault(emptyList())
-                .filter { place -> chosen.covers(place.latitude ?: 0.0, place.longitude ?: 0.0) }
-                .filter { place -> providers.none { known -> known.kind != PlaceKind.Stop && sameSpot(known, place) } }
-            // One town found by two sources ("Stuttgart", "Stuttgart") shows once.
-            withoutTwinTowns(rankPlaces(query, providers + extra, near, region)).take(results)
+        val (list, joined) = merged(answers)
+        // The stops of one station complex are remembered, so its departures come from all of them.
+        joined.forEach { (host, members) -> complexes[host] = members }
+        // Nothing found while a source failed: the failure is the answer (the search says the
+        // network is the trouble), not an empty list that reads as "does not exist" (rv75).
+        if (list.isEmpty()) {
+            (found.firstNotNullOfOrNull { it.second.exceptionOrNull() } ?: osm.exceptionOrNull())?.let { throw it }
         }
+        return list
     }
 
     override val searchCenter: Pair<Double, Double>? get() = searchNear ?: searchRegion
 
-    override suspend fun searchLongDistance(query: String, results: Int): List<Stop> = coroutineScope {
+    override suspend fun searchLongDistance(query: String, results: Int): List<Stop> {
         // Without the bias for the region: "Hamburg" in Berlin asks Transitous for the stations of
         // Hamburg; the other providers have no bias, so the answer of the search asked at the same
-        // time serves (see sharedHits) instead of a second request.
-        val asked = choice().active.map { source ->
-            source to async {
-                attempt {
-                    val found = if (source == DataSource.Transitous) {
-                        transitous.searchStopsNear(query, results, null)
-                    } else {
-                        sharedHits(source, query, results)
-                    }
-                    found.map { signed(source, it) }
+        // time serves (see sharedHits) instead of a second request. rv79: Transitous, which knows
+        // the stations everywhere, is waited for; the others add what they have by then.
+        val active = choice().active
+        val tasks = active.map { source ->
+            GatherTask(source.key, awaited = source.area == null || DataSource.Transitous !in active) {
+                val found = if (source == DataSource.Transitous) {
+                    transitous.searchStopsNear(query, results, null)
+                } else {
+                    sharedHits(source, query, results)
                 }
+                found.map { signed(source, it) }
             }
         }
-        val found = asked.flatMap { (_, answer) -> answer.await().getOrDefault(emptyList()) }
-        val region = searchNear ?: searchRegion
-        withContext(Dispatchers.Default) { longDistanceStations(query, found, local = emptyList(), region = region) }
+        val found = gatherAnswers(tasks, PLACE_SEARCH_GRACE_MILLIS, PLACE_SEARCH_CAP_MILLIS).values.flatMap { it.getOrDefault(emptyList()) }
+        val region = searchRegionWith(searchNear ?: searchRegion, searchAnchor)
+        return withContext(Dispatchers.Default) { longDistanceStations(query, found, local = emptyList(), region = region) }
     }
 
     /** Vehicles of the provider for the middle of the box; Transitous has them only for small boxes. */
@@ -369,20 +437,26 @@ class RoutingSource(
     }
 
     override suspend fun tripPath(tripId: String): List<Pair<Double, Double>> {
+        if (simId(tripId)) return simCourse(tripId).path
         val source = sourceOf(tripId)
         return client(source).tripPath(plain(source, tripId))
     }
 
     override suspend fun tripStopovers(tripId: String): List<Stopover> {
+        if (simId(tripId)) return simCourse(tripId).stops
         val source = sourceOf(tripId)
         return client(source).tripStopovers(plain(source, tripId)).map { marked(source, it) }
     }
 
     override suspend fun tripCourse(tripId: String): TripCourse {
+        if (simId(tripId)) return simCourse(tripId)
         val source = sourceOf(tripId)
-        val course = withTrack(source, withKind(marked(source, client(source).tripCourse(plain(source, tripId)))))
+        val raw = client(source).tripCourse(plain(source, tripId))
+        // Off the main thread: the way of a whole run is cleaned point by point (see withoutBacktracks).
+        val course = withContext(Dispatchers.Default) { withTrack(source, withKind(marked(source, raw))) }
         // The hops still without a way: its vehicle stands at their stations (see TripTrack).
-        return course.copy(airHops = airHops(course.path, course.stops.map { it.place?.position }))
+        // With the live times known for the run where the provider sent none (see withKnownCourseLive).
+        return withKnownCourseLive(course.copy(airHops = airHops(course.path, course.stops.map { it.place?.position })))
     }
 
     /** [course] under the name HAFAS gave its run, where one is known (#271, see RideKinds); no request. */
@@ -462,11 +536,17 @@ class RoutingSource(
             }
             return known?.takeIf { it.size >= 2 }
         }
-        return try {
-            boundedTrack(tripId, line, direction, boards)
-        } finally {
-            TrackCache.release(tripId)
+        // rv82: the tracks are an extra of the ride (see SourcePolicy): waited for up to
+        // TRACK_WAIT_MILLIS, then the ride is shown without them and the lookup ends in the
+        // background, for the next load (before, the ride waited up to TRACK_LOOKUP_MILLIS).
+        val lookup = trackScope.async {
+            try {
+                boundedTrack(tripId, line, direction, boards)
+            } finally {
+                TrackCache.release(tripId)
+            }
         }
+        return withTimeoutOrNull(TRACK_WAIT_MILLIS) { lookup.await() }?.takeIf { it.size >= 2 }
     }
 
     /**
@@ -633,26 +713,96 @@ class RoutingSource(
                 tripId to job
             }
 
+    // rv82: off the main thread (the boards ask from it): the lists of a complex are merged, cleaned and sorted here.
     override suspend fun departures(
+        stopId: String,
+        results: Int,
+        products: Set<String>,
+        time: OffsetDateTime?,
+    ): List<Departure> = if (simId(stopId)) emptyList() else withContext(Dispatchers.Default) { departuresNow(stopId, results, products, time) }
+
+    /**
+     * The departures of [stopId] and of the other stops of its station complex. rv82: only the
+     * stops of the station's own provider are waited for (see SourcePolicy); a stop of another
+     * provider and another feed's twin of the station (looked up at the same time, no longer
+     * before) add what they have by a short grace after them. Before, the board waited for the
+     * slowest of all, also for a twin at Transitous with its read timeout of 25 s, and the first
+     * board of a long-distance station waited for the search of its twins before it asked.
+     */
+    private suspend fun departuresNow(
         stopId: String,
         results: Int,
         products: Set<String>,
         time: OffsetDateTime?,
     ): List<Departure> {
         val station = StationIdentity.resolveId(stopId)
-        val members = complexes[station] ?: foreignTwinMembers(station)
+        val members = complexes[station].orEmpty()
+        val lookTwins = members.isEmpty() && twinLookupWanted(station)
         // In the order they leave, cancelled runs at their planned time (see departureOrderTime),
         // each ride once (an S1 and an extra "1" at the same minute, see withoutDoubleRides).
-        if (members.isEmpty()) return inDepartureOrder(withoutDoubleRides(departuresAt(station, results, products, time)))
+        if (members.isEmpty() && !lookTwins) return inDepartureOrder(withoutDoubleRides(departuresAt(station, results, products, time))).also(::noteZone)
         // A station complex: the departures of all its stops at once, in one list by time. One
         // stop that fails leaves the others; the same ride from two providers shows once.
-        return coroutineScope {
-            val asked = (listOf(station) + members).map { id ->
-                async { attempt { departuresAt(id, results, products, time) } }
-            }.map { it.await() }
-            if (asked.all { it.isFailure }) throw asked.first().exceptionOrNull() ?: IOException("departures failed")
-            mergeDepartures(asked.map { it.getOrDefault(emptyList()) }).take(results)
+        val own = sourceOf(station)
+        val question = "|$results|${products.sorted()}|$time"
+        val tasks = listOf(GatherTask(station, awaited = true) { departuresAt(station, results, products, time) }) +
+            members.map { id ->
+                if (sourceOf(id) == own && id !in twinIds) {
+                    GatherTask(id, awaited = true) { departuresAt(id, results, products, time) }
+                } else {
+                    GatherTask(id, awaited = false) { extraDepartures(id + question) { departuresAt(id, results, products, time) } }
+                }
+            } +
+            listOfNotNull(
+                if (lookTwins) {
+                    GatherTask(TWINS_KEY, awaited = false) {
+                        extraDepartures(TWINS_KEY + station + question) {
+                            val twins = foreignTwinMembers(station)
+                            coroutineScope { twins.map { id -> async { attempt { departuresAt(id, results, products, time) } } }.map { it.await() } }
+                                .let { asked -> if (asked.isNotEmpty() && asked.all { it.isFailure }) throw asked.first().exceptionOrNull()!! else mergeDepartures(asked.map { it.getOrDefault(emptyList()) }) }
+                        }
+                    }
+                } else {
+                    null
+                },
+            )
+        val answers = gatherAnswers(tasks, SourcePolicy.BOARD_EXTRA_GRACE_MILLIS, SourcePolicy.SOLE_SOURCE_CAP_MILLIS)
+        val now = System.currentTimeMillis()
+        // rv82 review: the answers of the round before stand in only beside a fresh one. When
+        // nothing answered now (no network, the sources down) the board is an error (#196), not a
+        // list of old extras that looks current.
+        val anyFresh = answers.values.any { it.isSuccess }
+        val asked = tasks.map { task ->
+            val answer = answers.getValue(task.key)
+            // An extra that missed its grace: its answer of the round before, while it is fresh.
+            if (answer.isFailure && !task.awaited && anyFresh) {
+                val known = extraAnswers[(if (task.key == TWINS_KEY) TWINS_KEY + station else task.key) + question]
+                if (known != null && now - known.first < EXTRA_KEEP_MILLIS) return@map Result.success(known.second)
+            }
+            answer
         }
+        if (asked.all { it.isFailure }) throw asked.first().exceptionOrNull() ?: IOException("departures failed")
+        return mergeDepartures(asked.map { it.getOrDefault(emptyList()) }).take(results).also(::noteZone)
+    }
+
+    // The last answer of each extra of a board (a stop of another provider, another feed's twins,
+    // see departuresNow), by stop and question, with its time: one that misses its grace shows
+    // this while it is fresh. The requests run on in [extraScope] when the board no longer
+    // waits, so a late answer is kept for the next round (the boards ask every 30 s).
+    private val extraAnswers = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Departure>>>()
+    private val extraScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private suspend fun extraDepartures(key: String, block: suspend () -> List<Departure>): List<Departure> =
+        extraScope.async {
+            block().also {
+                if (extraAnswers.size > EXTRA_ANSWERS_KEPT) extraAnswers.clear()
+                extraAnswers[key] = System.currentTimeMillis() to it
+            }
+        }.await()
+
+    // The clocks of the stop whose departures were just loaded, for the zone of a time picked next (see StopZones).
+    private fun noteZone(departures: List<Departure>) {
+        StopZones.noteDepartures(departures.firstNotNullOfOrNull { it.plannedTime ?: it.time })
     }
 
     override suspend fun stopLines(stopId: String): List<StopLine> {
@@ -664,7 +814,7 @@ class RoutingSource(
         val source = sourceOf(stopId)
         val found = reached(source) { client(source).lineDepartures(plain(source, stopId), line, product) }
             .map { marked(source, it) }
-        return if (source == DataSource.Transitous) kindCheck.departures(found) else found
+        return if (source == DataSource.Transitous) kindCheck.departures(RealtimeOverlays.departures(found, stopId, fetched = true)) else found
     }
 
     private suspend fun departuresAt(
@@ -678,8 +828,9 @@ class RoutingSource(
             .map { marked(source, it) }
             // Outside the Berlin overview their notices fill the region's (see AlertHarvest).
             .also { if (source == DataSource.Transitous) AlertHarvest.noteDepartures(it) }
-            // Long-distance trains under the names HAFAS gives them (#271, see RideKindCheck).
-            .let { if (source == DataSource.Transitous) kindCheck.departures(it) else it }
+            // Long-distance trains under the names HAFAS gives them (#271, see RideKindCheck),
+            // and the freshest live times of the realtime overlays (see RealtimeOverlays).
+            .let { if (source == DataSource.Transitous) kindCheck.departures(RealtimeOverlays.departures(it, stopId, fetched = true)) else it }
     }
 
     /**
@@ -709,7 +860,51 @@ class RoutingSource(
         }
     }
 
+    // Off the main thread (see journeysNow): what is made of an answer (stop names, ways cut and
+    // cleaned, walks led to OpenStreetMap's entrances, tracks) is real work, and the callers on
+    // the main thread (searches, offers, refresh rounds) waited for it with every answer.
     override suspend fun journeys(
+        from: Stop,
+        to: Stop,
+        options: SearchOptions,
+        results: Int,
+        departure: OffsetDateTime?,
+        arrival: OffsetDateTime?,
+    ): JourneyPage = if (SimulatedSource.owns(from.id, to.id)) {
+        // rv116: a search of the simulated trip (Plan B, the other ways, the rescue): answered by the simulation, never sent.
+        JourneyPage(SimulatedSource.answers?.journeys(from, to, departure).orEmpty(), null, null)
+    } else {
+        withContext(Dispatchers.Default) { journeysNow(from, to, options, results, departure, arrival) }
+    }
+
+    /** rv116: a run of the simulated trip, from the simulation; never from a provider. */
+    private fun simCourse(tripId: String): TripCourse =
+        SimulatedSource.answers?.course(tripId) ?: throw java.io.IOException("no simulation for $tripId")
+
+    private suspend fun journeysNow(
+        from: Stop,
+        to: Stop,
+        options: SearchOptions,
+        results: Int,
+        departure: OffsetDateTime?,
+        arrival: OffsetDateTime?,
+    ): JourneyPage {
+        // Where the search starts, for the zone of a time picked next (see StopZones).
+        from.position?.let { StopZones.searchOrigin = it }
+        // The OpenStreetMap packs of the states of both ends (and the stop on the way), where
+        // the app has them, so that the walks are led to stop positions and entrances there.
+        // rv79: read while the provider is asked, not before (the first search in another state
+        // read its tiles first and only then sent the request); the page waits for them, as the
+        // rating of its changes needs them.
+        return coroutineScope {
+            val packs = async { OsmStations.ensureRegions(listOfNotNull(from.position, to.position, options.via?.place?.position), searched = true) }
+            val page = journeysAsked(from, to, options, results, departure, arrival)
+            packs.await()
+            page
+        }
+    }
+
+    private suspend fun journeysAsked(
         from: Stop,
         to: Stop,
         options: SearchOptions,
@@ -719,9 +914,6 @@ class RoutingSource(
     ): JourneyPage {
         val source = journeySource(from, to, options)
         val via = options.via
-        // The OpenStreetMap packs of the states of both ends (and the stop on the way), where
-        // the app has them, so that the walks are led to stop positions and entrances there.
-        OsmStations.ensureRegions(listOfNotNull(from.position, to.position, via?.place?.position))
         if (via != null) {
             // A stop of the same provider passed without a stay is asked for in one search;
             // everything else is put together from a search to the place and one from there.
@@ -754,15 +946,16 @@ class RoutingSource(
         }
         val start = placeFor(source, from)
         val end = placeFor(source, to)
+        fun standInFor() = choice().active.firstOrNull {
+            it != source && covers(it, from) && covers(it, to) &&
+                from.position != null && to.position != null
+        }
         return try {
-            withTracks(source, reached(source) { marked(source, client(source).journeys(start, end, options, results, departure, arrival)) })
+            withTracks(source, reached(source) { marked(source, briefWhileFailing(source, standInFor() != null) { client(source).journeys(start, end, options, results, departure, arrival) }) })
         } catch (e: SourceUnreachableException) {
             // Another family in use that covers both places stands in for one whose backends all
             // failed (Transitous for Berlin, say); the places pass by their positions.
-            val standIn = choice().active.firstOrNull {
-                it != source && covers(it, from) && covers(it, to) &&
-                    from.position != null && to.position != null
-            } ?: throw e
+            val standIn = standInFor() ?: throw e
             val page = reached(standIn) {
                 client(standIn).journeys(placeFor(standIn, from), placeFor(standIn, to), options, results, departure, arrival)
             }
@@ -805,7 +998,10 @@ class RoutingSource(
         return withTracks(preferred, twin, wait = false)
     }
 
-    override suspend fun refreshJourney(refreshToken: String, stopovers: Boolean, polylines: Boolean): Journey? {
+    override suspend fun refreshJourney(refreshToken: String, stopovers: Boolean, polylines: Boolean): Journey? =
+        if (simId(refreshToken)) null else withContext(Dispatchers.Default) { refreshJourneyNow(refreshToken, stopovers, polylines) }
+
+    private suspend fun refreshJourneyNow(refreshToken: String, stopovers: Boolean, polylines: Boolean): Journey? {
         val source = sourceOf(refreshToken)
         val fresh = client(source).refreshJourney(plain(source, refreshToken), stopovers, polylines)?.let { marked(source, it) }
             ?: return null
@@ -814,7 +1010,9 @@ class RoutingSource(
         // A Transitous trip does not wait for the track of another copy of its run (#280).
         val tracked = withTracks(source, fresh, wait = polylines && source != DataSource.Transitous)
         // A long-distance train under the name HAFAS gives it (#271): known at once, else looked up for the next load.
-        return if (source == DataSource.Transitous) kindCheck.journey(tracked) else tracked
+        // The freshest live times of the realtime overlays first (see RealtimeOverlays); the notices
+        // of its rides at the EFA servers only for one loaded with its ways (the detail, a followed trip).
+        return if (source == DataSource.Transitous) kindCheck.journey(RealtimeOverlays.journey(tracked, fetched = true, askNotices = polylines)) else tracked
     }
 
     // A further page goes to the provider of the page it follows.
@@ -825,11 +1023,12 @@ class RoutingSource(
         earlierRef: String,
         results: Int,
     ): JourneyPage {
+        if (SimulatedSource.owns(from.id, to.id)) return JourneyPage(emptyList(), null, null)
         val source = sourceOf(earlierRef)
         val page = client(source).earlierJourneys(
             placeFor(source, from), placeFor(source, to), plainVia(source, options), plain(source, earlierRef), results,
         )
-        return withTracks(source, withVia(marked(source, page), options.via))
+        return withContext(Dispatchers.Default) { withTracks(source, withVia(marked(source, page), options.via)) }
     }
 
     override suspend fun laterJourneys(
@@ -839,11 +1038,12 @@ class RoutingSource(
         laterRef: String,
         results: Int,
     ): JourneyPage {
+        if (SimulatedSource.owns(from.id, to.id)) return JourneyPage(emptyList(), null, null)
         val source = sourceOf(laterRef)
         val page = client(source).laterJourneys(
             placeFor(source, from), placeFor(source, to), plainVia(source, options), plain(source, laterRef), results,
         )
-        return withTracks(source, withVia(marked(source, page), options.via))
+        return withContext(Dispatchers.Default) { withTracks(source, withVia(marked(source, page), options.via)) }
     }
 
     /** [options] with the place on the way as [source] knows it. */
@@ -878,7 +1078,7 @@ class RoutingSource(
      */
     private suspend fun <T> reached(source: DataSource, block: suspend () -> T): T =
         try {
-            block()
+            noted(source, block)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SourceUnreachableException) {
@@ -888,6 +1088,36 @@ class RoutingSource(
         } catch (e: IOException) {
             throw SourceUnreachableException(source, e, triedOf(source))
         }
+
+    /** rv138: [block], a request to [source], with its outcome noted by the breaker (see ProviderBreaker). */
+    private suspend fun <T> noted(source: DataSource, block: suspend () -> T): T {
+        val answer = try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            breaker.failed(source, e)
+            throw e
+        }
+        breaker.succeeded(source)
+        return answer
+    }
+
+    /**
+     * rv138: [block], a request to [source], held to ProviderBreaker.QUICK_MILLIS while its breaker
+     * is open and another family can [standIn] (see ProviderBreaker): a provider that keeps failing
+     * no longer keeps the stand-in waiting for its full share. The request is sent all the same;
+     * cut, it is a BriefWaitException (an IOException: not reached for this request, but no new failure
+     * of the breaker, see ProviderBreaker.counts).
+     */
+    private suspend fun <T> briefWhileFailing(source: DataSource, standIn: Boolean, block: suspend () -> T): T {
+        if (!standIn || !breaker.open(source)) return block()
+        return try {
+            withTimeout(ProviderBreaker.QUICK_MILLIS) { block() }
+        } catch (e: TimeoutCancellationException) {
+            throw BriefWaitException(source.key, ProviderBreaker.QUICK_MILLIS)
+        }
+    }
 
     // The backend behind a family that is asked directly, without a chain.
     private fun triedOf(source: DataSource): List<Backend> =
@@ -965,8 +1195,18 @@ class RoutingSource(
 internal fun mergeDepartures(lists: List<List<Departure>>): List<Departure> {
     val kept = mutableListOf<Departure>()
     lists.forEach { list ->
-        val before = kept.toList()
-        list.forEach { departure -> if (before.none { sameRide(it, departure) }) kept.add(departure) }
+        val before = kept.size
+        list.forEach { departure ->
+            val at = (0 until before).firstOrNull { sameRide(kept[it], departure) }
+            if (at == null) {
+                kept.add(departure)
+            } else {
+                // rv130 review: the copy left out may carry notices the kept one has not (the VBB's
+                // remarks beside Transitous's run): they stay, each once, so the board keeps its sign.
+                val notices = newWarnings(kept[at].warnings, departure.warnings)
+                if (notices.isNotEmpty()) kept[at] = kept[at].copy(warnings = kept[at].warnings + notices)
+            }
+        }
     }
     // A replacement run from one stop may meet the cancelled run it stands in for from another;
     // a ride one stop sends twice (an S1 and an extra "1") shows once.
@@ -1026,17 +1266,13 @@ private fun covers(source: DataSource, place: Stop): Boolean {
 }
 
 /**
- * [ride] with its way cut where its stops lie beside it (see [PathJoin.clipStartAtStop]): the
+ * [ride] with its way cut where its stops lie beside it (see [PathJoin.clipStartAtStop]) and,
+ * on tracks, without short runs back at the stations between (see withoutBacktracks) and, on
+ * rails, without a stub or hook at its ends (see withoutEndHooks): the
  * way of a provider can start before the stop where the ride is boarded and end past the one
  * where it is left, which drew a V with the walk there, on every map that shows the journey.
  */
-internal fun clippedRide(ride: Leg): Leg {
-    if (ride.walking || ride.path.size < 2) return ride
-    var path = ride.path
-    ride.fromPlace?.position?.let { path = PathJoin.clipStartAtStop(path, it) }
-    ride.toPlace?.position?.let { path = PathJoin.clipEndAtStop(path, it) }
-    return if (path == ride.path) ride else ride.copy(path = path)
-}
+internal fun clippedRide(ride: Leg): Leg = clippedAtStops(ride)
 
 // What came from a provider, with its mark on every id and handle in it, and its stop names
 // in the app's language where a Europe-wide feed names them in English ("Göttingen central bus
@@ -1066,7 +1302,7 @@ private fun marked(source: DataSource, departure: Departure): Departure = depart
     warnings = departure.warnings.map { warning -> if (warning.stop == null) warning else warning.copy(stop = marked(source, warning.stop)) },
 )
 
-private fun marked(source: DataSource, course: TripCourse): TripCourse = course.copy(
+private fun marked(source: DataSource, course: TripCourse): TripCourse = withoutBacktracks(course).copy(
     tripId = source.prefix + course.tripId,
     stops = course.stops.map { marked(source, it) },
 )
@@ -1091,7 +1327,8 @@ private fun marked(source: DataSource, leg: Leg): Leg = clippedRide(leg).copy(
 // In this order: each ride's way clipped at its stops (in marked of the leg, see clippedRide);
 // walks led to the stop position or station entrance OpenStreetMap knows and out of the exit
 // of a station (OsmStations.refine); then a ride the provider splits in two where nobody
-// changes is one ride (see mergeThroughRuns), before anything rates, draws or follows it.
+// changes is one ride (see mergeThroughRuns), before anything rates, draws or follows it; last
+// the walk before the first ride follows that ride's live departure (see withLeadWalkOnTime).
 private fun marked(source: DataSource, journey: Journey): Journey = mergeThroughRuns(
     OsmStations.refine(
         Journey(
@@ -1099,7 +1336,7 @@ private fun marked(source: DataSource, journey: Journey): Journey = mergeThrough
             refreshToken = journey.refreshToken?.let { source.prefix + it },
         ),
     ),
-)
+).withLeadWalkOnTime()
 
 private fun marked(source: DataSource, page: JourneyPage): JourneyPage = JourneyPage(
     journeys = page.journeys.map { marked(source, it) },
@@ -1108,11 +1345,43 @@ private fun marked(source: DataSource, page: JourneyPage): JourneyPage = Journey
 )
 
 /**
+ * The answer of a search for [query] from the answers of the providers ([found], each a result:
+ * one that failed adds nothing and takes nothing away) and of OpenStreetMap ([osm], its places
+ * only where [covered]): merged (see [mergeStops]), ranked for [near] and [region] (see
+ * [rankPlaces]), each town and station once, at most [results]. The stops of one station
+ * complex go into [joined].
+ */
+internal fun mergeSearch(
+    query: String,
+    found: List<Pair<DataSource, Result<List<Stop>>>>,
+    osm: Result<List<Stop>>,
+    results: Int,
+    near: Pair<Double, Double>?,
+    region: Pair<Double, Double>?,
+    covered: (Double, Double) -> Boolean,
+    joined: MutableMap<String, List<String>> = mutableMapOf(),
+): List<Stop> {
+    // Only the providers that answered: a provider for all of Germany that failed does not
+    // count as in use, so it does not push out what the others found (rv75).
+    val providers = mergeStops(found.mapNotNull { (source, answer) -> answer.getOrNull()?.let { source to it } }, results, joined)
+    // A place of OpenStreetMap that a provider has too is shown once, as the provider has it.
+    val extra = osm.getOrDefault(emptyList())
+        .filter { place -> covered(place.latitude ?: 0.0, place.longitude ?: 0.0) }
+        .filter { place -> providers.none { known -> known.kind != PlaceKind.Stop && sameSpot(known, place) } }
+    // One town found by two sources ("Stuttgart", "Stuttgart") shows once.
+    // The station found as a place too (a bus stop sign of it in OpenStreetMap) and one
+    // spot found twice show once (r62, see withoutStationPlaces).
+    // rv135: nor the places of the region found by the word "station" alone (see withoutStationWordOnlyMatches).
+    return withoutTwinTowns(withoutStationPlaces(withoutStationWordOnlyMatches(query, withoutFarNamesakes(query, rankPlaces(query, providers + extra, near, region), region), region))).take(results)
+}
+
+/**
  * The places of all providers in one list: those of the local ones first, then those of the
  * ones for all of Germany that are not the same place under another name. While one for all of
- * Germany is in use, a local provider only counts inside its area, and the others keep at
- * least half of the rows when they have more to show, so places elsewhere are not pushed out
- * by similar names nearby.
+ * Germany is in use, a local provider leads only inside its area: its places outside come after
+ * those of the others, where they are not the same place (rv75: before, they were dropped, and
+ * a station only the local provider found was lost). The others keep at least half of the rows
+ * when they have more to show, so places elsewhere are not pushed out by similar names nearby.
  */
 private fun mergeStops(
     found: List<Pair<DataSource, List<Stop>>>,
@@ -1124,9 +1393,24 @@ private fun mergeStops(
     // A stop that is one station with one already kept (see samePlace) joins its complex: its
     // kinds of transport are added to the kept one, and its id is kept for the departures.
     fun join(kept: MutableList<Stop>, stop: Stop): Boolean {
-        val at = kept.indexOfFirst { samePlace(it, stop) }
+        // rv62: a stop and a place of its name are one only where the place carries the stop's sign
+        // ("S Adlershof", see stationPlace); the concert hall "Philharmonie" beside the bus stop
+        // "Philharmonie" stays, whichever of them came first.
+        val at = kept.indexOfFirst { other ->
+            samePlace(other, stop) && when {
+                (other.kind == PlaceKind.Stop) == (stop.kind == PlaceKind.Stop) -> true
+                other.kind == PlaceKind.Stop -> stationPlace(stop, other)
+                else -> stationPlace(other, stop)
+            }
+        }
         if (at < 0) return false
         val host = kept[at]
+        // r62: a stop never gives way to a place that came first with its name (the provider's
+        // point of interest "S Adlershof" before the stop): it stands for the station instead.
+        if (host.kind != PlaceKind.Stop && stop.kind == PlaceKind.Stop) {
+            kept[at] = stop
+            return true
+        }
         if (host.kind == PlaceKind.Stop && stop.kind == PlaceKind.Stop && host.id != stop.id && localStationFirst(host, stop)) {
             // A foreign feed's stop came first ("Francfort sur le Main", #96): the local one stands for the station.
             kept[at] = stop.copy(products = host.products + stop.products)
@@ -1143,17 +1427,23 @@ private fun mergeStops(
         }
         return true
     }
+    val outside = mutableListOf<Stop>()
     found.filter { it.first.area != null }.forEach { (source, stops) ->
-        stops.filter { !national || covers(source, it) }.forEach { stop ->
-            if (!join(local, stop)) local.add(stop)
+        stops.forEach { stop ->
+            if (national && !covers(source, stop)) outside.add(stop) else if (!join(local, stop)) local.add(stop)
         }
     }
     val rest = mutableListOf<Stop>()
     found.filter { it.first.area == null }
         .flatMap { it.second }
         .forEach { candidate -> if (!join(local, candidate) && !join(rest, candidate)) rest.add(candidate) }
+    // A local provider's places outside its area: only those the others did not find, and only
+    // in rows left over. They do not count for the share of the rows (the local places inside
+    // the area keep the rows they had before rv75), they only fill what would stay empty.
+    val far = mutableListOf<Stop>()
+    outside.forEach { stop -> if (!join(local, stop) && !join(rest, stop) && !join(far, stop)) far.add(stop) }
     val localRows = if (rest.isEmpty()) results else maxOf(results - rest.size, (results + 1) / 2)
-    return (local.take(localRows) + rest).take(results)
+    return (local.take(localRows) + rest + far).take(results)
 }
 
 // The stops around a long-distance station looked at for a twin of another feed.
@@ -1170,6 +1460,12 @@ private fun samePlace(a: Stop, b: Stop): Boolean {
     val near = distanceMeters(first, second) <= SAME_STATION_METERS
     if (a.kind != PlaceKind.Stop && b.kind != PlaceKind.Stop && sameSpot(a, b)) return true
     return near && (a.kind == PlaceKind.Stop && b.kind == PlaceKind.Stop || plainName(a) == plainName(b))
+}
+
+/** rv62: true where [place] is named as [stop] with the stop's sign ("S Adlershof" for "S Adlershof (Berlin)"). */
+private fun stationPlace(place: Stop, stop: Stop): Boolean {
+    val plain = stop.name.plainStopName()
+    return plain != plain.briefStopName() && plainName(place) == plainName(stop)
 }
 
 private fun plainName(place: Stop): String = place.name.plainStopName().lowercase().filter { it.isLetterOrDigit() }
@@ -1253,6 +1549,9 @@ private const val TRACK_LOOKUP_LEAD_MINUTES = 5L
 private const val TRACK_LOOKUP_MILLIS = 6000L
 // A course waits this long for a lookup of its trip that a prefetch has already started, checking this often.
 private const val TRACK_CLAIM_WAIT_MILLIS = 2500L
+
+// How long a ride waits for its tracks before it is shown without them (see foregroundTrack).
+private const val TRACK_WAIT_MILLIS = 2500L
 private const val TRACK_CLAIM_POLL_MILLIS = 100L
 private val TRACK_PRODUCTS = setOf("express", "regional", "suburban")
 
@@ -1261,6 +1560,22 @@ private val TRACK_PRODUCTS = setOf("express", "regional", "suburban")
 private const val REGION_NEARBY_STOPS = 40
 private const val REGION_MAIN_QUERY = "Hbf"
 private const val REGION_MAIN_RESULTS = 6
+
+// rv79: the search for places waits this long at most for the providers that cover the region,
+// and this long more for the others (a provider far from its area, OpenStreetMap) once one of
+// those answered; the key of OpenStreetMap among the answers.
+private const val PLACE_SEARCH_CAP_MILLIS = 10_000L
+private const val PLACE_SEARCH_GRACE_MILLIS = 1_500L
+// rv79 review: where the providers of the region found nothing, the others get this long more.
+private const val PLACE_SEARCH_EMPTY_GRACE_MILLIS = 4_000L
+private const val OSM_KEY = "osm"
+
+// The key of the lookup of a station's twins of other feeds among the requests of its board (see departuresNow).
+private const val TWINS_KEY = "twins"
+
+// How long the answer of an extra of a board stands in for one that misses its grace (see departuresNow), and how many are kept.
+private const val EXTRA_KEEP_MILLIS = 90_000L
+private const val EXTRA_ANSWERS_KEPT = 200
 
 // A search for the followed journey on the preferred provider (#185) asks for this many journeys.
 private const val RETURN_SEARCH_RESULTS = 4

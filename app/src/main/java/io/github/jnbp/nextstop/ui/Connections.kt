@@ -1,12 +1,22 @@
 package io.github.jnbp.nextstop.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.platform.testTag
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.luminance
+import io.github.jnbp.nextstop.data.StartAction
+import io.github.jnbp.nextstop.data.startAction
 import io.github.jnbp.nextstop.data.shownTime
 import io.github.jnbp.nextstop.data.shownRideStopNames
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import io.github.jnbp.nextstop.data.StopAction
 import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CoroutineScope
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExperimentalAnimationApi
@@ -20,7 +30,11 @@ import kotlin.coroutines.coroutineContext
 import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.foundation.layout.wrapContentHeight
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.runtime.State
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.snapshots.Snapshot
@@ -64,6 +78,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -88,6 +103,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
@@ -100,12 +117,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.selection.selectable
@@ -149,6 +168,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
@@ -169,6 +189,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
@@ -188,13 +209,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import io.github.jnbp.nextstop.R
+import io.github.jnbp.nextstop.data.staysOnBoard
 import io.github.jnbp.nextstop.data.shownWalkMinutes
+import io.github.jnbp.nextstop.data.walkMinutesAbout
 import io.github.jnbp.nextstop.data.ChartTotalTime
 import io.github.jnbp.nextstop.data.rideEndsWithoutOverlap
 import io.github.jnbp.nextstop.data.ChartShortLegs
 import io.github.jnbp.nextstop.data.ChangeMapKind
+import io.github.jnbp.nextstop.data.PlannedTrip
 import io.github.jnbp.nextstop.data.PlannedTrips
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.RealtimeOverlays
 import io.github.jnbp.nextstop.data.ALT_CHANGE_SWITCH
 import io.github.jnbp.nextstop.data.switchToAltChange
 import io.github.jnbp.nextstop.data.SearchOptions
@@ -231,7 +256,6 @@ import io.github.jnbp.nextstop.data.waitTone
 import io.github.jnbp.nextstop.data.changeNeed
 import io.github.jnbp.nextstop.data.tone
 import io.github.jnbp.nextstop.data.alertingWarnings
-import io.github.jnbp.nextstop.data.quietWarnings
 import io.github.jnbp.nextstop.data.warningAlerts
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import androidx.compose.ui.layout.onPlaced
@@ -240,7 +264,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.foundation.gestures.scrollBy
 import kotlin.math.roundToInt
 
 // Share of the height the detail card takes: small at first, larger once a journey is picked.
@@ -263,6 +286,25 @@ private const val DETAIL_MAX = 0.7f
  */
 class ConnectionsState {
     var selectedId by mutableStateOf<String?>(null)
+    // r43 review: the id the app picked by itself (the journey kept in view after another level),
+    // not the user: only a pick of the user stays beside a journey that outruns it (see userPick).
+    var autoPick by mutableStateOf<String?>(null)
+
+    /** The journey the user picked (tapped), or null where the pick is the app's own. */
+    val userPick: String? get() = selectedId?.takeIf { it != autoPick }
+
+    /** The user picks [id]. */
+    fun pick(id: String?) {
+        autoPick = null
+        selectedId = id
+    }
+
+    /** A refresh gave the same journeys other ids ([moved], old to new, see SelectionSession): the pick goes with its journey. */
+    fun moveIds(moved: Map<String, String>) {
+        val next = moved[selectedId ?: return] ?: return
+        if (autoPick == selectedId) autoPick = next
+        selectedId = next
+    }
     val detailShare = mutableFloatStateOf(DETAIL_START)
     val chartState = LazyListState()
     val earlierPrimed = mutableStateOf(false)
@@ -283,15 +325,19 @@ class ConnectionsState {
     var levelHold: LevelHold? = null
     // True once "Frühere Verbindungen" was tapped in the list: journeys that left show too (#150).
     var listEarlier by mutableStateOf(false)
+    // rv103: true once the user scrolled or pulled the chart to its start for earlier journeys
+    // (not the page loaded up front by itself): journeys that left show as columns then too.
+    var chartEarlier by mutableStateOf(false)
 }
 
 /**
  * What the overview showed when another transfer level was chosen: the journey in front
  * ([current], the picked one or the default), the journey to keep in place ([anchor], the
  * picked one while it is in view, else the first one in view) and how far [anchor] was from the
- * start of the view, in pixels.
+ * start of the view, in pixels. In the chart [pitch] is the width of a column with its gap, so
+ * the row can start at a column's edge again (see levelStartColumn); 0 in the list.
  */
-class LevelHold(val current: Journey, val anchor: Journey, val offset: Int)
+class LevelHold(val current: Journey, val anchor: Journey, val offset: Int, val pitch: Int = 0)
 
 /** [LevelHold] of the overview of [state] as it was laid out with [before], the journeys of the level before. */
 private fun levelHoldOf(
@@ -307,7 +353,7 @@ private fun levelHoldOf(
         val items = info.visibleItemsInfo
         val item = items.firstOrNull { it.key == current.id } ?: items.firstOrNull() ?: return LevelHold(current, current, 0)
         val anchor = before.firstOrNull { it.id == item.key } ?: current
-        return LevelHold(current, anchor, item.offset - info.viewportStartOffset)
+        return LevelHold(current, anchor, item.offset - info.viewportStartOffset, item.size + info.mainAxisItemSpacing)
     }
     val scroll = state.listScroll.value
     val ids = before.map { it.id }.toSet()
@@ -402,17 +448,18 @@ fun FilteredJourneysCard(
 
 /** The name of a category of connections, as its small tag says it. */
 @Composable
-private fun levelTag(level: TransferComfort): String = stringResource(
-    when (level) {
-        TransferComfort.Relaxed -> R.string.level_tag_relaxed
-        TransferComfort.Normal -> R.string.level_tag_normal
-        TransferComfort.Risky -> R.string.level_tag_risky
-        TransferComfort.VeryRisky -> R.string.level_tag_very_risky
-    },
-)
+private fun levelTag(level: TransferComfort): String = stringResource(levelTagRes(level))
+
+/** The string of [levelTag]. */
+internal fun levelTagRes(level: TransferComfort): Int = when (level) {
+    TransferComfort.Relaxed -> R.string.level_tag_relaxed
+    TransferComfort.Normal -> R.string.level_tag_normal
+    TransferComfort.Risky -> R.string.level_tag_risky
+    TransferComfort.VeryRisky -> R.string.level_tag_very_risky
+}
 
 /** The ground and the ink of the tag of a category: calm green, neutral, or the red of a risk. */
-private fun levelColors(level: TransferComfort): Pair<Color, Color> = when (level) {
+internal fun levelColors(level: TransferComfort): Pair<Color, Color> = when (level) {
     TransferComfort.Relaxed -> AppColors.CalmContainer to AppColors.CalmInk
     TransferComfort.Normal -> AppColors.Chip to AppColors.Ink
     TransferComfort.Risky -> AppColors.DelayContainer to AppColors.DelayInk
@@ -442,226 +489,10 @@ fun levelStrongColor(level: TransferComfort): Color = tightnessColor(
 )
 
 /**
- * The single choice how tight changes may be, as a slim bar of four equal segments without gaps
- * (Relaxed, Normal, Knapp, Sprint) with the four names centred below them. The choice is
- * additive: a journey is shown when its category is the picked [level] or a more relaxed one,
- * so the bar fills from the left up to the picked segment, each segment in the strong colour of
- * its level (the colour its changes have in the chart), and stays pale glass beyond. The fill
- * sweeps to a new choice. The picked name is bold, the others muted. With [tighterCount] above 0
- * the name of [tighterLevel] (by default the next tighter one) is followed by a blue "+N", the
- * journeys that pick would add; tapping it calls [onTighter]. Any other level is picked with a
- * tap on its segment or name, and a drag across the row picks the level under the finger, with
- * a haptic tick at each new one. To accessibility services the row is a radio group. [height]
- * is the least height of the whole control (bar and names); it keeps its own row.
+ * What the chart, the list and the details show of rule 3 (r44): the tails of the columns and
+ * the fallbacks of their changes (see JourneyMissView); provided around the connections.
  */
-@Composable
-fun LevelSelector(
-    level: TransferComfort,
-    onLevel: (TransferComfort) -> Unit,
-    modifier: Modifier = Modifier,
-    tighterCount: Int = 0,
-    tighterLevel: TransferComfort? = null,
-    onTighter: () -> Unit = {},
-    height: Dp = 40.dp,
-) {
-    val entries = TransferComfort.entries
-    val haptics = LocalHapticFeedback.current
-    val currentLevel by rememberUpdatedState(level)
-    val currentOnLevel by rememberUpdatedState(onLevel)
-    // Every new pick from this row, by tap or by drag, gives the same small tick.
-    val pick: (TransferComfort) -> Unit = { entry ->
-        if (entry != currentLevel) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            currentOnLevel(entry)
-        }
-    }
-    val currentPick by rememberUpdatedState(pick)
-    val offerLevel = tighterLevel ?: entries.getOrNull(level.ordinal + 1)
-    val label = stringResource(R.string.transfer_filter_question)
-    // How far the bar is filled, in segments: 1 for Relaxed up to 4 for Sprint. It sweeps.
-    val fill by animateFloatAsState(
-        targetValue = (level.ordinal + 1).toFloat(),
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
-        label = "levelFill",
-    )
-    Row(
-        modifier = modifier
-            .heightIn(min = height)
-            .semantics { contentDescription = label }
-            .selectableGroup()
-            // A drag across the row picks the level under the finger. The segments share the
-            // width equally, so the share of the width is the index.
-            .pointerInput(Unit) {
-                // The level last picked by this drag: a pick is only passed on when the finger
-                // reaches another segment, not again for every move before the page has caught up.
-                var last: TransferComfort? = null
-                fun pickAt(x: Float) {
-                    val width = size.width.coerceAtLeast(1)
-                    val entry = entries[(x / width * entries.size).toInt().coerceIn(0, entries.lastIndex)]
-                    if (entry != last) {
-                        last = entry
-                        currentPick(entry)
-                    }
-                }
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        last = currentLevel
-                        pickAt(offset.x)
-                    },
-                ) { change, _ ->
-                    change.consume()
-                    pickAt(change.position.x)
-                }
-            },
-        verticalAlignment = Alignment.Top,
-    ) {
-        entries.forEachIndexed { index, entry ->
-            val offered = tighterCount > 0 && entry == offerLevel && entry.ordinal > level.ordinal
-            LevelSegment(
-                entry = entry,
-                // The share of this segment that is filled: 0 to 1, as the sweep passes it.
-                fill = (fill - index).coerceIn(0f, 1f),
-                first = index == 0,
-                last = index == entries.lastIndex,
-                picked = entry == level,
-                included = entry.ordinal < level.ordinal,
-                offerCount = if (offered) tighterCount else 0,
-                onClick = {
-                    if (offered) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onTighter()
-                    } else {
-                        pick(entry)
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-// The height of the bar of [LevelSelector]: slim, fully rounded at its ends.
-private val LEVEL_BAR = 16.dp
-
-/**
- * One level of [LevelSelector]: its segment of the bar, filled by [fill] in the strong colour of
- * its level over pale glass, and its name centred below, bold when [picked]. With [offerCount]
- * above 0 a blue "+N" follows the name. Only the [first] and the [last] segment are rounded, so
- * the four read as one bar.
- */
-@Composable
-private fun LevelSegment(
-    entry: TransferComfort,
-    fill: Float,
-    first: Boolean,
-    last: Boolean,
-    picked: Boolean,
-    included: Boolean,
-    offerCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val strong = levelStrongColor(entry)
-    val pale = AppColors.Chip
-    val ink by animateColorAsState(
-        if (picked) AppColors.Ink else AppColors.Muted,
-        Motion.settle(),
-        label = "levelNameInk",
-    )
-    // The "+N" fades in and out; the last count stays while it fades, so it never reads "+0".
-    val lastCount = remember { intArrayOf(offerCount) }
-    if (offerCount > 0) lastCount[0] = offerCount
-    val offerAlpha by animateFloatAsState(
-        targetValue = if (offerCount > 0) 1f else 0f,
-        animationSpec = if (offerCount > 0) Motion.fadeIn() else Motion.fadeOut(),
-        label = "levelOffer",
-    )
-    // A pressed level gives way a little and springs back, as the chips do.
-    val interactions = remember { MutableInteractionSource() }
-    val pressed by interactions.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
-        animationSpec = Motion.pop(),
-        label = "levelPress",
-    )
-    val name = levelName(entry)
-    val offerText = stringResource(R.string.level_tighter, lastCount[0].coerceAtLeast(1))
-    val blue = AppColors.Blue
-    val text = buildAnnotatedString {
-        append(name)
-        if (offerAlpha > 0.01f) {
-            withStyle(SpanStyle(color = blue.copy(alpha = blue.alpha * offerAlpha), fontWeight = FontWeight.ExtraBold)) {
-                append(" ")
-                append(offerText)
-            }
-        }
-    }
-    val state = when {
-        picked -> null
-        included -> stringResource(R.string.level_included)
-        offerCount > 0 -> pluralStringResource(R.plurals.level_tighter_more, offerCount, offerCount)
-        else -> null
-    }
-    val round = LEVEL_BAR / 2
-    val barShape = RoundedCornerShape(
-        topStart = if (first) round else 0.dp,
-        bottomStart = if (first) round else 0.dp,
-        topEnd = if (last) round else 0.dp,
-        bottomEnd = if (last) round else 0.dp,
-    )
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .selectable(
-                selected = picked,
-                onClick = onClick,
-                role = Role.RadioButton,
-                interactionSource = interactions,
-                indication = null,
-            )
-            .semantics {
-                contentDescription = name
-                if (state != null) stateDescription = state
-            },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(LEVEL_BAR)
-                .clip(barShape)
-                .background(pale)
-                .drawBehind {
-                    // The fill grows from the left edge of the segment as the sweep passes it.
-                    if (fill > 0f) drawRect(color = strong, size = Size(size.width * fill, size.height))
-                },
-        )
-        // One line always: on a narrow screen the name shrinks a little before it is cut.
-        BasicText(
-            text = text,
-            style = TextStyle(
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
-                fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium,
-                textAlign = TextAlign.Center,
-            ),
-            color = { ink },
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clearAndSetSemantics { },
-        )
-    }
-}
+val LocalMissView = compositionLocalOf { JourneyMissView.EMPTY }
 
 /** Tells the offers of connecting departures apart: one per journey and change. */
 fun offerKey(journeyId: String, keepLegs: Int): String = "$journeyId#$keepLegs"
@@ -704,6 +535,8 @@ fun ConnectionsScreen(
     journeys: List<Journey>?,
     loading: Boolean,
     error: String?,
+    // rv161: how many journeys the search answered with; [journeys] is null while their selection is worked out.
+    found: Int = 0,
     now: OffsetDateTime,
     state: ConnectionsState,
     time: TimeChoice?,
@@ -723,9 +556,12 @@ fun ConnectionsScreen(
     tighterCount: Int = 0,
     tighterLevel: TransferComfort? = null,
     onShowFiltered: () -> Unit = {},
+    // r44: who hid each journey of this level (a level switch keeps the column that hid the one
+    // in view, see levelAnchor).
+    levelHiders: Map<String, String> = emptyMap(),
     onPickOrigin: () -> Unit,
-    onLoadEarlier: () -> Unit,
-    onLoadLater: () -> Unit,
+    onLoadEarlier: () -> Boolean,
+    onLoadLater: () -> Boolean,
     // Pages on their way at the edges of the chart and how the last ones ended (see ChartEdges.kt).
     edges: EdgeStatus = EdgeStatus(),
     routeSaved: Boolean,
@@ -736,7 +572,7 @@ fun ConnectionsScreen(
     onStartTrip: (Journey) -> Unit,
     listView: Boolean,
     offers: Map<String, Alternatives>,
-    onLoadOffers: (Journey, Boolean) -> Unit,
+    onLoadOffers: (Journey, Boolean) -> Job?,
     onAdapt: (Journey, Int, Journey) -> Unit,
     adaptedIds: Set<String>,
     onUndo: (Journey) -> Unit,
@@ -753,7 +589,14 @@ fun ConnectionsScreen(
     patternTitle: String? = null,
     patternNote: String? = null,
     onClearPattern: () -> Unit = {},
+    // The tighter level shown because the chosen one has no connection (see JourneySelection.tighterShown).
+    tighterShown: TransferComfort? = null,
+    // r49: the level [journeys] were selected for (JourneySelection.level); for a moment after
+    // another level is chosen it is still the one before. Null: not told (they are of [comfort]).
+    selectionLevel: TransferComfort? = null,
     refreshing: Boolean = false,
+    // rv131 review: a search still running (further levels or sources to come), asked by hand or not.
+    searching: Boolean = false,
     // Asking again for the journeys shown failed: they stay, with a note and a retry (#59).
     stale: Boolean = false,
     onRefresh: (asked: Boolean) -> Job? = { null },
@@ -811,8 +654,16 @@ fun ConnectionsScreen(
         val pagewise = fullScreen || side
         // The page of one journey: back leads to the overview, not out of the search.
         val detailPage = pagewise && state.detailPage
+        // A back gesture let go of the page closed it (not the arrow): from the end of its fade until
+        // the page is gone nothing of it is drawn (read while drawing, see backLeftGone). Forgotten
+        // once the page opens again.
+        val leftByBack = remember { mutableStateOf(false) }
+        LaunchedEffect(detailPage) { if (detailPage) leftByBack.value = false }
         // Back from it is predictive: the overview lies underneath while the page shrinks.
-        val detailBack = PredictiveNestedBackHandler(enabled = detailPage, label = "journeyPage") { state.detailPage = false }
+        val detailBack = PredictiveNestedBackHandler(enabled = detailPage, label = "journeyPage") {
+            leftByBack.value = true
+            state.detailPage = false
+        }
         // Under a back gesture from the page (and the fade or the springing back after it) the
         // overview lies underneath as it will be, with the chips of the search above it. Nothing
         // is laid out anew for that: the page stays collapsed, so the page of the journey keeps
@@ -893,7 +744,9 @@ fun ConnectionsScreen(
                                 .clickable(onClick = onPickOrigin)
                                 .padding(top = 2.dp, end = 8.dp),
                         ) else Text(
-                            text = stringResource(R.string.from_label, fromName),
+                            // "My position" as the start carries its sign in front of the address (see HereMark.kt).
+                            text = hereText(stringResource(R.string.from_label, fromName), fromName, HereAddress.fromHere.value),
+                            inlineContent = hereInline(AppColors.Blue, 13.sp),
                             color = AppColors.Blue,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -918,7 +771,8 @@ fun ConnectionsScreen(
                         text = stringResource(R.string.r5search_contact_resolving),
                         compact = true,
                     ) else Text(
-                        text = toName,
+                        text = hereText(toName, toName, HereAddress.toHere.value),
+                        inlineContent = hereInline(AppColors.Ink, 20.sp),
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
                         maxLines = 1,
@@ -940,23 +794,16 @@ fun ConnectionsScreen(
             if (headerShown) Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val chipScroll = rememberScrollState()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fadeEdges(chipScroll, horizontal = true)
-                        .horizontalScroll(chipScroll),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                // rv102: one row again, scrolling, with a soft fade where chips are hidden (see SearchChipRow).
+                SearchChipRow {
                     // How old the live times of the journeys found are, first so it is always in
                     // view over the chart and the list (#12); a tap asks for the journeys again,
                     // as a pull does.
                     if (!loading && !journeys.isNullOrEmpty()) {
-                        FreshnessChip(source = LiveSource.Journeys, onRefresh = { onRefresh(true) }, refreshing = refreshing, minHeight = 36.dp)
+                        FreshnessChip(source = LiveSource.Journeys, onRefresh = { onRefresh(true) }, refreshing = refreshing, minHeight = 36.dp, steadyWidth = true)
                     }
                     // The same order as on the map with the options.
-                    TimeChip(choice = time, onClick = onTime, minHeight = 36.dp)
+                    TimeChip(choice = time, onClick = onTime, modifier = Modifier.testTag(UiTags.TIME_CHIP), minHeight = 36.dp)
                     EveryMinuteChip(active = everyMinute, onToggle = onEveryMinute, minHeight = 36.dp)
                     // Kinds of transport, Deutschlandticket and bicycle; kept for the next searches.
                     if (searchOptions != null) SearchOptionsChip(options = searchOptions, onClick = onSearchOptions, minHeight = 36.dp)
@@ -979,9 +826,10 @@ fun ConnectionsScreen(
                             tighterLevel = tighterLevel,
                             onTighter = onShowFiltered,
                             modifier = Modifier.weight(1f),
+                            playInView = true,
                         )
-                        // How the levels are rated, and their buffers.
-                        TransferRatingInfoButton()
+                        // How the levels are rated, and their buffers; centred on the bar.
+                        TransferRatingInfoButton(modifier = Modifier.onLevelBarCentre())
                     }
                 }
             }
@@ -1018,6 +866,10 @@ fun ConnectionsScreen(
             AutoRetry(enabled = error != null && !loading && active) { onRefresh(false) }
             // A search through a place on the way that found nothing soon says so (#35a).
             if (!loading && error == null) ViaDayNoteCard()
+            // No connection at the chosen level: the next tighter one shows, and says so (r43 review).
+            // rv130 review: "Auf dieser Stufe keine Verbindung" speaks of a level: only while the levels are a choice
+            // (without it the columns still say "Knapp"/"Sprint", see chartLevelWord).
+            TighterShownNote(level = tighterShown.takeIf { !loading && error == null && !journeys.isNullOrEmpty() && LocalLevelsShown.current })
             // Asking again failed on a flaky network: the journeys shown stay, with a note and a
             // button; it is asked again by itself as the failed search is (#59).
             if (stale && !loading && error == null && !journeys.isNullOrEmpty()) {
@@ -1028,8 +880,12 @@ fun ConnectionsScreen(
                     compact = true,
                 )
             }
+            val panel = searchPanel(loading, searching, error, found, journeys?.size, filteredCount)
             when {
-                loading -> GlassSurface(modifier = Modifier.fillMaxWidth()) {
+                // rv131 review (Warsaw): while levels or sources are still coming in, an empty list
+                // is no answer yet: the search goes on showing, never "Keine Verbindungen" first.
+                // rv161: nor while the journeys found are still being selected (see searchPanel).
+                panel == SearchPanel.Loading -> GlassSurface(modifier = Modifier.fillMaxWidth()) {
                     // The little train rides while the search runs.
                     LoadingRow(text = stringResource(R.string.searching_connections), modifier = Modifier.padding(20.dp))
                 }
@@ -1054,7 +910,7 @@ fun ConnectionsScreen(
                 }
 
                 // Connections were found, but the chips hide all of them: say so, and offer them back.
-                journeys.isNullOrEmpty() && filteredCount > 0 -> FilteredJourneysCard(
+                panel == SearchPanel.Filtered -> FilteredJourneysCard(
                     count = filteredCount,
                     levels = filteredLevels,
                     onShow = onShowFiltered,
@@ -1062,7 +918,7 @@ fun ConnectionsScreen(
                 )
 
                 // Only a search that really found nothing says so.
-                journeys.isNullOrEmpty() -> GlassSurface(modifier = Modifier.fillMaxWidth()) {
+                panel == SearchPanel.None || journeys.isNullOrEmpty() -> GlassSurface(modifier = Modifier.fillMaxWidth()) {
                     Text(text = stringResource(R.string.no_connections), modifier = Modifier.padding(20.dp))
                 }
 
@@ -1074,27 +930,36 @@ fun ConnectionsScreen(
                     // Picking a journey lifts the detail card; picking it again lowers the card.
                     val select: (String) -> Unit = { id ->
                         val lower = id == current.id && detailShare.floatValue > (DETAIL_START + DETAIL_OPEN) / 2
-                        state.selectedId = id
+                        state.pick(id)
                         moveShare(if (lower) DETAIL_START else DETAIL_OPEN, 0f)
                     }
                     // Another transfer level keeps the overview on the connection it showed (or the
                     // nearest one) instead of jumping to its start; the journey in front stays the
                     // same where it is still shown.
-                    LaunchedEffect(comfort) {
+                    // r49 (review): the selection is worked out off the main thread, so right after
+                    // the tap the journeys here are still those of the level before; the anchor was
+                    // looked for among them, and never again. It waits for the journeys of the level.
+                    val hidersNow by rememberUpdatedState(levelHiders)
+                    LaunchedEffect(comfort, selectionLevel) {
+                        if (selectionLevel != null && selectionLevel != comfort) return@LaunchedEffect
                         val hold = state.levelHold ?: return@LaunchedEffect
                         state.levelHold = null
-                        val keep = levelAnchor(hold.current, journeys)
+                        // r44: where the journey in view is hidden at the new level, the column that hid it.
+                        val keep = levelAnchor(hold.current, journeys, hidersNow)
                         if (keep != null && (state.selectedId != null || defaultJourney(journeys, time, now)?.id != keep.id)) {
+                            // The app's own pick where it is not the one the user picked.
+                            if (keep.id != state.selectedId) state.autoPick = keep.id
                             state.selectedId = keep.id
                         }
-                        val target = levelAnchor(hold.anchor, journeys) ?: return@LaunchedEffect
+                        val target = levelAnchor(hold.anchor, journeys, hidersNow) ?: return@LaunchedEffect
                         // The overview has to be laid out with the new journeys first.
                         withFrameNanos { }
                         if (!listView) {
                             val index = journeys.indexOfFirst { it.id == target.id }
                             if (index < 0) return@LaunchedEffect
-                            state.chartState.scrollToItem(index)
-                            if (hold.offset != 0) state.chartState.scrollBy(-hold.offset.toFloat())
+                            // In whole columns: a row left halfway through one (or the pick some
+                            // columns in) is not carried over as a column cut at the axis.
+                            state.chartState.scrollToItem(levelStartColumn(index, hold.offset, hold.pitch))
                         } else {
                             val top = state.rowTops[target.id] ?: return@LaunchedEffect
                             val want = (top - hold.offset).coerceAtLeast(0)
@@ -1109,58 +974,80 @@ fun ConnectionsScreen(
                     val loadOffers by rememberUpdatedState(onLoadOffers)
                     val picked by rememberUpdatedState(current)
                     LaunchedEffect(current.id) {
-                        delay(OFFER_SETTLE_MILLIS)
-                        loadOffers(picked, false)
-                        while (true) {
-                            delay(BatterySaver.pace(OFFER_REFRESH_MILLIS))
-                            loadOffers(picked, true)
+                        try {
+                            delay(OFFER_SETTLE_MILLIS)
+                            loadOffers(picked, false)
+                            while (true) {
+                                // r59: or at once when the user asks by a tap on the freshness of a change (see OfferReload).
+                                OfferReload.await(BatterySaver.pace(OFFER_REFRESH_MILLIS))
+                                // rv59: "aktualisiert…" until the answers are in (see OfferReload.reloading).
+                                OfferReload.started()
+                                loadOffers(picked, true)?.join()
+                                OfferReload.settle()
+                            }
+                        } finally {
+                            OfferReload.settle()
                         }
                     }
                     // The chart, or the list, with [onPick] for a tap on a journey.
                     val overview: @Composable (Modifier, (String) -> Unit) -> Unit = { overviewModifier, onPick ->
-                        if (!listView) {
-                            JourneyChart(
-                                journeys = journeys,
-                                listState = state.chartState,
-                                upDown = state.chartUpDown,
-                                earlierPrimed = state.earlierPrimed,
-                                anchored = state.anchored,
-                                // Three columns before it, so the fitting journey is the last one in full view.
-                                startIndex = if (time == null) 0 else (journeys.indexOf(current) - 3).coerceAtLeast(0),
-                                timed = time != null,
-                                selectedId = current.id,
-                                levels = levels,
-                                now = now,
-                                onSelect = onPick,
-                                onLoadEarlier = onLoadEarlier,
-                                onLoadLater = onLoadLater,
-                                edges = edges,
-                                modifier = overviewModifier,
-                                // The journey opens on its own page: the chart stays as it is under it,
-                                // from the tap on (see ConnectionsState.opening).
-                                // Under a back gesture from the page it is the overview as it will be.
-                                still = (detailPage && !detailBack.active) || (pagewise && (state.opening || headerMoving)),
-                            )
-                        } else {
-                            // The list starts with the next departure; earlier ones live in the chart.
-                            // A picked journey stays in the list after it has left, so the pick is never lost.
-                            // A search at a picked time shows all it found, whatever the clock says.
-                            val upcoming = listedJourneys(journeys, timed = time != null, earlierShown = state.listEarlier, now = now, currentId = current.id)
-                            JourneyList(
-                                // The row on top asks for earlier ones, as the chart's edge does (#150, see loadEarlier).
-                                earlier = ListEarlier(loading = edges.loadingEarlier) {
-                                    state.listEarlier = true
-                                    onLoadEarlier()
-                                },
-                                journeys = upcoming,
-                                selected = upcoming.indexOf(current),
-                                levels = levels,
-                                now = now,
-                                onSelect = { index -> onPick(upcoming[index].id) },
-                                scroll = state.listScroll,
-                                rowTops = state.rowTops,
-                                modifier = overviewModifier.onSizeChanged { state.listViewport = it.height },
-                            )
+                        // rv151: a change between list and chart (from the search options) moves over softly.
+                        val formAnimate = rememberAnimationsOn()
+                        AnimatedContent(
+                            targetState = listView,
+                            modifier = overviewModifier,
+                            transitionSpec = { OverviewForm.transition(toList = targetState, animate = formAnimate) },
+                            label = "overviewForm",
+                        ) { shownList ->
+                            if (!shownList) {
+                                JourneyChart(
+                                    offered = journeys,
+                                    listState = state.chartState,
+                                    upDown = state.chartUpDown,
+                                    earlierPrimed = state.earlierPrimed,
+                                    anchored = state.anchored,
+                                    // Three columns before it, so the fitting journey is the last one in full view.
+                                    startIndex = if (time == null) 0 else (journeys.indexOf(current) - 3).coerceAtLeast(0),
+                                    timed = time != null,
+                                    selectedId = current.id,
+                                    levels = levels,
+                                    now = now,
+                                    onSelect = onPick,
+                                    onLoadEarlier = onLoadEarlier,
+                                    onUserEarlier = { state.chartEarlier = true },
+                                    onLoadLater = onLoadLater,
+                                    edges = edges,
+                                    modifier = Modifier.fillMaxSize(),
+                                    // The journey opens on its own page: the chart stays as it is under it,
+                                    // from the tap on (see ConnectionsState.opening).
+                                    // Under a back gesture from the page it is the overview as it will be.
+                                    still = (detailPage && !detailBack.active) || (pagewise && (state.opening || headerMoving)),
+                                    // Another transfer level was just chosen (see levelHold).
+                                    reorderGlide = state.levelHold == null,
+                                )
+                            } else {
+                                // The list starts with the next departure; earlier ones live in the chart.
+                                // A picked journey stays in the list after it has left, so the pick is never lost.
+                                // A search at a picked time shows all it found, whatever the clock says.
+                                val upcoming = listedJourneys(journeys, timed = time != null, earlierShown = state.listEarlier, now = now, currentId = current.id)
+                                JourneyList(
+                                    // The row on top asks for earlier ones, as the chart's edge does (#150, see loadEarlier).
+                                    earlier = ListEarlier(loading = edges.loadingEarlier) {
+                                        state.listEarlier = true
+                                        onLoadEarlier()
+                                    },
+                                    // rv154: the end of the list asks for later ones, as the chart's end does.
+                                    later = ListLater(loading = edges.loadingLater, result = edges.later, load = onLoadLater),
+                                    journeys = upcoming,
+                                    selected = upcoming.indexOf(current),
+                                    levels = levels,
+                                    now = now,
+                                    onSelect = { index -> onPick(upcoming[index].id) },
+                                    scroll = state.listScroll,
+                                    rowTops = state.rowTops,
+                                    modifier = Modifier.fillMaxSize().onSizeChanged { state.listViewport = it.height },
+                                )
+                            }
                         }
                     }
                     if (pagewise) {
@@ -1210,6 +1097,25 @@ fun ConnectionsScreen(
                                 val backSeen = remember { BooleanArray(1) }
                                 backSeen[0] = backLeftSeen(detailBack.active, closed = !detailPage, seenBefore = backSeen[0])
                                 val goneAfterBack = backLeftHidden(detailBack.active, backSeen[0])
+                                // That was decided while composing; the preview resets its fade and progress the
+                                // moment the gesture is over, and a frame drawn with them before the next
+                                // composition showed the page whole once more. Decided while drawing too.
+                                val goneNow: () -> Boolean = { backLeftGone(leftByBack.value, open = pagewise && state.detailPage, active = detailBack.active) }
+                                if (BackLog.on) {
+                                    // The back probe reads how the page is drawn in every frame (see BackProbe.leaving).
+                                    val look = when {
+                                        detailBack.active -> BackPageLook.Front
+                                        goneAfterBack -> BackPageLook.Hidden
+                                        else -> BackPageLook.Plain
+                                    }
+                                    SideEffect {
+                                        BackProbe.leaving = {
+                                            val fade = detailBack.fade.value
+                                            backPageAlpha(look, fade, gone = false) to backPageAlpha(look, fade, gone = goneNow())
+                                        }
+                                    }
+                                    DisposableEffect(Unit) { onDispose { BackProbe.leaving = null } }
+                                }
                                 JourneyDetail(
                                     journey = current,
                                     fromName = fromName,
@@ -1233,6 +1139,8 @@ fun ConnectionsScreen(
                                     onDragEnd = {},
                                     handle = false,
                                     modifier = Modifier
+                                        // Nothing of the page once a back gesture let go of it and its fade is over.
+                                        .drawWithContent { if (!goneNow()) drawContent() }
                                         .fillMaxSize()
                                         .jankPageDrawn("Detail")
                                         // Where the page lies, before any shrinking (see BackProbe).
@@ -1276,7 +1184,7 @@ fun ConnectionsScreen(
                                     // what it asks for first worked out off the main thread meanwhile
                                     // (see warmJourneyPage): the frame of the pick and the first frame
                                     // of the page no longer fall on one.
-                                    state.selectedId = id
+                                    state.pick(id)
                                     state.opening = true
                                     val opening = journeys.firstOrNull { it.id == id }
                                     openJob[0]?.cancel()
@@ -1304,7 +1212,7 @@ fun ConnectionsScreen(
                             .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        overview(Modifier.weight(1f).fillMaxHeight()) { id -> state.selectedId = id }
+                        overview(Modifier.weight(1f).fillMaxHeight()) { id -> state.pick(id) }
                         JourneyDetail(
                             journey = current,
                             fromName = fromName,
@@ -1684,6 +1592,9 @@ private fun StackedHeader(
 // Room above the first departure time and below the last arrival time.
 private val CHART_TOP = 34.dp
 private val CHART_BOTTOM = 50.dp
+
+/** rv132: how far under the top of a column the line of now still counts as along its edge (see nowLineClear). */
+private val NOW_LINE_BELOW = 3.dp
 private val AXIS_WIDTH = 46.dp
 private val COLUMN_GAP = 5.dp
 
@@ -1692,12 +1603,14 @@ private val MIN_BLOCK = 18.dp
 private val BLOCK_GAP = 2.dp
 private val BLOCK_ROUND = 14.dp
 
+/** rv107: the corners of a column of the chart (its clip, and the dashed outline of Plan B's plan along it). */
+private val COLUMN_ROUND = 20.dp
+
 // After a ride there is always this much air before the next block, so a change shows as a gap.
 private val RIDE_GAP = 6.dp
 
-// Between two rides whose change shows a label (see chartChanges) there is at least this much
-// air, so the label (OVERLAP_TAG_HEIGHT high) never touches either block; the blocks after it are
-// pushed down. Every labelled change gets it, so a change looks the same in every column.
+// The scale the chart asks for leaves at least this much air between two rides whose change
+// shows a label (see chartChanges), so its minutes are readable between the blocks.
 private val PILL_GAP = 22.dp
 
 // The name and corners of a ride block grow from the small form at MIN_BLOCK to the full form
@@ -1798,7 +1711,7 @@ private fun neededScale(journeys: List<Journey>): Dp {
             val betweenRides = firstRide >= 0 && index > firstRide && index < lastRide
             least += when {
                 !leg.walking -> {
-                    // The air below a ride: room for the pill of the change to the next ride, if it has one.
+                    // The air below a ride: room for the minutes of the change to the next ride, if it has one.
                     val nextRide = (index + 1 until legs.size).firstOrNull { !legs[it].walking }
                     MIN_BLOCK + if (nextRide != null && nextRide in pills) PILL_GAP else RIDE_GAP
                 }
@@ -1814,17 +1727,18 @@ private fun neededScale(journeys: List<Journey>): Dp {
 
 /**
  * How a change between two rides shows in the chart: [minutes] from the arrival to the
- * departure, its [tightness] and the [tone] of its minutes. Staying on board ([onBoard]) is no
- * change and is rated comfortable. A risky or very risky change shows as a pill with a dot.
+ * departure, its [tightness] and the [tone] of its minutes (the colour of its level, see
+ * waitTone). Staying on board ([onBoard]) is no change and is rated comfortable. A knapp or
+ * Sprint change is a [warning]: it always shows a mark (see changeMarkForm).
  */
 internal class ChartChange(val minutes: Long, val tightness: Tightness, val onBoard: Boolean, val tone: WaitTone) {
-    val pill: Boolean get() = !onBoard && tightness.ordinal >= Tightness.Risky.ordinal
+    val warning: Boolean get() = !onBoard && tightness.ordinal >= Tightness.Risky.ordinal
 }
 
 /**
  * The changes of [journey] that show a label in the chart, by the leg index of the ride after
- * them: every change between two rides that both run, as a pill where it is risky or worse,
- * else with its minutes where it leaves at least one. Each is rated as the detail view rates
+ * them: every change between two rides that both run, where it is risky or worse or leaves
+ * at least one minute. Each is rated as the detail view rates
  * it (see journeyChangesOf), by the change alone, and gets room of its own (see
  * PILL_GAP): the same change looks the same in every column that has it, whatever the column
  * holds around it and whatever room the scale happens to leave.
@@ -1840,12 +1754,12 @@ internal fun chartChanges(journey: Journey): Map<Int, ChartChange> {
         // A change to or from a cancelled ride does not happen: nothing to rate.
         if (arriving.cancelled || next.cancelled) continue
         val minutes = changeGapMinutes(arriving, next)
-        val onBoard = arriving.tripId != null && arriving.tripId == next.tripId
+        val onBoard = staysOnBoard(arriving, next)
         val tightness = if (onBoard) Tightness.Comfortable else own[to] ?: changeTightness(arriving, next)
-        // Coloured by the wait (see waitTone): a long one is a calm sand, not green.
+        // Coloured by its level (see waitTone); only a very long wait is a calm sand.
         val tone = if (onBoard) WaitTone.Neutral else waitTone(tightness, minutes, changeNeed(arriving, next))
         val change = ChartChange(minutes, tightness, onBoard, tone)
-        if (change.pill || minutes >= 1) changes[to] = change
+        if (change.warning || minutes >= 1) changes[to] = change
     }
     return changes
 }
@@ -2077,11 +1991,61 @@ internal class ColumnGeometry(
     /** The middle of the gap below stretch [part], for the stop and the minutes of the change. */
     fun gapMiddle(part: Int): Dp = gapTop(part) + gapHeight(part) / 2
 
-    /** The middle of the gap below stretch [part] for the pill of its change, the dashed outline below included. */
-    fun pillMiddle(part: Int): Dp = gapTop(part) + (parts[part + 1].top - gapTop(part)) / 2
+    // How far the chip of a change may reach into stretch [part] (see seamChipReach).
+    private fun chipReach(part: Int, fontScale: Float): Float {
+        val height = parts[part].height
+        return when {
+            // The cancelled ride's tag stands under its name: no room in that block.
+            cancelTagPart == part -> 0f
+            height < NAMED_BLOCK -> seamChipReach(height.value, 0f)
+            // The name grows with the block (see BlockLabel): 11 sp to 15 sp.
+            else -> seamChipReach(
+                height.value,
+                (11f + 4f * ((height - MIN_BLOCK) / (FULL_BLOCK - MIN_BLOCK)).coerceIn(0f, 1f)) * fontScale * BLOCK_LABEL_INK,
+            )
+        }
+    }
 
-    /** What of the column is shown at all at this moment (see [ColumnLook]). */
-    fun look(): ColumnLook = ColumnLook(
+    /** Where the chip of the change below stretch [part] lies on the seam (see seamChipPlace). */
+    fun seamChip(part: Int, fontScale: Float): SeamChip = seamChipPlace(
+        seamTop = gapTop(part).value,
+        seamBottom = parts[part + 1].top.value,
+        upperReach = chipReach(part, fontScale),
+        lowerReach = chipReach(part + 1, fontScale),
+        full = SEAM_CHIP_HEIGHT * fontScale,
+        least = SEAM_CHIP_LEAST * fontScale,
+    )
+
+    /**
+     * The chips of the lines of the ride blocks too low for their name (r52, see
+     * columnLineChips): a single ride below NAMED_BLOCK that is not the one with the tag of a
+     * cancelled ride. [hasChange] says whether the change below a stretch shows a mark at all,
+     * [twoLines] whether a roomy gap holds the name of the stop above the minutes.
+     */
+    fun lineChips(fontScale: Float, twoLines: Boolean, hasChange: (Int) -> Boolean): List<LineChip> {
+        fun wants(part: Int): Boolean = parts[part].let { !it.leg.walking && it.members == null && it.height < NAMED_BLOCK && cancelTagPart != part }
+        // Most columns have none: nothing is made for them (this runs with every frame of a zoom).
+        if (parts.indices.none { wants(it) }) return emptyList()
+        val blocks = parts.mapIndexed { part, it -> ChipBlock(it.top.value, it.height.value, wantsChip = wants(part)) }
+        val marks = parts.indices.map { part ->
+            val next = parts.getOrNull(part + 1)
+            when {
+                parts[part].leg.walking || next == null || next.leg.walking || !hasChange(part) -> null
+                // Its minutes as text in the middle of the gap, one line or two.
+                gapHeight(part) >= GAP_ONE_LINE -> {
+                    val half = if (twoLines && gapHeight(part) >= GAP_TWO_LINES) 12f else 6f
+                    SeamChip(gapMiddle(part).value - half, half * 2f)
+                }
+                else -> seamChip(part, fontScale)
+            }
+        }
+        // rv132: none above the top of the column (its departure time, and in Plan B the line of now).
+        return columnLineChips(blocks, marks, chip = SEAM_CHIP_HEIGHT * fontScale, ceiling = parts.first().top.value)
+    }
+
+    /** What of the column is shown at all at this moment (see [ColumnLook]); [lineChips] as [lineChips] gives them. */
+    fun look(lineChips: List<LineChip> = emptyList()): ColumnLook = ColumnLook(
+        lineChips = lineChips.map { it.form },
         legIndices = parts.map { it.index },
         walkLabels = parts.map { it.leg.walking && it.height >= WALK_LABEL },
         named = parts.map { !it.leg.walking && it.height >= NAMED_BLOCK },
@@ -2091,8 +2055,8 @@ internal class ColumnGeometry(
             val next = parts.getOrNull(part + 1)
             when {
                 parts[part].leg.walking || next == null || next.leg.walking -> 0
-                gapHeight(part) >= OVERLAP_TAG_HEIGHT + 2.dp -> 2
-                gapHeight(part) >= GAP_ONE_LINE -> 1
+                gapHeight(part) >= GAP_ONE_LINE -> 2
+                gapHeight(part) >= CHANGE_DOT + DOT_AIR * 2 -> 1
                 else -> 0
             }
         },
@@ -2121,14 +2085,16 @@ internal data class ColumnLook(
     val thin: List<Boolean>,
     /** For each stretch, how many short rides it combines (0 for one ride or a walk). */
     val combined: List<Int>,
-    /** Room in the gap below each ride for the change: 0 a dot only, 1 its minutes, 2 its pill. */
+    /** Room in the gap below each ride for the change: 0 nothing, 1 a dot, 2 its minutes (see changeMarkForm). */
     val gapRoom: List<Int>,
     val dashed: List<Boolean>,
     val roomyGaps: List<Boolean>,
     val cancelTagPart: Int,
+    /** How each ride too low for its name says its line: a chip of its own, or one with a change (see LineChipForm). */
+    val lineChips: List<LineChipForm> = emptyList(),
 )
 
-// From this height the gap between two rides holds the minutes of the change; below it a dot.
+// From this height the gap between two rides holds the minutes of the change; below it a dot at most.
 private val GAP_ONE_LINE = 13.dp
 
 // From this height a ride block shows the name of its line; below it only its colour.
@@ -2284,7 +2250,7 @@ private fun fittingScale(
  */
 @Composable
 private fun JourneyChart(
-    journeys: List<Journey>,
+    offered: List<Journey>,
     listState: LazyListState,
     upDown: ScrollState,
     earlierPrimed: MutableState<Boolean>,
@@ -2295,14 +2261,24 @@ private fun JourneyChart(
     levels: Map<String, TransferComfort>?,
     now: OffsetDateTime,
     onSelect: (String) -> Unit,
-    onLoadEarlier: () -> Unit,
-    onLoadLater: () -> Unit,
+    onLoadEarlier: () -> Boolean,
+    onLoadLater: () -> Boolean,
     edges: EdgeStatus = EdgeStatus(),
     modifier: Modifier = Modifier,
+    // rv103: the user scrolled or pulled to the start for earlier journeys (not the page loaded up front).
+    onUserEarlier: () -> Unit = {},
     still: Boolean = false,
+    reorderGlide: Boolean = true,
 ) {
     AllocProbe.begin(AllocProbe.CHART_COMPOSE)
+    val perfStarted = ChartPerf.start()
+    // The journeys the row shows: the [offered] ones, unless a page changed the columns in view
+    // while the row scrolls; then those of before stay until it has come to rest (see rowTakesNow).
+    // Another transfer level ([reorderGlide] off) is taken at once: the row is placed for it.
+    val rowHeld = remember(listState) { arrayOfNulls<List<Journey>>(1) }
+    val journeys = heldRowOf(rowHeld, offered, listState, mayHold = reorderGlide)
     val loadEarlier by rememberUpdatedState(onLoadEarlier)
+    val userEarlier by rememberUpdatedState(onUserEarlier)
     // While a journey opens on a page of its own out of a column ([still]), the chart under it
     // stands still: it neither scrolls to the pick nor takes a new window or scale for the room
     // the page leaves it, so it costs no frame of the opening (see JourneyDetail).
@@ -2312,11 +2288,26 @@ private fun JourneyChart(
     // lambda, so a column whose journey did not change skips when the page composes again.
     val select by rememberUpdatedState(onSelect)
     val glide = rememberAnimationsOn()
+    // The opening of the chart of a search (see ChartSettle.kt): the journeys found, what comes
+    // with them within a moment and the first layout are taken at once, so the chart does not
+    // shift while it fills; the window, the scale and the columns glide only after it.
+    val settled = remember(listState) { mutableStateOf(false) }
+    val shownAt = remember(listState) { System.nanoTime() }
+    val pageOnWay = edges.loadingEarlier || edges.loadingLater
+    LaunchedEffect(listState, offered, pageOnWay) {
+        if (settled.value) return@LaunchedEffect
+        delay(chartSettleWait((System.nanoTime() - shownAt) / 1_000_000L, pageOnWay))
+        settled.value = true
+    }
+    val chartOpening = !settled.value
+    val chartOpeningNow by rememberUpdatedState(chartOpening)
     // A column held down shows its connection in a peek card until it is let go.
     val peek = remember { PeekState() }
     val ticks = rememberTicks()
     val peekLabel = stringResource(R.string.connection_peek)
     ConnectionPeek(peek, now)
+    // The chart measured on the phone with the developer options on (see ChartPerf).
+    ChartPerfProbe()
 
     // Minutes are counted from a fixed full hour, so axis labels fall on round times.
     val base = remember { journeys.first().departure.withMinute(0).withSecond(0).withNano(0) }
@@ -2349,7 +2340,19 @@ private fun JourneyChart(
     // indices of [visibleRange] still belong to the row as it was laid out before (for one
     // frame), so they are checked by key and, not matching yet, the columns before stay.
     val inViewBefore = remember { arrayOfNulls<List<Journey>>(1) }
-    val inView = remember(journeys, visibleRange) {
+    // Whether the row is laid out with [journeys] yet at the indices in view. It is a key of the
+    // columns in view below: once the layout has caught up they are worked out again, also when
+    // the indices stayed the same (another transfer level with as many columns in front, say).
+    // Without it the columns of the list before stayed in charge of the window, and the chart
+    // showed their hours under the totals of the new ones: columns empty or cut at the axis.
+    val shownJourneys = rememberUpdatedState(journeys)
+    val layoutCaughtUp by remember(listState) {
+        derivedStateOf {
+            val range = visibleRange
+            rangeFirst(range) < 0 || rangeMatches(listState, shownJourneys.value, rangeFirst(range), rangeLast(range), observe = true)
+        }
+    }
+    val inView = remember(journeys, visibleRange, layoutCaughtUp) {
         val first = rangeFirst(visibleRange)
         val last = rangeLast(visibleRange)
         val before = inViewBefore[0]
@@ -2367,10 +2370,12 @@ private fun JourneyChart(
 
     val firstDeparture = inView.minOf { minuteOf(it.departure) }
     val nowMinute = minuteOf(now)
-    // Start at "now" when the first departure is close, so the wait is visible.
-    // A search at a picked time starts at its first journey and never slides to "now".
-    val nowIsClose = !timed && nowMinute < firstDeparture && firstDeparture - nowMinute <= 45f
-    val liveStart = if (nowIsClose) nowMinute else firstDeparture
+    // rv87: a few minutes above the first departure in view; at "now" only when the wait is short,
+    // so a longer one is not drawn as empty grid ("now" then shows at the top of the axis, see
+    // ChartSpan.kt). A search at a picked time never slides to "now".
+    val joinedNow = remember(listState) { booleanArrayOf(false) }
+    joinedNow[0] = chartStartJoinsNow(firstDeparture, nowMinute, timed, joinedNow[0])
+    val liveStart = chartWindowStart(firstDeparture, nowMinute, joinedNow[0])
     val liveEnd = maxOf(inView.maxOf { minuteOf(it.arrival) }, liveStart + 20f)
     // Held as they were while the chart stands still (see [still]).
     val held = remember { floatArrayOf(Float.NaN, Float.NaN) }
@@ -2385,7 +2390,8 @@ private fun JourneyChart(
     // The window is kept as states that only laying out and drawing read: it moves every frame
     // after a sideways scroll, and composing the whole chart again for each of those frames made
     // scrolling stutter (see ChartFrame).
-    val windowSpring = spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
+    // In the opening of the chart it is where the columns are at once (see settled).
+    val windowSpring = if (chartOpening) snap<Float>() else spring<Float>(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)
     val windowStart = animateFloatAsState(targetStart, windowSpring, label = "windowStart")
     val windowEnd = animateFloatAsState(targetEnd, windowSpring, label = "windowEnd")
 
@@ -2415,15 +2421,27 @@ private fun JourneyChart(
         if (index < 0) return@LaunchedEffect
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.key == selectedId }
+        // In the opening of the chart (see settled) it stands there at once instead of sliding in.
+        val slide = !chartOpeningNow
         when {
             // A search at a picked time opens on its own journey (see above), not on the pick.
-            item == null -> if (newPick && !(firstRun && startIndex > 0)) listState.animateScrollToItem(index)
-            item.offset < info.viewportStartOffset ->
-                listState.animateScrollBy((item.offset - info.viewportStartOffset).toFloat())
-            item.offset + item.size > info.viewportEndOffset ->
-                listState.animateScrollBy(
-                    (minOf(item.offset + item.size - info.viewportEndOffset, item.offset - info.viewportStartOffset)).toFloat(),
-                )
+            item == null -> if (newPick && !(firstRun && startIndex > 0)) {
+                if (slide) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+            }
+            item.offset < info.viewportStartOffset -> {
+                val delta = (item.offset - info.viewportStartOffset).toFloat()
+                if (slide) listState.animateScrollBy(delta) else listState.scrollBy(delta)
+            }
+            // In whole columns, so the row does not stop with its first column cut at the axis.
+            item.offset + item.size > info.viewportEndOffset -> {
+                val delta = snappedRevealDelta(
+                    overflow = item.offset + item.size - info.viewportEndOffset,
+                    misalign = listState.firstVisibleItemScrollOffset,
+                    pitch = item.size + info.mainAxisItemSpacing,
+                    room = item.offset - info.viewportStartOffset,
+                ).toFloat()
+                if (slide) listState.animateScrollBy(delta) else listState.scrollBy(delta)
+            }
         }
     }
 
@@ -2434,23 +2452,86 @@ private fun JourneyChart(
     // The journeys at the edges are read as they are now, not as they were when this started:
     // a page that leaves the count as it was (past journeys dropped, a filter) still moves them.
     val shownList by rememberUpdatedState(journeys)
+    // What a page at an edge brought is judged by the journeys offered, also while the row
+    // still holds those of before (see heldRowOf): else a held page counted as nothing new.
+    val offeredList by rememberUpdatedState(offered)
+    // Whether a page is on its way at an edge, for a pull while it comes (see pullOnPurpose).
+    val edgesNow by rememberUpdatedState(edges)
     val edgeTriggers = remember(listState) { arrayOf(EdgeTrigger(onlyWhileScrolling = true), EdgeTrigger(onlyWhileScrolling = false)) }
-    // The journey at an edge when the user asked for a page there (null: not asked), to tell a
-    // page whose journeys all stay hidden from one that shows new ones. Only a page the user
-    // asked for shows at its edge: the ones loaded up front come quietly, as before.
-    val askedEarlier = remember(listState) { mutableStateOf<String?>(null) }
-    val askedLater = remember(listState) { mutableStateOf<String?>(null) }
-    val askEarlier: (Boolean) -> Unit = remember(listState) {
-        { byUser ->
-            if (byUser) askedEarlier.value = shownList.first().id
-            loadEarlier()
+    // What the user's scroll asked for at an edge (null: not asked), to tell a page that shows
+    // new journeys there from one whose journeys all stay hidden: that one is followed by the
+    // next page at once, and only a pull says so (see edgeFollowUp). The pages loaded up front
+    // come quietly, as before. [EdgeAsk.chaining] keeps the ask over the moment between two pages.
+    val askedEarlier = remember(listState) { mutableStateOf<EdgeAsk?>(null) }
+    val askedLater = remember(listState) { mutableStateOf<EdgeAsk?>(null) }
+    val askEarlier: (Boolean, Boolean) -> Unit = remember(listState) {
+        { byUser, pulled ->
+            if (byUser) {
+                askedEarlier.value = edgeAsk(askedEarlier.value, offeredList, later = false, pulled)
+                userEarlier()
+            }
+            // Nothing asked (no search to page): no result will come to judge the ask by.
+            if (!loadEarlier()) askedEarlier.value = null
         }
     }
-    val askLater: (Boolean) -> Unit = remember(listState) {
-        { byUser ->
-            if (byUser) askedLater.value = shownList.last().id
-            loadLater()
+    val askLater: (Boolean, Boolean) -> Unit = remember(listState) {
+        { byUser, pulled ->
+            if (byUser) askedLater.value = edgeAsk(askedLater.value, offeredList, later = true, pulled)
+            // Nothing asked (no search to page): no result will come to judge the ask by.
+            if (!loadLater()) askedLater.value = null
         }
+    }
+    // Only the user's own scroll counts as scrolling at the edges: a scroll the app runs itself
+    // (the pick brought into view after each new page) or a fling taken up again when the app
+    // comes back to the front made the chart load earlier journeys page after page by itself.
+    val userScroll = remember(listState) { UserScroll() }
+    val userScrolling = remember(listState) { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val edgePull = remember(density) { EdgePull(with(density) { EDGE_PULL.toPx() }) }
+    // Whether the drag in progress began with the row at its start or its end already: only
+    // then a pull there is one on purpose (see pullOnPurpose).
+    val dragFromEdge = remember(listState) { BooleanArray(2) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    userScroll.dragStarted()
+                    dragFromEdge[0] = !listState.canScrollBackward
+                    dragFromEdge[1] = !listState.canScrollForward
+                    // A gesture that ended without a fling (cut off by leaving the app) adds nothing to this one.
+                    edgePull.release()
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> userScroll.dragEnded()
+            }
+            userScrolling.value = userScroll.active
+        }
+    }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collectLatest { moving ->
+            if (moving) return@collectLatest
+            // A moment at rest: the fling after a drag starts within it.
+            withFrameNanos { }
+            withFrameNanos { }
+            userScroll.rested()
+            userScrolling.value = userScroll.active
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, listState) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                userScroll.away()
+                userScrolling.value = false
+                // A page on its way when the app left is judged on return as one scrolled to:
+                // it goes on quietly, nothing asks for a pull then (see edgeFollowUp).
+                askedEarlier.value?.let { it.pulled = false; it.away = true }
+                askedLater.value?.let { it.pulled = false; it.away = true }
+                dragFromEdge.fill(false)
+                edgePull.release()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     // Three flags in one small number (boxed from the cache of small integers): no object
     // for each frame of a scroll, and the flow goes on only when one of them changes.
@@ -2472,17 +2553,17 @@ private fun JourneyChart(
             }
             val atEnd = chartAtEnd(lastKey, list.lastOrNull()?.id, list.getOrNull(list.size - 2)?.id)
             val atStart = chartAtStart(firstKey, list.firstOrNull()?.id)
-            (if (atEnd) 1 else 0) or (if (atStart) 2 else 0) or (if (listState.isScrollInProgress) 4 else 0)
+            (if (atEnd) 1 else 0) or (if (atStart) 2 else 0) or (if (listState.isScrollInProgress && userScrolling.value) 4 else 0)
         }
     }
     val onEdges: (Int) -> Unit = remember(listState) {
         { flags ->
             val list = shownList
             val scrolling = flags and 4 != 0
-            if (edgeTriggers[1].edge(flags and 1 != 0, scrolling, list.lastOrNull()?.id)) askLater(scrolling)
+            if (edgeTriggers[1].edge(flags and 1 != 0, scrolling, list.lastOrNull()?.id)) askLater(scrolling, false)
             if (edgeTriggers[0].edge(flags and 2 != 0, scrolling, list.firstOrNull()?.id, earlierPrimed.value)) {
                 earlierPrimed.value = true
-                askEarlier(scrolling)
+                askEarlier(scrolling, false)
             }
         }
     }
@@ -2497,20 +2578,19 @@ private fun JourneyChart(
         onEdges(Snapshot.withoutReadObservation { edgeFlags() })
     }
     // A pull at an edge: the part of a drag the row could not take because it is there already.
-    val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val edgePull = remember(density) { EdgePull(with(density) { EDGE_PULL.toPx() }) }
     val pullAtEdges = remember(edgePull, listState, rtl) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput) return Offset.Zero
                 val scrolling = listState.isScrollInProgress
+                val status = edgesNow
                 when (edgePull.drag(if (rtl) -available.x else available.x)) {
                     1 -> if (edgeTriggers[0].pull(scrolling)) {
                         earlierPrimed.value = true
-                        askEarlier(true)
+                        askEarlier(true, pullOnPurpose(dragFromEdge[0], status.loadingEarlier || askedEarlier.value != null))
                     }
-                    -1 -> if (edgeTriggers[1].pull(scrolling)) askLater(true)
+                    -1 -> if (edgeTriggers[1].pull(scrolling)) askLater(true, pullOnPurpose(dragFromEdge[1], status.loadingLater || askedLater.value != null))
                 }
                 return Offset.Zero
             }
@@ -2526,9 +2606,31 @@ private fun JourneyChart(
     val laterNote = remember(listState) { mutableStateOf<EdgeNote?>(null) }
     LaunchedEffect(edges.earlier) {
         val result = edges.earlier ?: return@LaunchedEffect
-        val before = askedEarlier.value ?: return@LaunchedEffect
+        val ask = askedEarlier.value ?: return@LaunchedEffect
+        // rv72: judged by the columns of the selection with the page (see EDGE_SELECTION_WAIT_MILLIS).
+        var newShown = ask.newIn(offeredList, later = false)
+        if (edgeWaitsForSelection(result.outcome, newShown)) {
+            // rv72 review: the ask is kept while the page is judged; the end of its load forgets an ask that does not chain a frame later (see below).
+            ask.chaining = true
+            try {
+                newShown = withTimeoutOrNull(EDGE_SELECTION_WAIT_MILLIS) { snapshotFlow { offeredList }.first { ask.newIn(it, later = false) } } != null
+            } finally {
+                ask.chaining = false
+            }
+        }
+        val next = edgeFollowUp(result.outcome, newShown, ask.pulled, ask.chained)
+        if (next.again) {
+            ask.chained++
+            ask.chaining = true
+            // Nothing asked after all: the chain ends here, quietly, and its ask with it.
+            if (!loadEarlier()) {
+                ask.chaining = false
+                askedEarlier.value = null
+            }
+            return@LaunchedEffect
+        }
         askedEarlier.value = null
-        val note = edgeNoteOf(result.outcome, before, shownList.first().id)
+        val note = edgeNoteAfter(next.note, ask.away)
         earlierNote.value = note
         if (note == null) return@LaunchedEffect
         delay(EDGE_NOTE_MILLIS)
@@ -2536,9 +2638,31 @@ private fun JourneyChart(
     }
     LaunchedEffect(edges.later) {
         val result = edges.later ?: return@LaunchedEffect
-        val before = askedLater.value ?: return@LaunchedEffect
+        val ask = askedLater.value ?: return@LaunchedEffect
+        // rv72: judged by the columns of the selection with the page (see EDGE_SELECTION_WAIT_MILLIS).
+        var newShown = ask.newIn(offeredList, later = true)
+        if (edgeWaitsForSelection(result.outcome, newShown)) {
+            // rv72 review: the ask is kept while the page is judged; the end of its load forgets an ask that does not chain a frame later (see below).
+            ask.chaining = true
+            try {
+                newShown = withTimeoutOrNull(EDGE_SELECTION_WAIT_MILLIS) { snapshotFlow { offeredList }.first { ask.newIn(it, later = true) } } != null
+            } finally {
+                ask.chaining = false
+            }
+        }
+        val next = edgeFollowUp(result.outcome, newShown, ask.pulled, ask.chained)
+        if (next.again) {
+            ask.chained++
+            ask.chaining = true
+            // Nothing asked after all: the chain ends here, quietly, and its ask with it.
+            if (!loadLater()) {
+                ask.chaining = false
+                askedLater.value = null
+            }
+            return@LaunchedEffect
+        }
         askedLater.value = null
-        val note = edgeNoteOf(result.outcome, before, shownList.last().id)
+        val note = edgeNoteAfter(next.note, ask.away)
         laterNote.value = note
         if (note == null) return@LaunchedEffect
         delay(EDGE_NOTE_MILLIS)
@@ -2547,20 +2671,23 @@ private fun JourneyChart(
     // A new page on its way replaces the note of the one before. A load that ended without a
     // result (cancelled by a new search or a refresh) forgets that it was asked for, a frame
     // later, so the result of one that did end is seen first (see above).
+    // The next page of a chain (see above) is asked for in that same frame: its ask stays.
     LaunchedEffect(edges.loadingEarlier) {
         if (edges.loadingEarlier) {
             earlierNote.value = null
+            askedEarlier.value?.chaining = false
         } else {
             withFrameNanos { }
-            askedEarlier.value = null
+            if (askedEarlier.value?.chaining != true) askedEarlier.value = null
         }
     }
     LaunchedEffect(edges.loadingLater) {
         if (edges.loadingLater) {
             laterNote.value = null
+            askedLater.value?.chaining = false
         } else {
             withFrameNanos { }
-            askedLater.value = null
+            if (askedLater.value?.chaining != true) askedLater.value = null
         }
     }
 
@@ -2595,6 +2722,7 @@ private fun JourneyChart(
             }
         }
     }
+    ChartPerf.composed(journeys.size, perfStarted)
     AllocProbe.end(AllocProbe.CHART_COMPOSE)
     GlassSurface(modifier = modifier.then(rememberFirstFrameTrace("NS chart first frame")), shape = RoundedCornerShape(32.dp)) {
         BoxWithConstraints(
@@ -2611,7 +2739,8 @@ private fun JourneyChart(
             // above or below every column, kept the same in all of them (see chartRoomOf).
             val totalTime = LocalChartTotalTime.current
             val chartTop = CHART_TOP + chartRoomOf(totalTime, top = true)
-            val chartBottom = CHART_BOTTOM + chartRoomOf(totalTime, top = false)
+            // r50: and a line for "sonst 20:42" under the arrivals while any column has one.
+            val chartBottom = CHART_BOTTOM + chartRoomOf(totalTime, top = false) + ELSE_LINE_HEIGHT * (LocalMissView.current.hintLines + LocalChartMarks.current.lines)
             // Pinned total times keep a margin of their own at an edge; the chart scrolls in the rest.
             val bandTop = pinnedBandOf(totalTime, top = true)
             val bandBottom = pinnedBandOf(totalTime, top = false)
@@ -2627,7 +2756,7 @@ private fun JourneyChart(
             heldScale[0] = targetScale
             val perMinute = animateDpAsState(
                 targetScale,
-                spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+                if (chartOpening) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
                 label = "chartScale",
             )
             // The window and the scale as they move, for laying out and drawing only.
@@ -2689,7 +2818,8 @@ private fun JourneyChart(
                         bottom > from + view -> bottom - view
                         else -> return@LaunchedEffect
                     }
-                    upDown.animateScrollTo(target.coerceAtLeast(0))
+                    // At once in the opening of the chart (see settled).
+                    if (chartOpeningNow) upDown.scrollTo(target.coerceAtLeast(0)) else upDown.animateScrollTo(target.coerceAtLeast(0))
                 }
             }
 
@@ -2697,6 +2827,22 @@ private fun JourneyChart(
             val nowY: () -> Dp? = remember(frame) {
                 { if (nowInWindow(nowAt.value, frame.windowStart, frame.windowEnd)) frame.y(nowAt.value) else null }
             }
+
+            // rv132: in Plan B (its ways start now) the line of now is not drawn where it would run through
+            // the departure time above a column or along its top edge; the pill on the axis says now (see
+            // nowLineClear). Elsewhere it is drawn as before.
+            val nowLineGives = LocalChartMarks.current.dashedId != null
+            val nowLineY: () -> Dp? = remember(nowY, nowLineGives) {
+                {
+                    nowY()?.takeIf { y ->
+                        val shown = spans.value
+                        !nowLineGives || nowLineClear(y.value, CHART_TOP.value, NOW_LINE_BELOW.value, shown.size) { frame.y(shown[it].starts.firstOrNull() ?: Float.NaN).value }
+                    }
+                }
+            }
+
+            // rv87: whether "now" lies above the window and shows at the top of the axis instead (see ChartSpan.kt).
+            val nowAbove: () -> Boolean = remember(frame, timed) { { nowAboveChart(nowAt.value, frame.windowStart, timed) } }
 
             // Four columns share the width; with more, a fifth peeks in to invite scrolling. Fewer
             // journeys keep the width of four and stand at the start, so a single one is never
@@ -2723,6 +2869,7 @@ private fun JourneyChart(
                     base = base,
                     now = now,
                     nowY = nowY,
+                    nowAbove = nowAbove,
                     modifier = Modifier
                         .width(AXIS_WIDTH)
                         .fillMaxHeight(),
@@ -2737,7 +2884,7 @@ private fun JourneyChart(
                         .drawBehind {
                             AllocProbe.begin(AllocProbe.CHART_GRID)
                             drawGrid(frame)
-                            nowY()?.let { drawNowLine(it) }
+                            nowLineY()?.let { drawNowLine(it) }
                             AllocProbe.end(AllocProbe.CHART_GRID)
                         },
                 ) {
@@ -2747,6 +2894,9 @@ private fun JourneyChart(
                     LaunchedEffect(Unit) { sideFade.animateTo(1f, tween(durationMillis = 700, delayMillis = 250)) }
                     LazyRow(
                         state = listState,
+                        // A scroll comes to rest at a column's edge: no column is left cut halfway at
+                        // the axis, and the totals above stand over whole columns.
+                        flingBehavior = rememberSnapFlingBehavior(listState, SnapPosition.Start),
                         modifier = Modifier
                             .fillMaxSize()
                             // A pull at an edge loads the next page there (see pullAtEdges).
@@ -2773,7 +2923,8 @@ private fun JourneyChart(
                                 edgeAlpha = { 1f - SIDE_FADE_DEPTH * sideFade.value },
                             )
                             // The row's own measuring (with the columns it composes and measures) and drawing.
-                            .probed(AllocProbe.CHART_ROW_LAYOUT, AllocProbe.CHART_ROW_DRAW),
+                            .probed(AllocProbe.CHART_ROW_LAYOUT, AllocProbe.CHART_ROW_DRAW)
+                            .then(if (ChartPerf.on) Modifier.chartPerfLayout() else Modifier),
                         horizontalArrangement = Arrangement.spacedBy(COLUMN_GAP),
                     ) {
                         items(journeys, key = { it.id }, contentType = { CHART_COLUMN }) { journey ->
@@ -2783,7 +2934,10 @@ private fun JourneyChart(
                             PeekScrubTarget(peek, journey, placed)
                             // When live times move a journey past another (see searchOrder), its
                             // column slides to its new place; pages that come in appear as before.
-                            val moves = if (glide) {
+                            // Not for another transfer level: its columns take their places at once,
+                            // as the totals above them do (they follow the row as it is laid out).
+                            // Nor in the opening of the chart (see settled): its columns stand at once.
+                            val moves = if (glide && reorderGlide && !chartOpening) {
                                 Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.settle(), fadeOutSpec = null)
                             } else {
                                 Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
@@ -2792,7 +2946,7 @@ private fun JourneyChart(
                                 journey = journey,
                                 minuteOf = minuteOf,
                                 frame = frame,
-                                nowY = nowY,
+                                nowY = nowLineY,
                                 selected = journey.id == selectedId,
                                 level = levels?.get(journey.id),
                                 columnWidth = columnWidth,
@@ -2800,7 +2954,7 @@ private fun JourneyChart(
                                     .width(columnWidth)
                                     .fillMaxHeight()
                                     .onPlaced { placed[0] = it }
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(COLUMN_ROUND))
                                     .closePeekOnRelease(peek)
                                     .combinedClickable(
                                         onLongClickLabel = peekLabel,
@@ -2823,6 +2977,7 @@ private fun JourneyChart(
             if (bandTop > 0.dp || bandBottom > 0.dp) {
                 PinnedTotals(
                     journeys = journeys,
+                    levels = levels,
                     listState = listState,
                     selectedId = selectedId,
                     plotStart = AXIS_WIDTH,
@@ -2833,21 +2988,28 @@ private fun JourneyChart(
                 )
             }
             // A page on its way at an edge, or how the last one ended there when it showed nothing new.
+            val earlierBadgeOn = (edges.loadingEarlier && askedEarlier.value != null) || earlierNote.value != null
+            val laterBadgeOn = (edges.loadingLater && askedLater.value != null) || laterNote.value != null
+            // rv157: both at once go one above the other, so on a narrow chart they never overlap.
+            val badgeShift = if (edgeBadgesStacked(earlierBadgeOn, laterBadgeOn)) EDGE_BADGE_SHIFT else 0.dp
             ChartEdgeBadge(
                 start = true,
                 loading = edges.loadingEarlier && askedEarlier.value != null,
                 note = earlierNote.value,
-                modifier = Modifier.align(Alignment.CenterStart).padding(start = AXIS_WIDTH),
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = AXIS_WIDTH).offset(y = -badgeShift),
             )
             ChartEdgeBadge(
                 start = false,
                 loading = edges.loadingLater && askedLater.value != null,
                 note = laterNote.value,
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier.align(Alignment.CenterEnd).offset(y = badgeShift),
             )
         }
     }
 }
+
+// rv157: how far the two edge badges move up and down when both show at once.
+private val EDGE_BADGE_SHIFT = 36.dp
 
 // How far a drag has to pull past an edge of the chart to load the next page there.
 private val EDGE_PULL = 28.dp
@@ -2855,25 +3017,83 @@ private val EDGE_PULL = 28.dp
 // How long the note at an edge stays after a page that showed nothing new.
 private const val EDGE_NOTE_MILLIS = 3_000L
 
+/**
+ * A page the user's scroll asked for at an edge: the journey at that edge ([edge]) and the ones
+ * shown ([before]) then, whether a pull asked ([pulled]), and how many pages followed by
+ * themselves since ([chained], see edgeFollowUp).
+ */
+private class EdgeAsk(val edge: String, val before: Set<String>, var pulled: Boolean) {
+    var chained = 0
+
+    /** True once the app was left (Home) while this ask was on its way, until the user scrolls at this edge again (see edgeNoteAfter). */
+    var away = false
+
+    /** True from asking for the next page of a chain until it is on its way. */
+    var chaining = false
+
+    /** Whether [now] shows a journey new at this edge (see newAtEdge). */
+    fun newIn(now: List<Journey>, later: Boolean): Boolean = newAtEdge(before, edge, now.map { it.id }, later)
+}
+
+/**
+ * The journeys the row of the chart shows ([held] keeps them): [offered] at once, unless the row
+ * scrolls and they would change the columns in view (see rowTakesNow); then the row keeps the
+ * ones it shows until it has come to rest. Whether it scrolls is only read (and the chart
+ * composed again when it stops) while a list waits, so a scroll costs no composition otherwise.
+ */
+private fun heldRowOf(held: Array<List<Journey>?>, offered: List<Journey>, listState: LazyListState, mayHold: Boolean): List<Journey> {
+    val shown = held[0]
+    if (shown == null || shown === offered || !mayHold || offered.isEmpty()) {
+        held[0] = offered
+        return offered
+    }
+    val takes = !listState.isScrollInProgress || Snapshot.withoutReadObservation {
+        val items = listState.layoutInfo.visibleItemsInfo
+        rowTakesNow(
+            shown.map { it.id },
+            offered.map { it.id },
+            scrolling = true,
+            first = items.firstOrNull()?.index ?: -1,
+            last = items.lastOrNull()?.index ?: -1,
+        )
+    }
+    if (takes) held[0] = offered
+    return held[0] ?: offered
+}
+
+/** The ask for a page at an edge of [shown]: a new one, or the one [asked] still on its way, pulled at too. */
+private fun edgeAsk(asked: EdgeAsk?, shown: List<Journey>, later: Boolean, pulled: Boolean): EdgeAsk {
+    if (asked != null) {
+        asked.pulled = asked.pulled || pulled
+        // The user scrolls at this edge again after coming back: what the chain ends with is about that.
+        asked.away = false
+        return asked
+    }
+    val edge = if (later) shown.last().id else shown.first().id
+    return EdgeAsk(edge, shown.mapTo(HashSet()) { it.id }, pulled)
+}
+
 /** [first] and [last] (indices, -1 for none) in one number, for a state that changes every frame. */
 private fun packedRange(first: Int, last: Int): Long = (first.toLong() shl 32) or (last.toLong() and 0xffffffffL)
 /**
  * Whether the columns laid out at [first] and [last] of the row in [listState] are the
  * journeys at these indices of [journeys] (by key): right after journeys were put in front,
- * the layout still has the indices of before. Read without observing, allocates nothing.
+ * the layout still has the indices of before. Read without observing (unless [observe]), allocates nothing.
  */
-private fun rangeMatches(listState: LazyListState, journeys: List<Journey>, first: Int, last: Int): Boolean =
-    Snapshot.withoutReadObservation {
-        val items = listState.layoutInfo.visibleItemsInfo
-        var matches = true
-        for (i in items.indices) {
-            val item = items[i]
-            if (item.index == first || item.index == last) {
-                if (journeys.getOrNull(item.index)?.id != item.key) matches = false
-            }
+private fun rangeMatches(listState: LazyListState, journeys: List<Journey>, first: Int, last: Int, observe: Boolean = false): Boolean =
+    if (observe) layoutMatches(listState, journeys, first, last) else Snapshot.withoutReadObservation { layoutMatches(listState, journeys, first, last) }
+
+private fun layoutMatches(listState: LazyListState, journeys: List<Journey>, first: Int, last: Int): Boolean {
+    val items = listState.layoutInfo.visibleItemsInfo
+    var matches = true
+    for (i in items.indices) {
+        val item = items[i]
+        if (item.index == first || item.index == last) {
+            if (journeys.getOrNull(item.index)?.id != item.key) matches = false
         }
-        matches
     }
+    return matches
+}
 
 private fun rangeFirst(range: Long): Int = (range shr 32).toInt()
 private fun rangeLast(range: Long): Int = range.toInt()
@@ -2947,11 +3167,15 @@ private fun ChartAxis(
     base: OffsetDateTime,
     now: OffsetDateTime,
     nowY: () -> Dp?,
+    nowAbove: () -> Boolean = { false },
     modifier: Modifier = Modifier,
 ) {
     AllocProbe.begin(AllocProbe.CHART_AXIS)
     val ticks by remember(frame) { derivedStateOf { axisTicks(frame.windowStart, frame.windowEnd, frame.perMinute) } }
     val nowVisible by remember(nowY) { derivedStateOf { nowY() != null } }
+    val nowAboveVisible by remember(nowAbove) { derivedStateOf { nowAbove() } }
+    // rv87 review: the height of that pill with its break mark as measured, so a label at the top gives way to it.
+    val nowAboveHeight = remember { mutableIntStateOf(0) }
     Box(modifier = modifier) {
         var tick = ticks.first
         while (tick <= ticks.last) {
@@ -2966,27 +3190,21 @@ private fun ChartAxis(
                     modifier = Modifier
                         .atTop { frame.y(minute.toFloat()) - 7.dp }
                         // A label that would collide with the "now" marker gives way to it.
-                        .drawWithContent { if (!givesWayToNow(frame.y(minute.toFloat()), nowY())) drawContent() },
+                        .drawWithContent {
+                            val tickY = frame.y(minute.toFloat())
+                            val pillBottom = if (nowAboveVisible) frame.top - NOW_ABOVE_RISE + nowAboveHeight.intValue.toDp() else null
+                            if (!givesWayToNow(tickY, nowY()) && !givesWayToNowAbove(tickY, pillBottom)) drawContent()
+                        },
                 )
             }
             tick += ticks.step
         }
+        if (nowAboveVisible) {
+            NowAbovePill(now.clock(), top = { frame.top - NOW_ABOVE_RISE }, modifier = Modifier.onSizeChanged { nowAboveHeight.intValue = it.height })
+        }
         if (nowVisible) {
-            Box(
-                modifier = Modifier
-                    .atTop { (nowY() ?: 0.dp) - 9.dp }
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(AppColors.Blue)
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
-            ) {
-                Text(
-                    text = now.clock(),
-                    color = AppColors.OnBlue,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
+            // rv98: fitted to the axis as the pill of "now above" is (see NowTimePill), never cut.
+            NowTimePill(now.clock(), ground = AppColors.Blue, ink = AppColors.OnBlue, modifier = Modifier.atTop { (nowY() ?: 0.dp) - 9.dp })
         }
     }
     AllocProbe.end(AllocProbe.CHART_AXIS)
@@ -3036,52 +3254,8 @@ private val CANCEL_TAG_BLOCK = 38.dp
 // The opacity of a ride that runs within a journey that cannot be made as a whole.
 private const val FADED_RIDE_ALPHA = 0.55f
 
-// The height of the pill of a change that lies over the blocks.
-private val OVERLAP_TAG_HEIGHT = 18.dp
-
-/**
- * The minutes of a change between two blocks as plain text without a ground, in the colour of
- * [tightness] (normal: muted grey; knapp: red; Sprint: magenta; relaxed: dark green), with a
- * tiny dot before it for the risky ones. The chart keeps room for it (see PILL_GAP).
- */
-@Composable
-private fun OverlapTag(minutes: Long, tightness: Tightness, modifier: Modifier = Modifier) {
-    val ink = changeInk(tightness)
-    Box(modifier = modifier.fillMaxWidth().height(OVERLAP_TAG_HEIGHT), contentAlignment = Alignment.Center) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (tightness.ordinal >= Tightness.Risky.ordinal) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(ink),
-                )
-            }
-            Text(
-                text = stringResource(R.string.in_minutes, minutes),
-                color = ink,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-    }
-}
-
-/**
- * The ink of the minutes of a change in the chart: the strong colour of its tightness, except
- * that a normal change stays in the muted grey of the other labels.
- */
-@Composable
-private fun changeInk(tightness: Tightness): Color = when (tightness) {
-    Tightness.Tight -> AppColors.Muted
-    else -> tightnessColor(tightness)
-}
+// The outline of the picked column in the dark look (see pickedColumnOutline).
+private val PICKED_OUTLINE_WIDTH = 1.5.dp
 
 /**
  * One journey from its departure to its arrival: a block per ride in the colour of its
@@ -3103,22 +3277,32 @@ private fun JourneyColumn(
     modifier: Modifier = Modifier,
 ) {
     AllocProbe.begin(AllocProbe.COLUMN_COMPOSE)
+    ChartPerf.column()
     val legs = journey.legs
     val cancelled = journey.cancelled
+    // r43: a change missed by the live times ("zu spät"): shown only with the setting or as the
+    // open or followed journey, greyed as a cancelled one but without the tag "fällt aus".
+    val missed = remember(journey, ratingSettingsShown.intValue) { journeyMissed(journey) }
+    val greyed = cancelled || missed
     // Notices about lifts raise the sign only for step-free travel (see warningAlerts).
     val stepFree = rememberStepFree()
     val textColor = when {
-        cancelled -> AppColors.Muted
+        greyed -> AppColors.Muted
         selected -> AppColors.OnBlueContainer
         else -> AppColors.Ink
     }
-    val decoration = if (cancelled) TextDecoration.LineThrough else null
+    val decoration = if (greyed) TextDecoration.LineThrough else null
     // A pick moves in softly: the ground turns blue and the blocks grow a little wider. Both are
     // read only while drawing and laying out: read while composing, every frame of the pick
     // composed the column (and its block names) again, just as a journey opens.
+    // In the dark look the container is a tint over the card with an outline, so the colours of
+    // the lines and the texts keep their contrast (see pickedColumnGround); light as it was.
+    val darkLook = AppColors.palette.dark
+    val pickedGround = Color(io.github.jnbp.nextstop.ui.theme.pickedColumnGround(AppColors.BlueContainer.toArgb(), darkLook))
+    val pickedOutline = Color(io.github.jnbp.nextstop.ui.theme.pickedColumnOutline(AppColors.Blue.toArgb(), darkLook))
     val ground = animateColorAsState(
         // The same blue without opacity, so the fade does not pass through grey.
-        if (selected) AppColors.BlueContainer else AppColors.BlueContainer.copy(alpha = 0f),
+        if (selected) pickedGround else pickedGround.copy(alpha = 0f),
         spring(stiffness = Spring.StiffnessMediumLow),
         label = "columnGround",
     )
@@ -3149,7 +3333,7 @@ private fun JourneyColumn(
     // A ride that leaves late shows its "+2" above its time, as the delay setting says (see DelayDisplay).
     val display = LocalDelayDisplay.current
     val firstLeg = legs.first()
-    val startDelay = firstLeg.departureDelayMinutes.takeIf { !cancelled && firstLeg.realtime && it > 0 }
+    val startDelay = firstLeg.departureDelayMinutes.takeIf { !cancelled && io.github.jnbp.nextstop.data.journeyDepartureLive(journey) && it > 0 }
     val startDelayShown = startDelay != null && (display.showsDelay || display.strikesPlanned)
     // The total time on top takes a line of its own above the departure time in every column.
     val totalTime = LocalChartTotalTime.current
@@ -3186,20 +3370,59 @@ private fun JourneyColumn(
     }
     val geometry = { geometryState.value }
     // What is shown at all: the column is composed again only when that changes.
-    val look by remember(geometryState) { derivedStateOf { geometryState.value.look() } }
+    // r52: a ride too low for the name of its line says it in a small chip (see columnLineChips);
+    // where the chips lie is read while they are laid out, which of them there are is part of the look.
+    val showStops = LocalChartChangeStops.current
+    val chipFontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+    val lineChips = {
+        geometryState.value.let { g -> g.lineChips(chipFontScale, showStops) { part -> g.parts.getOrNull(part + 1)?.let { changes[it.index] } != null } }
+    }
+    val look by remember(geometryState, changes, showStops, chipFontScale) { derivedStateOf { geometryState.value.look(lineChips()) } }
 
     // The tightest change of the journey decides whether it is marked as risky, by the time to
     // spare less any walk, as its category does. Only real changes count: two rides of the
     // same trip (staying seated) are none.
     val tightest = remember(journey, ratingVersion) { journeyTightness(journey) }
-    val showStops = LocalChartChangeStops.current
+    // The word of the column ("relaxed" ... "Sprint", or only a warning) always stands with its
+    // total time, where the setting puts that; with the total time off, below the arrival.
+    // rv134: a column shown only if you hurry says so in place of its level ("jetzt los", "hopp hopp").
+    val hurry = LocalMissView.current.hurry[journey.id]
+    val word = chartWordWithHurry(chartLevelWord(level, tightest, cancelled, missed, LocalLevelsShown.current), hurry, cancelled, missed)
+    // r44, r50: where a change does not work (rule 3, see MissFallback.kt), the column says when
+    // it gets there then: "sonst 20:42", small and grey right under its arrival, on every column
+    // with a known fallback (r50, the owner's variant B: the grey hairline with its tick down the
+    // column's edge is gone, and so are the words beside it on the selected column).
+    val missView = LocalMissView.current
+    val tail = if (greyed) null else missView.tails[journey.id]
+    val missNote = missView.notes[journey.id]
+    // rv76: the marks of Plan B (the plan dashed, "4′ früher" under the arrival); none elsewhere.
+    val marks = LocalChartMarks.current
 
     Box(
         modifier = modifier
+            .testTag(UiTags.CHART_COLUMN)
             .probed(AllocProbe.COLUMN_MEASURE, AllocProbe.COLUMN_DRAW)
-            .drawBehind { drawRect(ground.value) }
+            .drawBehind {
+                val shown = ground.value
+                drawRect(shown)
+                // The outline comes and goes with the ground.
+                if (pickedOutline.alpha > 0f && pickedGround.alpha > 0f && shown.alpha > 0f) {
+                    // rv107 review: round like the column's clip (a square frame lost its corners to it),
+                    // the stroke wholly inside the clip and concentric with it.
+                    val width = PICKED_OUTLINE_WIDTH.toPx()
+                    val corner = edgeStrokeCorner(COLUMN_ROUND.toPx(), width, size.width, size.height)
+                    drawRoundRect(
+                        color = pickedOutline.copy(alpha = pickedOutline.alpha * (shown.alpha / pickedGround.alpha).coerceIn(0f, 1f)),
+                        topLeft = Offset(width / 2f, width / 2f),
+                        size = Size(size.width - width, size.height - width),
+                        cornerRadius = CornerRadius(corner, corner),
+                        style = Stroke(width),
+                    )
+                }
+            }
             // The line of "now" above the ground of the column and below everything else in it.
-            .drawBehind { nowY()?.let { drawNowLine(it) } },
+            .drawBehind { nowY()?.let { drawNowLine(it) } }
+            .chartMarkDashed(marks.dashedId == journey.id, COLUMN_ROUND)
     ) {
         // The triangle next to the departure time says: this journey has a disruption notice.
         Column(
@@ -3208,7 +3431,11 @@ private fun JourneyColumn(
                 .atTop { geometry().departureTop },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (totalTime == ChartTotalTime.Above) TotalTimeText(journey, selected)
+            if (totalTime == ChartTotalTime.Above) {
+                TotalTimeText(journey, selected)
+                // Its line is kept in every column, so the departure times stay level.
+                if (word != null) LevelWordText(word) else Spacer(Modifier.height(LEVEL_WORD_HEIGHT))
+            }
             val startPlanned = firstLeg.plannedDeparture
             if (startDelayShown && display.strikesPlanned && startPlanned != null) {
                 StruckTime(startPlanned, modifier = Modifier.height(14.dp))
@@ -3229,7 +3456,8 @@ private fun JourneyColumn(
                 if (alertingWarnings(journey.warnings, stepFree).isNotEmpty()) WarningMark(size = 12.dp)
                 Text(
                     text = (if (cancelled) journey.departure else display.clockOf(journey.departure, firstLeg.plannedDeparture)).clock(),
-                    color = if (startDelay != null && !display.showsPlanned) AppColors.DelayRed else textColor,
+                    // rv134: the start of a column to hurry for in the colour of its level (Knapp, Sprint).
+                    color = if (hurry != null && !cancelled) levelStrongColor(hurry) else if (startDelay != null && !display.showsPlanned) AppColors.DelayRed else textColor,
                     textDecoration = decoration,
                     fontSize = 12.sp,
                     lineHeight = 14.sp,
@@ -3275,11 +3503,11 @@ private fun JourneyColumn(
                         named = look.named.getOrElse(index) { false },
                         room = columnWidth - (if (selected) SELECTED_INSET else COLUMN_INSET) * 2 - BLOCK_LABEL_PADDING * 2,
                     )
-                    ChangeMark(index, legIndex, look, changes, legs, geometry, selected, showStops)
+                    ChangeMark(index, legIndex, look, changes, legs, geometry, selected, showStops, lineChips)
                 } else {
                     // Only the ride that is cancelled is struck; the others of the journey still run.
                     val grey = leg.cancelled
-                    val faded = cancelled && !grey
+                    val faded = greyed && !grey
                     // From the small form to the full one by the height of the block, eased by a
                     // spring: zooming and dragging morph the name and the corners, never switch them.
                     val morph = rememberFollower(
@@ -3291,29 +3519,16 @@ private fun JourneyColumn(
                     val shape = remember(morph, dashed) { BlockShape({ morph.value }, squareTop = dashed) }
                     if (dashed) {
                         val dash = { if (part() != null) geometry().dashes[index] else 0.dp }
-                        // Where the ride should have been: an outline that runs on below the block.
+                        // Where the ride should have been: an outline over the block, open at its square
+                        // top, with the corners the block has (rv107: it ran on below the block with its own
+                        // corners and a 2 dp stroke centred off them; under a low block it showed as a bar).
                         Box(
                             modifier = Modifier
                                 .insetX(inset)
                                 .atTop { (part()?.top ?: 0.dp) - dash() }
                                 .fillMaxWidth()
-                                .heightOf { dash() + shape.round() }
-                                .drawWithCache {
-                                    val line = 2.dp.toPx()
-                                    val outline = Stroke(
-                                        width = line,
-                                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()), 0f),
-                                    )
-                                    onDrawBehind {
-                                        drawRoundRect(
-                                            color = color,
-                                            topLeft = Offset(line / 2f, line / 2f),
-                                            size = Size(size.width - line, size.height - line),
-                                            cornerRadius = CornerRadius(shape.round().toPx()),
-                                            style = outline,
-                                        )
-                                    }
-                                },
+                                .heightOf { dash() }
+                                .dashedCap(color) { shape.shownRound().toPx() },
                         )
                     }
                     // How much of the block lies behind the timetable at its end.
@@ -3368,13 +3583,16 @@ private fun JourneyColumn(
                         // Too low for its name: only its colour (see NAMED_BLOCK).
                         if (look.named.getOrElse(index) { true }) {
                         val fullLabel = blockReplacement?.let { listOfNotNull(SEV_MARK, it.replaced).joinToString(" ") }
-                            ?: badgeLine(leg.line) ?: "?"
+                            ?: rideBadge(leg.line, leg.product)
                         BlockLabel(
                             full = fullLabel,
                             compact = if (blockReplacement != null) SEV_MARK else compactLine(leg.line) ?: fullLabel,
                             morph = morph,
                             // By where the inset goes: the name is fitted once, not for each frame of a pick.
-                            room = columnWidth - (if (selected) SELECTED_INSET else COLUMN_INSET) * 2 - BLOCK_LABEL_PADDING * 2,
+                            // rv99: less the band of a warning on both sides (the name stands in the middle;
+                            // "SEV U6" was cut to "SEV U" under the band).
+                            room = columnWidth - (if (selected) SELECTED_INSET else COLUMN_INSET) * 2 - BLOCK_LABEL_PADDING * 2 -
+                                (if (leg.warnings.any { warningAlerts(it, stepFree) } && !grey) WARNING_BAND_WIDTH * 2 else 0.dp),
                             ink = if (grey) AppColors.Muted else onLineColor(color),
                             struck = grey,
                             // The cancelled ride itself says so, where its block has room for the tag.
@@ -3383,14 +3601,18 @@ private fun JourneyColumn(
                         )
                         }
                     }
+                    // Too low for its name: the line in a small chip on the block (r52), unless it shares one with a change.
+                    if (look.lineChips.getOrNull(index) == LineChipForm.Own) {
+                        LineNameChip(leg) { if (part() != null) lineChips().getOrNull(index)?.place else null }
+                    }
 
-                    ChangeMark(index, legIndex, look, changes, legs, geometry, selected, showStops)
+                    ChangeMark(index, legIndex, look, changes, legs, geometry, selected, showStops, lineChips)
                 }
             }
         }
 
         val lastLeg = legs.last()
-        val arrivalDelay = if (lastLeg.realtime) lastLeg.arrivalDelayMinutes else 0L
+        val arrivalDelay = if (io.github.jnbp.nextstop.data.journeyArrivalLive(journey)) lastLeg.arrivalDelayMinutes else 0L
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3399,15 +3621,31 @@ private fun JourneyColumn(
         ) {
             Text(
                 text = (if (cancelled) journey.arrival else display.clockOf(journey.arrival, lastLeg.plannedArrival)).clock(),
-                color = if (!cancelled && arrivalDelay > 0 && !display.showsPlanned) AppColors.DelayRed else textColor,
+                color = if (!greyed && arrivalDelay > 0 && !display.showsPlanned) AppColors.DelayRed else textColor,
                 textDecoration = decoration,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
             )
-            // Right under the arrival time, above the delay and the rating of the changes.
-            if (totalTime == ChartTotalTime.Below) TotalTimeText(journey, selected)
+            // rv104 (the owner: "der Abstand war mal besser"): the delay ("+14′") right under the arrival
+            // time, as the departure's "+3" stands right above its time; the footer follows it.
+            if (!cancelled) ArrivalDelayLine(arrivalDelay, lastLeg.plannedArrival, display)
+            // r50: the arrival if a change does not work, directly under the arrival and above
+            // everything else there (total time, level word, delay): a line of its own, so it
+            // never lies over the delay ("+1′").
+            // r51: every column keeps that line while any column has one (as the chart keeps its
+            // height, see chartBottom), so the total times and level words stand in one row.
+            // Right under the arrival time, with the word of the column, above the delay.
+            // rv98 (the owner): the arrival in bold, then the duration, then the level; the small notes after.
+            if (totalTime == ChartTotalTime.Below) {
+                TotalTimeText(journey, selected)
+                // The line of the word is kept in a column without one, so the notes under it stay level.
+                if (word != null) LevelWordText(word) else if (keepsLevelWordLine(word, cancelled)) Spacer(Modifier.height(LEVEL_WORD_HEIGHT))
+            }
+            // r59: or the earlier start folded into this column ("entspannt: schon 14:31", see EarlierStartHint.kt).
+            ColumnHintLines(tail.takeIf { !cancelled }, if (greyed || cancelled) null else missView.earlierStart(journey.id), missView.hintLines)
+            if (marks.lines > 0) ChartMarkLine(marks.notes[journey.id])
             if (cancelled) {
                 // The cancelled ride had no room for its tag: it stands below the column.
                 if (look.cancelTagPart < 0) {
@@ -3418,40 +3656,19 @@ private fun JourneyColumn(
                     )
                 }
             } else {
-                val endPlanned = lastLeg.plannedArrival
-                if (arrivalDelay > 0 && display.strikesPlanned && endPlanned != null) StruckTime(endPlanned)
-                if (arrivalDelay > 0 && display.showsDelay) {
+                // Without the total time the word keeps its place below the arrival and the delay.
+                if (totalTime == ChartTotalTime.Off && word != null) LevelWordText(word, Modifier.padding(top = 2.dp))
+                // r44: a column that shows the fallback of a missed change says so (the slot, selected only).
+                if (missNote != null && selected) {
                     Text(
-                        text = stringResource(R.string.delay_minutes, arrivalDelay.toInt()),
-                        color = AppColors.DelayRed,
-                        fontSize = 11.sp,
-                        lineHeight = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                    )
-                }
-                if (level != null) {
-                    // With every connection shown, the category takes the place of the tight mark.
-                    Text(
-                        text = levelTag(level),
-                        color = levelStrongColor(level),
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                } else if (tightest == Tightness.Risky || tightest == Tightness.VeryRisky) {
-                    // Only a warning is worth the room: a normal change needs no mark, as its
-                    // category would call it "normal" too.
-                    Text(
-                        text = stringResource(tightnessName(tightest)),
-                        color = tightnessColor(tightest),
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
+                        text = stringResource(R.string.r44_slot_note, missNote.station.plainStopName(), missNote.line.orEmpty(), missNote.departure.clock()),
+                        color = textColor,
+                        fontSize = 9.sp,
+                        lineHeight = 11.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 2.dp),
                     )
                 }
                 // The variants with only another short last bus or tram it stands for (#57).
@@ -3472,22 +3689,46 @@ private fun JourneyColumn(
     AllocProbe.end(AllocProbe.COLUMN_COMPOSE)
 }
 
+// r50: the height of the line "sonst 20:42" under the arrival of a column (see ElseArrivalText).
+internal val ELSE_LINE_HEIGHT = 11.dp
+
+/**
+ * r50: "sonst 20:42" under the arrival of a column: when the journey gets there if a change of
+ * it does not work (the latest of its changes, see missColumnTail). Small, muted, no icon; too
+ * wide for its column (a large font), it gets smaller rather than cut.
+ */
+@Composable
+internal fun ElseArrivalText(tail: OffsetDateTime) {
+    ColumnLabelLine(
+        text = stringResource(R.string.r50_else_arrival, tail.clock()),
+        style = TextStyle(fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+        ink = AppColors.Muted,
+        height = ELSE_LINE_HEIGHT,
+    )
+}
+
 // The height of the line with the total time of a journey (see TotalTimeText).
 private val TOTAL_TIME_HEIGHT = 12.dp
+
+// The height of the line with the word of a column under its total time (see LevelWordText).
+internal val LEVEL_WORD_HEIGHT = 12.dp
 
 /**
  * The room the chart keeps for the total times at its [top] (or its bottom) for [setting]: a
  * line in every column where they stand above or below it, none otherwise, so no column jumps
- * for it. Pinned totals take no room in the columns (see pinnedBandOf).
+ * for it. Pinned totals take no room in the columns (see pinnedBandOf). Above the column the
+ * word of the column takes a line of its own too; below it, it only moves up to the total time
+ * within the room the chart always keeps below the arrival (CHART_BOTTOM).
  */
 internal fun chartRoomOf(setting: ChartTotalTime, top: Boolean): Dp = when (setting) {
-    ChartTotalTime.Above -> if (top) TOTAL_TIME_HEIGHT else 0.dp
+    ChartTotalTime.Above -> if (top) TOTAL_TIME_HEIGHT + LEVEL_WORD_HEIGHT else 0.dp
     ChartTotalTime.Below -> if (top) 0.dp else TOTAL_TIME_HEIGHT
     ChartTotalTime.Off, ChartTotalTime.PinnedTop, ChartTotalTime.PinnedBottom -> 0.dp
 }
 
-// The height of the band with the pinned total times at an edge of the chart (see PinnedTotals).
-internal val PINNED_TOTAL_BAND = 18.dp
+// The height of the band with the pinned total times at an edge of the chart, each with the
+// word of its column below it (see PinnedTotals).
+internal val PINNED_TOTAL_BAND = 30.dp
 
 /**
  * The band the chart keeps at its [top] (or its bottom) edge for the pinned total times of
@@ -3506,11 +3747,13 @@ internal fun pinnedBandOf(setting: ChartTotalTime, top: Boolean): Dp = when (set
  * nothing and measures nothing), from [plotStart] on (the axis stays free). There is no band
  * across the card: only the chips, in the margin the chart keeps for them. Near the left and
  * right edge of the plot they fade out as the columns do (see fadeEdges), so none is cut hard;
- * the picked column's chip takes the picked look of TotalTimeText.
+ * the picked column's chip takes the picked look of TotalTimeText. Under each chip stands the
+ * word of its column (see ChartLevelWord), as under the total time in a column, and fades with it.
  */
 @Composable
 private fun PinnedTotals(
     journeys: List<Journey>,
+    levels: Map<String, TransferComfort>?,
     listState: LazyListState,
     selectedId: String?,
     plotStart: Dp,
@@ -3519,11 +3762,39 @@ private fun PinnedTotals(
     val context = LocalContext.current
     val measurer = rememberTextMeasurer()
     val labels = remember(journeys, context) { journeys.associate { it.id to durationText(context, journeyTotalMinutes(it)) } }
+    // The word of each column, rated afresh as the columns are (see ratingSettingsShown).
+    val ratingVersion = ratingSettingsShown.intValue
+    val levelsShown = LocalLevelsShown.current
+    val hurry = LocalMissView.current.hurry
+    val words = remember(journeys, levels, ratingVersion, levelsShown, hurry) {
+        journeys.mapNotNull { journey ->
+            val missed = journeyMissed(journey)
+            chartWordWithHurry(chartLevelWord(levels?.get(journey.id), journeyTightness(journey), journey.cancelled, missed, levelsShown), hurry[journey.id], journey.cancelled, missed)?.let { journey.id to it }
+        }.toMap()
+    }
+    val wordTexts = remember(words, context) {
+        words.mapValues { (_, word) ->
+            context.getString(
+                when (word) {
+                    is ChartLevelWord.Level -> levelTagRes(word.level)
+                    is ChartLevelWord.Warning -> tightnessName(word.tightness)
+                    ChartLevelWord.Missed -> R.string.choice_gone
+                    is ChartLevelWord.Hurry -> hurryWordRes(word.pace)
+                },
+            )
+        }
+    }
     // Text laid out once per label, then reused for every frame of a scroll.
     val laidOut = remember(measurer) { HashMap<String, TextLayoutResult>() }
     val picked = rememberUpdatedState(selectedId)
     // The same type as the total time in a column (see TotalTimeText).
     val style = remember { TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold) }
+    // The same type as the word in a column (see LevelWordText); laid out once per word and width.
+    val wordStyle = remember { TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.ExtraBold) }
+    // By word, with the room it was laid out for: a key made of both ("$word@$room") was a new
+    // string per column and frame of a scroll, as this draws in every frame.
+    val wordsLaidOut = remember(measurer) { HashMap<String, TextLayoutResult>() }
+    val wordsRoom = remember(measurer) { HashMap<String, Int>() }
     val chip = AppColors.Chip
     val chipPicked = AppColors.BlueContainer
     val muted = AppColors.Muted
@@ -3534,7 +3805,9 @@ private fun PinnedTotals(
             val right = size.width
             val padX = PINNED_CHIP_PAD_X.toPx()
             val chipHeight = PINNED_CHIP_HEIGHT.toPx().coerceAtMost(size.height)
-            val chipTop = (size.height - chipHeight) / 2f
+            val chipTop = PINNED_CHIP_TOP.toPx()
+            val wordTop = chipTop + chipHeight + PINNED_WORD_GAP.toPx()
+            val wordSide = COLUMN_LABEL_SIDE.toPx()
             val fade = PINNED_CHIP_FADE.toPx()
             val corner = CornerRadius(chipHeight / 2f)
             val items = listState.layoutInfo.visibleItemsInfo
@@ -3546,8 +3819,28 @@ private fun PinnedTotals(
                 val chipWidth = layout.size.width + padX * 2f
                 val chipLeft = left + item.offset + (item.size - chipWidth) / 2f
                 val chipRight = chipLeft + chipWidth
-                // Fully there while a fade length inside the plot, gone where it would touch its edge.
-                val alpha = minOf((chipLeft - left) / fade, (right - chipRight) / fade).coerceIn(0f, 1f)
+                val word = words[id]
+                val wordLayout = word?.let { wordTexts[id] }?.let { wordText ->
+                    // As wide as the column less a little at each side at most: smaller rather than cut.
+                    val room = (item.size - wordSide * 2f).toInt().coerceAtLeast(1)
+                    val known = wordsLaidOut[wordText]
+                    if (known != null && wordsRoom[wordText] == room) {
+                        known
+                    } else {
+                        fittedLine(measurer, wordText, wordStyle, room).also {
+                            wordsLaidOut[wordText] = it
+                            wordsRoom[wordText] = room
+                        }
+                    }
+                }
+                val wordLeft = left + item.offset + (item.size - (wordLayout?.size?.width ?: 0)) / 2f
+                val wordRight = wordLeft + (wordLayout?.size?.width ?: 0)
+                // Fully there while a fade length inside the plot, gone where it would touch its edge;
+                // the chip and its word as one, by whichever of them is wider.
+                val alpha = minOf(
+                    (minOf(chipLeft, wordLeft) - left) / fade,
+                    (right - maxOf(chipRight, wordRight)) / fade,
+                ).coerceIn(0f, 1f)
                 if (alpha <= 0f) continue
                 val isPicked = id == picked.value
                 drawRoundRect(
@@ -3563,14 +3856,36 @@ private fun PinnedTotals(
                     topLeft = Offset(chipLeft + padX, chipTop + (chipHeight - layout.size.height) / 2f),
                     alpha = alpha,
                 )
+                if (word != null && wordLayout != null) {
+                    drawText(
+                        wordLayout,
+                        color = chartLevelWordColor(word),
+                        topLeft = Offset(wordLeft, wordTop + (LEVEL_WORD_HEIGHT.toPx() - wordLayout.size.height) / 2f),
+                        alpha = alpha,
+                    )
+                }
             }
         },
     )
 }
 
+/**
+ * [text] laid out in one line in [style], or a little smaller where that is wider than [room]
+ * pixels, so it fits whole: never cut, never with an ellipsis.
+ */
+private fun fittedLine(measurer: TextMeasurer, text: String, style: TextStyle, room: Int): TextLayoutResult {
+    val full = measurer.measure(text, style, maxLines = 1, softWrap = false)
+    if (full.size.width <= room) return full
+    val size = (style.fontSize.value * room / full.size.width).coerceAtLeast(COLUMN_LABEL_MIN_SP)
+    return measurer.measure(text, style.copy(fontSize = size.sp), maxLines = 1, softWrap = false)
+}
+
 // A pinned total time's chip: its height, the room beside its text, and how far from the edge
 // of the plot it starts to fade (as the columns, see the LazyRow's fadeEdges).
 private val PINNED_CHIP_HEIGHT = 14.dp
+// Where the chip starts in its band, and the room between it and the word of its column below it.
+private val PINNED_CHIP_TOP = 2.dp
+private val PINNED_WORD_GAP = 1.dp
 private val PINNED_CHIP_PAD_X = 6.dp
 private val PINNED_CHIP_FADE = 22.dp
 
@@ -3599,21 +3914,104 @@ internal fun totalTimeText(
     }
 }
 
-/** The total time of [journey] in a column of the chart: small, muted, one line (see ChartTotalTime). */
+/** rv104: the arrival's delay of a column right under its time: struck planned time and/or "+14′", as the setting says. */
+@Composable
+private fun ArrivalDelayLine(arrivalDelay: Long, endPlanned: OffsetDateTime?, display: io.github.jnbp.nextstop.data.DelayDisplay) {
+    if (arrivalDelay <= 0) return
+    if (display.strikesPlanned && endPlanned != null) StruckTime(endPlanned)
+    if (display.showsDelay) {
+        Text(
+            text = stringResource(R.string.delay_minutes, arrivalDelay.toInt()),
+            color = AppColors.DelayRed,
+            fontSize = 11.sp,
+            lineHeight = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * The total time of [journey] in a column of the chart: small, muted, one line (see
+ * ChartTotalTime). Too wide for its column (a large font), it gets smaller rather than cut.
+ */
 @Composable
 private fun TotalTimeText(journey: Journey, selected: Boolean) {
-    Text(
+    val ink = if (selected) AppColors.OnBlueContainer else AppColors.Muted
+    ColumnLabelLine(
         text = durationLabel(journeyTotalMinutes(journey)),
-        color = if (selected) AppColors.OnBlueContainer else AppColors.Muted,
-        fontSize = 9.sp,
-        lineHeight = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Clip,
-        modifier = Modifier.height(TOTAL_TIME_HEIGHT),
+        // rv98: a step under the arrival and above the level word (10 sp; it was 9, below the word's 10).
+        style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
+        ink = ink,
+        height = TOTAL_TIME_HEIGHT,
     )
 }
+
+/**
+ * The word of a column (see ChartLevelWord) in the strong colour of its category or change, one
+ * line under the total time of the column. Too wide for its column (a large font), it gets
+ * smaller rather than cut.
+ */
+@Composable
+private fun LevelWordText(word: ChartLevelWord, modifier: Modifier = Modifier) {
+    val text = when (word) {
+        is ChartLevelWord.Level -> levelTag(word.level)
+        is ChartLevelWord.Warning -> stringResource(tightnessName(word.tightness))
+        ChartLevelWord.Missed -> stringResource(R.string.choice_gone)
+        is ChartLevelWord.Hurry -> stringResource(hurryWordRes(word.pace))
+    }
+    ColumnLabelLine(
+        text = text,
+        // rv98: third in the column's footer, after the arrival and the duration; its colour says the level.
+        style = TextStyle(fontSize = 9.sp, lineHeight = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+        ink = chartLevelWordColor(word),
+        height = LEVEL_WORD_HEIGHT,
+        modifier = modifier.testTag(if (word is ChartLevelWord.Hurry) UiTags.CHART_HURRY else UiTags.CHART_LEVEL_WORD),
+    )
+}
+
+/**
+ * One line of [text] centred over or under a column, [height] high: as wide as the column less a
+ * little at each side, and smaller where its [style] would be wider (a large font) instead of cut.
+ * Only its width decides the size: the line may stand out of [height] with a large font, as before.
+ */
+@Composable
+internal fun ColumnLabelLine(text: String, style: TextStyle, ink: Color, height: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            text = text,
+            style = style,
+            color = { ink },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip,
+            autoSize = TextAutoSize.StepBased(minFontSize = COLUMN_LABEL_MIN_SP.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = COLUMN_LABEL_SIDE)
+                .wrapContentHeight(unbounded = true),
+        )
+    }
+}
+
+/** The colour of the word of a column: the strong colour of its category, or of its risky change. */
+private fun chartLevelWordColor(word: ChartLevelWord): Color = when (word) {
+    is ChartLevelWord.Level -> levelStrongColor(word.level)
+    is ChartLevelWord.Warning -> tightnessColor(word.tightness)
+    ChartLevelWord.Missed -> AppColors.DelayRed
+    is ChartLevelWord.Hurry -> levelStrongColor(word.pace)
+}
+
+// The smallest size a line under or over a column shrinks to, and the room it keeps from the column's sides.
+// rv143 review: 5 sp, so that "hopp hopp" (5.2 em in bold, the widest column word) fits whole in the
+// narrowest column (64 dp less the sides) even at twice the font size: 52 dp of 60.
+private const val COLUMN_LABEL_MIN_SP = 5f
+private val COLUMN_LABEL_SIDE = 2.dp
 
 // How far the blocks of a column stand in from its sides; a picked column's a little less.
 private val COLUMN_INSET = 5.dp
@@ -3627,13 +4025,25 @@ private fun Modifier.insetX(inset: () -> Dp): Modifier = layout { measurable, co
 }
 
 
-// The mark of a change whose minutes do not fit into its gap by the clock.
+// The tiny dot of a change whose minutes are too wide for its column, and the air a mark keeps from the blocks.
 private val CHANGE_DOT = 5.dp
+private val DOT_AIR = 1.dp
+
+// The chip of a change on the seam of two blocks (see ChangeMarkForm.Chip) and of a line (LineNameChip): its padding at the sides; no outline since r59 / rv59.
+private val SEAM_CHIP_PADDING = 4.dp
+
+// What of the font size of the name of a line in a block is ink (capitals and digits), for the room a chip has beside it.
+private const val BLOCK_LABEL_INK = 0.8f
 
 /**
- * The change below stretch [index] (leg [legIndex]) of a journey column: its minutes, or its pill
- * where it is risky, where the gap by the clock has room for them (see ColumnLook.gapRoom), else
- * a small dot. Each change shows by itself alone (see chartChanges), the same in every column.
+ * The change below stretch [index] (leg [legIndex]) of a journey column, in the colour of its
+ * level (see waitTone; a missed one red): its plain minutes ("18′", "1′", "0′") between the
+ * blocks where the gap by the clock has room for them; else (r51) the same minutes as a small
+ * chip on the seam between the two blocks, centred on the column, never over the name of a
+ * line (see changeMarkForm and seamChipPlace; r59: without an outline, in the level colour only
+ * at Knapp and Sprint, on a soft ground only where it lies on a block, see ChangeMarks.kt); only where the column
+ * itself is too narrow for it a tiny dot. Each change shows by itself alone (see chartChanges),
+ * the same in every column.
  */
 @Composable
 private fun ChangeMark(
@@ -3645,44 +4055,116 @@ private fun ChangeMark(
     geometry: () -> ColumnGeometry,
     selected: Boolean,
     showStops: Boolean,
+    lineChips: () -> List<LineChip> = { emptyList() },
 ) {
-    // The gap to the next ride is the change: how long it is, and how tight. Each
-    // change shows by itself alone (see chartChanges), the same in every column.
     val nextIndex = look.legIndices.getOrNull(index + 1)
     val change = nextIndex?.let { changes[it] }
-    if (nextIndex != null && change != null && legs.getOrNull(nextIndex)?.walking == false) {
-        // How much of the label the gap holds where it lies by the clock (see ColumnLook.gapRoom).
-        val room = look.gapRoom.getOrElse(index) { 0 }
-        // The gap as it lies right now, while the column still has these stretches.
-        val gap = {
-            geometry().takeIf {
-                it.parts.getOrNull(index)?.index == legIndex && it.parts.getOrNull(index + 1)?.index == nextIndex
-            }
+    if (nextIndex == null || change == null || legs.getOrNull(nextIndex)?.walking != false) return
+    // How much of the mark the gap holds where it lies by the clock (see ColumnLook.gapRoom).
+    val room = look.gapRoom.getOrElse(index) { 0 }
+    // The gap as it lies right now, while the column still has these stretches.
+    val gap = {
+        geometry().takeIf {
+            it.parts.getOrNull(index)?.index == legIndex && it.parts.getOrNull(index + 1)?.index == nextIndex
         }
-        if (room == 0 || (change.pill && room < 2)) {
-            // No room in the true gap: a small dot of the tone of the change, pushing nothing.
-            val tone = if (change.pill) AppColors.DelayRed else toneColor(change.tone)
+    }
+    val ink = if (change.minutes < 0) AppColors.DelayRed else toneColor(change.tone)
+    // r59: on the seam the number is in the colour of its level only at Knapp and Sprint (and a
+    // missed change), else in the muted ink; readable on the card and on the soft ground over any block.
+    // rv59: the plain minutes between the blocks follow the same rule (changeMarkInkArgb).
+    val levelInk = seamChipLevelInk(change.tone, change.minutes < 0)
+    val card = AppColors.Card
+    val muted = AppColors.Muted
+    val chipInk = remember(ink, muted, card, levelInk) { Color(changeMarkInkArgb(change.tone, change.minutes < 0, ink.toArgb(), muted.toArgb(), card.toArgb())) }
+    val dot = @Composable {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(CHANGE_DOT)
+                .drawBehind { drawCircle(chipInk, radius = size.height / 2f) },
+        )
+    }
+    val minutesText = if (change.minutes < 0) stringResource(R.string.change_missed_minutes, -change.minutes) else stringResource(R.string.in_minutes, change.minutes)
+    // r52: a low block beside this change says its line in the same chip ("U4 · 2′", or "2′ · U4"
+    // for the block below), where a chip of its own would lie on the mark of the change.
+    val sharedAbove = look.lineChips.getOrNull(index) == LineChipForm.WithBelow
+    val sharedBelow = !sharedAbove && look.lineChips.getOrNull(index + 1) == LineChipForm.WithAbove
+    val sharedLeg = if (sharedAbove) legs.getOrNull(legIndex) else if (sharedBelow) legs.getOrNull(nextIndex) else null
+    val sharedName = sharedLeg?.let { lineChipName(it) }
+    val sharedInk = sharedLeg?.let { lineChipInk(it) }
+    val chipText = buildAnnotatedString {
+        if (sharedName != null && sharedInk != null && sharedAbove) {
+            withStyle(SpanStyle(color = sharedInk)) { append(sharedName) }
+            withStyle(SpanStyle(color = AppColors.Muted)) { append(" \u00B7 ") }
+        }
+        withStyle(SpanStyle(color = chipInk)) { append(minutesText) }
+        if (sharedName != null && sharedInk != null && sharedBelow) {
+            withStyle(SpanStyle(color = AppColors.Muted)) { append(" \u00B7 ") }
+            withStyle(SpanStyle(color = sharedInk)) { append(sharedName) }
+        }
+    }
+    when (if (sharedName != null) ChangeMarkForm.Chip else changeMarkForm(change.minutes, change.warning, room)) {
+        ChangeMarkForm.Chip -> {
+            // r51: no room for a line of text between the blocks: the minutes as a small pill on
+            // the seam, centred on the column, above the blocks. Where it lies and how high it is
+            // (shifted off the name of a short block, smaller between two of them) is read while
+            // it is laid out, as the blocks are: zooming composes nothing.
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val place = {
+                gap()?.let { g ->
+                    // Shared with the line of a low block: the one chip of both lies between them.
+                    val shared = if (sharedName == null) null else lineChips().getOrNull(if (sharedAbove) index else index + 1)?.place
+                    shared ?: g.seamChip(index, fontScale)
+                }
+            }
+            // r59: no outline; a soft ground (the card colour, a little see-through) only where
+            // the chip reaches into a block, read while drawing as its place is.
+            val ground = remember(card) { Color(seamChipGroundArgb(card.toArgb())) }
+            val onBlock = {
+                val g = gap()
+                val at = place()
+                g == null || at == null || seamChipNeedsGround(at, g.gapTop(index).value, g.parts[index + 1].top.value)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .atTop { (gap()?.gapMiddle(index) ?: 0.dp) - CHANGE_DOT / 2 }
-                    .height(CHANGE_DOT)
-                    .zIndex(1f)
-                    .drawBehind { drawCircle(tone, radius = size.height / 2f) },
-            )
-        } else if (change.pill) {
-            // The minutes of a risky change: a pill in the middle of the room kept
-            // free for it (see PILL_GAP); a dashed outline of a late ride may lie behind it.
-            OverlapTag(
-                minutes = change.minutes,
-                tightness = change.tightness,
-                modifier = Modifier
-                    .zIndex(1f)
-                    .atTop { (gap()?.pillMiddle(index) ?: 0.dp) - OVERLAP_TAG_HEIGHT / 2 },
-            )
-        } else {
+                    .atTop { (place()?.top ?: 0f).dp }
+                    .heightOf { (place()?.height ?: 0f).dp }
+                    .zIndex(1f),
+            ) {
+                FitOrElse(
+                    content = {
+                        // The chip is as high as its place says; the number is centred in it and never cut.
+                        Layout(
+                            content = {
+                                Text(
+                                    text = chipText,
+                                    color = chipInk,
+                                    fontSize = 9.sp,
+                                    lineHeight = 10.sp,
+                                    fontWeight = if (levelInk) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            },
+                            modifier = Modifier.drawBehind {
+                                if (onBlock()) drawRoundRect(ground, cornerRadius = CornerRadius(size.height / 2f))
+                            },
+                        ) { measurables, constraints ->
+                            val text = measurables[0].measure(Constraints())
+                            val height = if (constraints.hasBoundedHeight) constraints.maxHeight else text.height
+                            val width = text.width + 2 * SEAM_CHIP_PADDING.roundToPx()
+                            // No place yet (the stretches of the column just changed): nothing for that moment.
+                            layout(width, height) { if (height > 0) text.place((width - text.width) / 2, (height - text.height) / 2) }
+                        }
+                    },
+                    fallback = dot,
+                )
+            }
+        }
+        ChangeMarkForm.Minutes -> {
             // The name of the stop only where the setting asks for it (it crowds the
-            // chart) and the gap has room for it above the minutes, which always show.
+            // chart) and the gap has room for it above the minutes.
             val twoLines = showStops && look.roomyGaps.getOrElse(index) { false }
             Column(
                 modifier = Modifier
@@ -3703,15 +4185,106 @@ private fun ChangeMark(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = stringResource(R.string.in_minutes, change.minutes),
-                    color = toneColor(change.tone),
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                // Where the column is too narrow for the minutes, the dot instead: never a
+                // squeezed or clipped label.
+                FitOrElse(
+                    content = {
+                        Text(
+                            text = minutesText,
+                            // rv59: the colour of its level only at Knapp and Sprint (and missed), as on the seam.
+                            color = chipInk,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = if (levelInk) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    fallback = dot,
                 )
             }
+        }
+    }
+}
+
+/** The name of the line of [leg] in the chip of a block too low for it: as short as the block names it. */
+private fun lineChipName(leg: Leg): String =
+    if (leg.railReplacement != null) SEV_MARK else compactLine(leg.line) ?: rideBadge(leg.line, leg.product)
+
+/** The colour of that name on the chip: the colour of the line, moved where it would not show on the card. */
+@Composable
+private fun lineChipInk(leg: Leg): Color {
+    val line = lineColor(leg)
+    val ground = AppColors.Card
+    // rv59: readable as the number of a change on the seam is (on the card and on the soft ground over any block).
+    return remember(line, ground) { Color(lineChipInkArgb(line.toArgb(), ground.toArgb())) }
+}
+
+/**
+ * r52: the line of a ride whose block is too low for its name, as a small pill centred on the
+ * block: the pill of a change on the seam (see ChangeMark), the name in the colour of the
+ * line on the ground of the cards (rv59: without an outline, on the soft ground of the chip,
+ * the name made readable by lineChipInkArgb). [place] says where it lies, read while it is laid out;
+ * where the column is too narrow for it, nothing (the block keeps its colour).
+ */
+@Composable
+private fun LineNameChip(leg: Leg, place: () -> SeamChip?) {
+    val ink = lineChipInk(leg)
+    // rv59: no outline, as the chip of a change; the soft ground (it always lies on its block).
+    val card = AppColors.Card
+    val ground = remember(card) { Color(seamChipGroundArgb(card.toArgb())) }
+    val name = lineChipName(leg)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .atTop { (place()?.top ?: 0f).dp }
+            .heightOf { (place()?.height ?: 0f).dp }
+            .zIndex(1f),
+    ) {
+        FitOrElse(
+            content = {
+                Layout(
+                    content = {
+                        Text(
+                            text = name,
+                            color = if (leg.cancelled) AppColors.Muted else ink,
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    },
+                    modifier = Modifier.drawBehind {
+                        drawRoundRect(ground, cornerRadius = CornerRadius(size.height / 2f))
+                    },
+                ) { measurables, constraints ->
+                    val text = measurables[0].measure(Constraints())
+                    val height = if (constraints.hasBoundedHeight) constraints.maxHeight else text.height
+                    val width = text.width + 2 * SEAM_CHIP_PADDING.roundToPx()
+                    // No place yet (the stretches of the column just changed): nothing for that moment.
+                    layout(width, height) { if (height > 0) text.place((width - text.width) / 2, (height - text.height) / 2) }
+                }
+            },
+            fallback = {},
+        )
+    }
+}
+
+/**
+ * [content] where its natural width fits the width offered, else [fallback] (both centred).
+ * Both are measured; only one is placed.
+ */
+@Composable
+private fun FitOrElse(content: @Composable () -> Unit, fallback: @Composable () -> Unit) {
+    Layout(content = { content(); fallback() }) { measurables, constraints ->
+        val free = constraints.copy(minWidth = 0, minHeight = 0)
+        val wide = measurables[0].measure(free.copy(maxWidth = Constraints.Infinity))
+        val fits = !constraints.hasBoundedWidth || wide.width <= constraints.maxWidth
+        val shown = if (fits) wide else measurables[1].measure(free)
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else shown.width
+        layout(width, maxOf(wide.height, shown.height)) {
+            shown.place((width - shown.width) / 2, (maxOf(wide.height, shown.height) - shown.height) / 2)
         }
     }
 }
@@ -3755,7 +4328,7 @@ private fun CombinedBlock(rides: List<Leg>, part: () -> ColumnPart?, inset: () -
         contentAlignment = Alignment.CenterStart,
     ) {
         if (named) {
-            val names = remember(rides) { rides.map { badgeLine(it.line) ?: "?" } }
+            val names = remember(rides) { rides.map { rideBadge(it.line, it.product) } }
             val fit = fitBlockLabel(
                 full = names.joinToString(" · "),
                 compact = names.first() + " +" + (names.size - 1),
@@ -3794,15 +4367,20 @@ private class ColumnInputs(
 private class BlockShape(private val morph: () -> Float, private val squareTop: Boolean) : Shape {
     fun round(): Dp = lerp(8.dp, BLOCK_ROUND, morph())
 
+    /** rv107 review: the corner the block shows now (its shapes go by steps, see current()), for the dashed cap over it. */
+    fun shownRound(): Dp = lerp(8.dp, BLOCK_ROUND, step() / BLOCK_SHAPE_STEPS.toFloat())
+
+    private fun step(): Int = (((round() - 8.dp) / (BLOCK_ROUND - 8.dp)).coerceIn(0f, 1f) * BLOCK_SHAPE_STEPS).roundToInt()
+
     // The shapes by quarter dp, made once each: a new shape every frame of a morph made the
     // layer work out a new outline (and a path, for the square top) each frame.
     private val made = arrayOfNulls<Shape>(BLOCK_SHAPE_STEPS + 1)
 
     /** The shape as it is at this moment. */
     fun current(): Shape {
-        val step = (((round() - 8.dp) / (BLOCK_ROUND - 8.dp)).coerceIn(0f, 1f) * BLOCK_SHAPE_STEPS).roundToInt()
+        val step = step()
         made[step]?.let { return it }
-        val round = lerp(8.dp, BLOCK_ROUND, step / BLOCK_SHAPE_STEPS.toFloat())
+        val round = shownRound()
         val shape = if (squareTop) RoundedCornerShape(0.dp, 0.dp, round, round) else RoundedCornerShape(round)
         made[step] = shape
         return shape
@@ -4011,7 +4589,10 @@ private fun JourneyList(
     modifier: Modifier = Modifier,
     rowTops: MutableMap<String, Int> = mutableMapOf(),
     earlier: ListEarlier? = null,
+    rowTag: String? = null,
+    later: ListLater? = null,
 ) {
+    val missView = LocalMissView.current
     // The row that is first, and where it lies, while earlier ones are asked for: each time they
     // come in above it, the list scrolls on so that it stays where it was on screen (#150). Held
     // from the tap until the loading has ended.
@@ -4043,6 +4624,58 @@ private fun JourneyList(
         delay(EARLIER_HOLD_MILLIS)
         earlierAnchor = null
     }
+    // rv154: later connections at the end, asked by the user's scroll near it or a tap on the
+    // row there (see ListLaterPager). The list stopped with what the search brought before.
+    val laterPager = remember { ListLaterPager() }
+    var laterTick by remember { mutableIntStateOf(0) }
+    val laterNow by rememberUpdatedState(later)
+    val shownIds by rememberUpdatedState(journeys.map { it.id })
+    // The result seen when the last page was asked: a load that ends without a new one was cancelled.
+    val laterSeqAsked = remember { intArrayOf(-1) }
+    val askLaterPage: () -> Unit = {
+        val asked = laterNow
+        laterSeqAsked[0] = asked?.result?.seq ?: -1
+        if (asked == null || !asked.load()) laterPager.notAsked()
+        laterTick++
+    }
+    // Only a scroll the user's finger began counts (with its fling): scrolls the list runs itself
+    // (keeping its first row in place, the pick in view after another level) never load a page.
+    var laterUserDrag by remember { mutableStateOf(false) }
+    if (later != null) {
+        LaunchedEffect(scroll) {
+            scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) laterUserDrag = true }
+        }
+        LaunchedEffect(scroll) {
+            snapshotFlow {
+                val moving = scroll.isScrollInProgress
+                val user = moving && laterUserDrag && earlierAnchor == null
+                listOf(listNearEnd(scroll.value, scroll.maxValue, scroll.viewportSize), user, moving, shownIds.lastOrNull())
+            }.collect { (near, user, moving, _) ->
+                if (moving == false) laterUserDrag = false
+                if (laterPager.scrolled(near as Boolean, user as Boolean, shownIds)) askLaterPage()
+            }
+        }
+        LaunchedEffect(later.result) {
+            val result = later.result ?: return@LaunchedEffect
+            if (!laterPager.asking || result.seq == laterSeqAsked[0]) return@LaunchedEffect
+            // New connections come into the list with the selection a moment later (see EDGE_SELECTION_WAIT_MILLIS).
+            val before = shownIds
+            if (result.outcome == PageOutcome.Added) {
+                withTimeoutOrNull(EDGE_SELECTION_WAIT_MILLIS) { snapshotFlow { shownIds }.first { it != before } }
+            }
+            if (laterPager.pageEnded(result.outcome, shownIds)) askLaterPage() else laterTick++
+        }
+        LaunchedEffect(later.loading) {
+            if (later.loading) return@LaunchedEffect
+            withFrameNanos { }
+            withFrameNanos { }
+            // Ended without a result (a new search, a refresh): nothing will come for this ask.
+            if (laterPager.asking && (laterNow?.result?.seq ?: -1) == laterSeqAsked[0]) {
+                laterPager.notAsked()
+                laterTick++
+            }
+        }
+    }
     // Notices about lifts raise the sign only for step-free travel (see warningAlerts).
     val stepFree = rememberStepFree()
     // A row held down shows its connection in a peek card until it is let go.
@@ -4050,6 +4683,7 @@ private fun JourneyList(
     val ticks = rememberTicks()
     val peekLabel = stringResource(R.string.connection_peek)
     ConnectionPeek(peek, now)
+    val listMarks = LocalChartMarks.current
     GlassSurface(modifier = modifier, shape = RoundedCornerShape(32.dp)) {
         Column(
             modifier = Modifier
@@ -4080,6 +4714,8 @@ private fun JourneyList(
                     // The row itself, asked for its place in the window only when it is held down.
                     val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
                     PeekScrubTarget(peek, journey, placed)
+                    // A change missed by the live times greys the row as a cancelled one (r43 review, as in the chart).
+                    val missed = remember(journey) { journeyMissed(journey) }
                     Column(
                         modifier = Modifier
                             // Where the row lies in the list, before it glides there (see ConnectionsState.rowTops).
@@ -4089,10 +4725,13 @@ private fun JourneyList(
                             }
                             .glideToPlace(glide)
                             .then(appearModifier(index))
+                            .then(if (rowTag != null) Modifier.testTag(rowTag) else Modifier)
                             .fillMaxWidth()
                             .boundsInto(bounds)
                             .clip(groupShape(index, journeys.lastIndex, outer = 24.dp))
                             .background(if (index == selected) AppColors.BlueContainer else AppColors.Card)
+                            // rv76: the plan in Plan B's list, dashed.
+                            .chartMarkDashedRow(listMarks.dashedId == journey.id, index, journeys.lastIndex, outer = 24.dp)
                             .closePeekOnRelease(peek)
                             .combinedClickable(
                                 onLongClickLabel = peekLabel,
@@ -4110,18 +4749,38 @@ private fun JourneyList(
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // A refreshed time (a new delay) cross-fades instead of jumping.
-                            FadeSwap(
-                                target = journeySpanText(journey, R.string.time_range, AppColors.Ink) to journey.cancelled,
-                                modifier = Modifier.weight(1f),
-                            ) { (span, cancelled) ->
-                                Text(
-                                    text = span,
-                                    color = if (cancelled) AppColors.Muted else AppColors.Ink,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 22.sp,
-                                    maxLines = 1,
-                                    textDecoration = if (cancelled) TextDecoration.LineThrough else null,
-                                )
+                            // r50: under the times, at their end (under the arrival), small and grey:
+                            // when it gets there if a change does not work ("sonst 20:42"), on every row with a known fallback.
+                            val elseArrival = if (missed || journey.cancelled) null else missView.tails[journey.id]
+                            Box(modifier = Modifier.weight(1f)) {
+                                Column(horizontalAlignment = Alignment.End) {
+                                    FadeSwap(
+                                        target = journeySpanText(journey, R.string.time_range, AppColors.Ink) to (journey.cancelled || missed),
+                                    ) { (span, cancelled) ->
+                                        Text(
+                                            text = span,
+                                            color = if (cancelled) AppColors.Muted else AppColors.Ink,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 22.sp,
+                                            maxLines = 1,
+                                            textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+                                        )
+                                    }
+                                    if (elseArrival != null) {
+                                        Text(
+                                            text = stringResource(R.string.r50_else_arrival, elseArrival.clock()),
+                                            color = AppColors.Muted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 14.sp,
+                                            maxLines = 1,
+                                        )
+                                    } else if (!missed && !journey.cancelled) {
+                                        // r59: the earlier start folded into this row.
+                                        missView.earlierStart(journey.id)?.let { EarlierStartRowText(it) }
+                                    }
+                                    // rv134: a row shown only if you hurry says so ("jetzt los · Knapp").
+                                    if (!missed && !journey.cancelled) missView.hurry[journey.id]?.let { HurryRowLine(it) }
+                                }
                             }
                             if (alertingWarnings(journey.warnings, stepFree).isNotEmpty()) {
                                 WarningMark(modifier = Modifier.padding(end = 8.dp))
@@ -4151,8 +4810,23 @@ private fun JourneyList(
                             )
                             // A journey into fare zone C says so, quietly.
                             if (rememberNeedsZoneC(journey)) FareZoneChip()
-                            // With every connection shown, each card says which category it is.
-                            levels?.get(journey.id)?.let { level ->
+                            // A missed one says "zu spät" in place of its category, as its column does.
+                            if (missed) {
+                                Text(
+                                    text = stringResource(R.string.choice_gone),
+                                    color = AppColors.OnDelayRed,
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(AppColors.DelayRed)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                            // With every connection shown, each card says which category it is (rv130: while levels are a choice).
+                            if (!missed && LocalLevelsShown.current) levels?.get(journey.id)?.let { level ->
                                 val (tagGround, tagInk) = levelColors(level)
                                 Text(
                                     text = levelTag(level),
@@ -4168,10 +4842,64 @@ private fun JourneyList(
                                 )
                             }
                         }
+                        // rv76: Plan B's word for the row ("jetzt", "4′ früher").
+                        listMarks.notes[journey.id]?.let { ListMarkText(it) }
+                        // r44: where a change of this one is missed, the note of its slot.
+                        missView.notes[journey.id]?.let { note ->
+                            Text(
+                                text = stringResource(R.string.r44_slot_note, note.station.plainStopName(), note.line.orEmpty(), note.departure.clock()),
+                                color = AppColors.Muted,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     }
                 }
             }
+            if (later != null && journeys.isNotEmpty()) {
+                val end = laterTick.let { laterPager.end(later.loading) }
+                ListLaterRow(end) {
+                    if (laterPager.tapped(shownIds)) askLaterPage()
+                }
+            }
         }
+    }
+}
+
+/** rv154: the row at the end of the list of connections: later ones, loading, a retry, or no more. */
+@Composable
+private fun ListLaterRow(end: ListEnd, onClick: () -> Unit) {
+    val tappable = end == ListEnd.More || end == ListEnd.Failed
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .testTag(UiTags.LIST_LATER)
+            .clickable(enabled = tappable, role = Role.Button, onClick = onClick)
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+    ) {
+        when (end) {
+            ListEnd.Loading -> CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AppColors.Blue)
+            ListEnd.More -> Chevron(open = false, color = AppColors.Blue)
+            else -> Unit
+        }
+        Text(
+            text = stringResource(
+                when (end) {
+                    ListEnd.More -> R.string.rv154_list_later
+                    ListEnd.Loading -> R.string.chart_edge_loading_later
+                    ListEnd.Failed -> R.string.rv154_list_later_failed
+                    ListEnd.End -> R.string.rv154_list_later_end
+                },
+            ),
+            color = if (tappable) AppColors.Blue else AppColors.Muted,
+            fontWeight = if (tappable) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 14.sp,
+            maxLines = 1,
+        )
     }
 }
 
@@ -4240,6 +4968,7 @@ internal fun JourneyPreview(journey: Journey, now: OffsetDateTime, onStart: () -
         onDrag = {},
         onDragEnd = {},
         handle = false,
+        preview = true,
         // A preview cannot take another way (#243): no "Andere Wege" at its changes.
         otherWays = false,
         modifier = modifier,
@@ -4269,15 +4998,21 @@ private fun JourneyDetail(
     onDrag: (Float) -> Unit,
     onDragEnd: (Float) -> Unit,
     handle: Boolean = true,
+    // r45fb: a mere preview (JourneyPreview), which loads nothing; [handle] is only the sheet's grip.
+    preview: Boolean = false,
     otherWays: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     AllocProbe.begin(AllocProbe.DETAIL_COMPOSE)
     val scroll = rememberScrollState()
+    // r44: the fallback of each change (see FallbackRow) and the note of a missed change.
+    val missView = LocalMissView.current
     // Notices about lifts are listed quietly, without the sign, unless the traveller travels step-free.
     val stepFree = rememberStepFree()
     // Another journey is read from its top.
     LaunchedEffect(journey.id) { if (scroll.value != 0) scroll.animateScrollTo(0) }
+    // A journey opened (not a preview): the notices of its rides at the EFA servers are asked for once.
+    if (!preview) LaunchedEffect(journey.id) { RealtimeOverlays.askRideNotices(journey) }
     // The ride that shows all its stops, by its place among the legs; another journey starts folded.
     var openRide by remember(journey.id) { mutableStateOf<Int?>(null) }
     val ratingVersion = ratingSettingsShown.intValue
@@ -4293,7 +5028,10 @@ private fun JourneyDetail(
             change.arriving.stopovers.isEmpty() &&
                 (changeQuery(change.arriving, change.next) != null || needsStopsForGeometry(change.arriving, change.next))
         }
-        if (needsStops && !stopsFailed) onLoadStops()
+        // r45fb: the stops between of its rides too ("5 Zwischenhalte"), only while the page shows (not a preview).
+        // r64: on every opening of the page (see stopsFetchDue), also after a failed try.
+        val between = !preview && rideStopsMissing(journey.legs) && RideStopsFetch.due(journey)
+        if ((needsStops && !stopsFailed) || between) onLoadStops()
     }
     val handleLabel = stringResource(R.string.sheet_toggle)
     val context = LocalContext.current
@@ -4301,7 +5039,9 @@ private fun JourneyDetail(
     var shareOpen by remember(journey.id) { mutableStateOf(false) }
     // Planned trips, for "Fahrt planen" / "Planung aufheben" in the menu.
     val plannedTrips by PlannedTrips.trips.collectAsState()
-    GlassSurface(modifier = modifier.then(rememberFirstFrameTrace("NS journey page first frame")), shape = RoundedCornerShape(32.dp)) {
+    // rv88plan: the planned trip whose "Wiederholen" sheet is open.
+    var repeatOf by remember(journey.id) { mutableStateOf<PlannedTrip?>(null) }
+    GlassSurface(modifier = modifier.testTag(UiTags.JOURNEY_DETAIL).then(rememberFirstFrameTrace("NS journey page first frame")), shape = RoundedCornerShape(32.dp)) {
         Column(modifier = Modifier.fillMaxSize()) {
             // The head of the card stays in place: pulling it up or down moves the border to the overview.
             // On a page of its own the card has no handle and does not move.
@@ -4405,11 +5145,16 @@ private fun JourneyDetail(
                             onCalendar = { addJourneyToCalendar(context, journey, fromName, toName) },
                             // A journey on foot only has no lines to remember.
                             onRememberPattern = if (journey.rides.isEmpty()) null else onRememberPattern,
-                            // Only a journey that has not left yet can be planned.
-                            onPlanTrip = if (journey.departure.isAfter(now)) ({ togglePlannedTrip(context, journey, fromName, toName) }) else null,
+                            // rv74: planning is the main button far ahead; the menu keeps only "Planung aufheben".
+                            onPlanTrip = if (plannedTrips.any { it.journey.id == journey.id }) ({ togglePlannedTrip(context, journey, fromName, toName) }) else null,
                             planned = plannedTrips.any { it.journey.id == journey.id },
+                            // Far ahead the live trip can still be started at once from the menu.
+                            onStartNow = if (startAction(journey, now) == StartAction.Plan) onStartTrip else null,
+                            // rv88plan: a planned trip can repeat (days of the week and a time).
+                            onRepeat = plannedTrips.firstOrNull { it.journey.id == journey.id }?.let { trip -> { repeatOf = trip } },
                         )
-                        StartPill(onClick = onStartTrip)
+                        repeatOf?.let { trip -> PlannedTripRepeatSheet(trip, onDismiss = { repeatOf = null }) }
+                        StartOrPlanPill(journey, now, plannedTrips.any { it.journey.id == journey.id }, fromName, toName, onStartTrip)
                     }
                 }
             }
@@ -4427,8 +5172,8 @@ private fun JourneyDetail(
                     onFocusWalk = onFocusWalk,
                     top = {
                         if (adapted) AdaptedBanner(onUndo)
-                        WarningSummary(alertingWarnings(journey.warnings, stepFree))
-                        QuietNotices(quietWarnings(journey.warnings, stepFree))
+                        // rv120: each notice can be hidden; the hidden ones fold into one quiet line.
+                        JourneyNotices(journey, stepFree)
                         FareZoneNote(journey)
                         JourneyLiftWarning(journey)
                     },
@@ -4449,8 +5194,17 @@ private fun JourneyDetail(
             ) {
                 // A journey with a swapped connection says so, and offers the way back.
                 if (adapted) AdaptedBanner(onUndo)
-                WarningSummary(alertingWarnings(journey.warnings, stepFree))
-                QuietNotices(quietWarnings(journey.warnings, stepFree))
+                // r44: this is the way after a missed change of a better one (the slot): it says so.
+                missView.notes[journey.id]?.let { note ->
+                    Text(
+                        text = stringResource(R.string.r44_slot_note, note.station.plainStopName(), note.line.orEmpty(), note.departure.clock()),
+                        color = AppColors.Ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                // rv120: each notice can be hidden; the hidden ones fold into one quiet line.
+                JourneyNotices(journey, stepFree)
                 FareZoneNote(journey)
                 JourneyLiftWarning(journey)
                 val legs = journey.legs
@@ -4487,7 +5241,7 @@ private fun JourneyDetail(
                             val following = rideAfter(journey, leg)
                             RideRow(
                                 boardingHint = if (following != null) {
-                                    @Composable { CarriageHint(arriving = leg, next = following) }
+                                    @Composable { CarriageHint(arriving = leg, next = following, walkMinutes = walkBetween(journey, leg)) }
                                 } else if (leg === journey.rides.lastOrNull() && journey.legs.last().walking) {
                                     // The last ride to a place: where to board for the shortest way out.
                                     @Composable { DestinationHint(journey = journey, ride = leg) }
@@ -4524,6 +5278,7 @@ private fun JourneyDetail(
                             val next = legs.getOrNull(index + 1)
                             if (next != null && !next.walking && stayAt != index + 1) {
                                 TransferRow(changeTimes[index + 1] ?: changeTime(leg, next))
+                                FallbackRow(missView.fallbackArrival(journey, index + 1))
                                 // At the change itself: the same platform; where to board was said above.
                                 ChangeHint(arriving = leg, next = next, modifier = Modifier.padding(start = 84.dp))
                                 // Two stop positions of buses or trams apart: both and the way between them, folded at first.
@@ -4535,6 +5290,8 @@ private fun JourneyDetail(
                                 }
                                 TransferChoice(journey.id, changes.firstOrNull { it.keepLegs == index + 1 }, offers, onAdapt)
                                 AltChangeOffers(journey, index + 1, onAdapt)
+                                EarlierStartOffer(journey, index + 1, onAdapt)
+                                RepairOffer(journey, index + 1, onAdapt)
                             }
                         }
 
@@ -4559,6 +5316,7 @@ private fun JourneyDetail(
                                         )
                                     },
                                 )
+                                FallbackRow(missView.fallbackArrival(journey, index))
                                 // At a walk between two stations: the same platform, where the numbers say so.
                                 if (!before.walking && !after.walking) {
                                     ChangeHint(arriving = before, next = after, walkMinutes = minutes, modifier = Modifier.padding(start = 84.dp))
@@ -4572,6 +5330,11 @@ private fun JourneyDetail(
                                 }
                                 TransferChoice(journey.id, changes.firstOrNull { it.keepLegs == index }, offers, onAdapt)
                                 AltChangeOffers(journey, index + 1, onAdapt)
+                                EarlierStartOffer(journey, index + 1, onAdapt)
+                                RepairOffer(journey, index + 1, onAdapt)
+                            } else if (minutes > 0 && index == legs.lastIndex && remember(journey) { lastWalkStaysInStation(journey) }) {
+                                // r62: no walk "to" the station the last ride arrives at; rv62: its minutes quietly.
+                                InStationNote(journey, Modifier.padding(start = 74.dp))
                             } else if (minutes > 0) {
                                 if (leg.cycling) {
                                     // The bike combo: by bike to the first stop or from the last one, with its length.
@@ -4581,7 +5344,7 @@ private fun JourneyDetail(
                                             (km?.let { " · " + stringResource(R.string.cycle_distance, it) } ?: ""),
                                     )
                                 } else {
-                                    BetweenRow(stringResource(R.string.walk_to, shownWalkMinutes(leg), leg.to.plainStopName()))
+                                    BetweenRow(stringResource(if (walkMinutesAbout(leg)) R.string.r57_walk_to_about else R.string.walk_to, shownWalkMinutes(leg), leg.to.plainStopName()))
                                 }
                                 // The walk to the first stop or to the destination as a small map, folded at first.
                                 if (hasWalkMap(leg)) {
@@ -4722,9 +5485,10 @@ private const val GROW_CORNER_SHAPES = 257
 
 /** The main action of the detail card as a compact blue pill: follow this journey. */
 @Composable
-private fun StartPill(onClick: () -> Unit) {
+private fun StartPill(onClick: () -> Unit, label: Int = R.string.trip_start, glyph: Glyph = Glyph.Play) {
     Row(
         modifier = Modifier
+            .testTag(UiTags.DETAIL_START)
             .clip(RoundedCornerShape(20.dp))
             .background(AppColors.Blue)
             .clickable(onClick = onClick)
@@ -4733,14 +5497,34 @@ private fun StartPill(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        GlyphIcon(Glyph.Play, color = AppColors.OnBlue, size = 16.dp)
+        GlyphIcon(glyph, color = AppColors.OnBlue, size = 16.dp)
         Text(
-            text = stringResource(R.string.trip_start),
+            text = stringResource(label),
             color = AppColors.OnBlue,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 14.sp,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * rv74: the main button of a journey's page. Where the time to leave is more than an hour away
+ * (see startAction) it reads "Planen" and plans the trip (a start a little in the future: the
+ * reminder, the start by itself, and the background checks before leaving); once planned
+ * "Geplant", whose tap says when. Else "Start", as always. Same place, same look.
+ */
+@Composable
+private fun StartOrPlanPill(journey: Journey, now: OffsetDateTime, planned: Boolean, fromName: String, toName: String, onStartTrip: () -> Unit) {
+    val context = LocalContext.current
+    when {
+        // rv99: once the first ride has left the journey can no longer be caught from its start:
+        // it is followed from on board ("Schon unterwegs"); after its arrival there is nothing to start.
+        !journey.arrival.isAfter(now) && journey.rides.isNotEmpty() -> Unit
+        io.github.jnbp.nextstop.data.firstRideLeft(journey, now) -> StartPill(onClick = onStartTrip, label = R.string.rv99_already_aboard)
+        startAction(journey, now) == StartAction.Start -> StartPill(onClick = onStartTrip)
+        planned -> StartPill(onClick = { showPlannedTimes(context, journey) }, label = R.string.rv74_planned, glyph = Glyph.Recent)
+        else -> StartPill(onClick = { togglePlannedTrip(context, journey, fromName, toName) }, label = R.string.rv74_plan, glyph = Glyph.Recent)
     }
 }
 
@@ -4753,6 +5537,8 @@ private fun JourneyMenu(
     onRememberPattern: (() -> Unit)? = null,
     onPlanTrip: (() -> Unit)? = null,
     planned: Boolean = false,
+    onStartNow: (() -> Unit)? = null,
+    onRepeat: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -4760,10 +5546,12 @@ private fun JourneyMenu(
             glyph = Glyph.More,
             description = stringResource(R.string.more_actions),
             onClick = { open = true },
+            modifier = Modifier.testTag(UiTags.JOURNEY_MORE),
             size = 40.dp,
             solid = true,
         )
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        // A menu is a window of its own: its tags too for the UI walkthrough (see UiTags).
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.uiTagsAsIds()) {
             val entries = listOfNotNull(
                 Triple(
                     if (routeSaved) Glyph.StarFilled else Glyph.Star,
@@ -4772,8 +5560,10 @@ private fun JourneyMenu(
                 ),
                 onRememberPattern?.let { Triple(Glyph.Route, stringResource(R.string.pattern_remember), it) },
                 Triple(Glyph.Calendar, stringResource(R.string.menu_calendar), onCalendar),
-                // A reminder before leaving, and the companion starts by itself (see PlannedTripAlarms).
-                onPlanTrip?.let { Triple(Glyph.Recent, stringResource(if (planned) R.string.plan_trip_cancel else R.string.plan_trip), it) },
+                // rv74: planning is the main button; here only "Planung aufheben" of a planned one,
+                // and far ahead the live trip at once.
+                onStartNow?.let { Triple(Glyph.Play, stringResource(R.string.rv74_start_now), it) },
+                onPlanTrip?.takeIf { planned }?.let { Triple(Glyph.Recent, stringResource(R.string.plan_trip_cancel), it) },
             )
             entries.forEach { (glyph, label, action) ->
                 DropdownMenuItem(
@@ -4783,6 +5573,18 @@ private fun JourneyMenu(
                         open = false
                         action()
                     },
+                )
+            }
+            // rv88plan: "Wiederholen" of a planned trip (days of the week and a time).
+            if (onRepeat != null) {
+                DropdownMenuItem(
+                    text = { Text(text = stringResource(R.string.rv88_repeat)) },
+                    leadingIcon = { GlyphIcon(glyph = Glyph.Refresh, size = 20.dp) },
+                    onClick = {
+                        open = false
+                        onRepeat()
+                    },
+                    modifier = Modifier.testTag(UiTags.JOURNEY_REPEAT),
                 )
             }
         }
@@ -4915,6 +5717,18 @@ private fun PillBeforeText(
     }
 }
 
+/** r44: under a change in the details, where it leads when it does not work ("Falls der Umstieg nicht klappt"). */
+@Composable
+internal fun FallbackRow(arrival: OffsetDateTime?) {
+    if (arrival == null) return
+    Text(
+        text = stringResource(R.string.r44_detail_fallback, arrival.clock()),
+        color = AppColors.Muted,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(start = 74.dp, bottom = 2.dp),
+    )
+}
+
 /**
  * A change between two rides: the minutes from the arrival to the departure (live times) and
  * how tight it is, in the colour of the wait it leaves (see waitTone; a long wait is a calm sand
@@ -4959,7 +5773,14 @@ private fun BetweenRow(text: String, dots: Color = AppColors.Rail, ink: Color = 
  * timetable times are black; "+2" below unless the coloured time stands alone.
  */
 @Composable
-internal fun LegTime(time: OffsetDateTime, planned: OffsetDateTime?, delayMinutes: Long, realtime: Boolean, estimated: Boolean = false) {
+internal fun LegTime(
+    time: OffsetDateTime,
+    planned: OffsetDateTime?,
+    delayMinutes: Long,
+    realtime: Boolean,
+    estimated: Boolean = false,
+    basis: io.github.jnbp.nextstop.data.EstimateBasis? = null,
+) {
     val display = LocalDelayDisplay.current
     // One decision for every view (see shownTime, #227).
     val decided = shownTime(display, time, planned, realtime, delayMinutes)
@@ -4977,17 +5798,22 @@ internal fun LegTime(time: OffsetDateTime, planned: OffsetDateTime?, delayMinute
         contentAlignment = Alignment.TopEnd,
     ) { shown ->
         Column(horizontalAlignment = Alignment.End) {
+            val clockText = if (shown.estimated) io.github.jnbp.nextstop.data.estimatedClockText(shown.clock) else shown.clock
             Text(
-                text = shown.clock,
+                text = clockText,
                 fontWeight = FontWeight.Bold,
+                fontStyle = if (shown.estimated) FontStyle.Italic else null,
                 fontSize = 14.sp,
                 maxLines = 1,
-                // A time the app estimated is blue with "ca." and without a delay (#277): it is a guess.
+                softWrap = false,
+                // Read out "ca. 09:20" as before the mark.
+                // rv111: a tap says why it is estimated.
+                modifier = estimatesSpoken(clockText).estimateWhy(time, basis, shown.estimated),
+                // A time the app estimated is "~09:20" in italics and blue, without a delay (#277, rv110): it is a guess.
                 color = timeToneColor(if (shown.estimated) io.github.jnbp.nextstop.data.TimeTone.Estimated else shown.tone, AppColors.Ink),
             )
-            if (shown.estimated) {
-                EstimatedMark()
-            } else if (shown.struck != null) {
+            // An estimate stands alone: nothing struck, no delay below it.
+            if (!shown.estimated && shown.struck != null) {
                 Text(
                     text = shown.struck,
                     color = AppColors.Muted,
@@ -4996,7 +5822,7 @@ internal fun LegTime(time: OffsetDateTime, planned: OffsetDateTime?, delayMinute
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
-            } else if (shown.delay != null) {
+            } else if (!shown.estimated && shown.delay != null) {
                 Text(
                     text = stringResource(R.string.delay_short, shown.delay.toInt()),
                     fontWeight = FontWeight.Bold,
@@ -5021,18 +5847,6 @@ private data class LegTimeShown(
     val tone: io.github.jnbp.nextstop.data.TimeTone = io.github.jnbp.nextstop.data.TimeTone.Scheduled,
     val delay: Long? = null,
 )
-
-/** The blue "ca." (#277) in front of or below a time the app estimated (see plausible), as in the course of a line. */
-@Composable
-internal fun EstimatedMark() {
-    Text(
-        text = stringResource(R.string.estimated_prefix),
-        color = timeToneColor(io.github.jnbp.nextstop.data.TimeTone.Estimated, AppColors.Ink),
-        fontWeight = FontWeight.Bold,
-        fontSize = 11.sp,
-        maxLines = 1,
-    )
-}
 
 /** The ring at an end of a ride on the rail of the timeline. */
 @Composable
@@ -5078,13 +5892,14 @@ private fun RideRow(
     ) {
         Column(
             modifier = Modifier
-                .width(48.dp)
+                // Room for an estimated "~09:20" also at a large font size (rv110).
+                .width(maxOf(48.dp, estimatedTimeWidth()))
                 .fillMaxHeight(),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.End,
         ) {
             LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime)
-            LegTime(shown.arrival, shown.plannedArrival, shown.arrivalDelayMinutes, shown.realtime, estimated = shown.arrivalEstimated)
+            LegTime(shown.arrival, shown.plannedArrival, shown.arrivalDelayMinutes, shown.realtime, estimated = shown.arrivalEstimated, basis = shown.arrivalBasis)
         }
         Column(
             modifier = Modifier
@@ -5238,6 +6053,8 @@ private fun RideStops(leg: Leg, failed: Boolean, onStopAction: (Stop, StopAction
                     onStopAction = onStopAction,
                     strong = false,
                     estimated = stop.estimated,
+                    estimatedAt = stop.time,
+                    basis = stop.basis,
                 )
             }
         }
@@ -5253,7 +6070,7 @@ private const val STOPS_SHOWN = 3
 
 /** True when [now] is another platform than the timetable's [planned] (both known). */
 internal fun platformMoved(now: String?, planned: String?): Boolean =
-    !now.isNullOrBlank() && !planned.isNullOrBlank() && !now.trim().equals(planned.trim(), ignoreCase = true)
+    !now.isNullOrBlank() && !planned.isNullOrBlank() && !io.github.jnbp.nextstop.data.samePlatform(now, planned)
 
 /**
  * A stop name with a note at the right edge: the platform, or the time of a stop on the
@@ -5269,6 +6086,8 @@ private fun StopLine(
     strong: Boolean = true,
     estimated: Boolean = false,
     changed: Boolean = false,
+    estimatedAt: OffsetDateTime? = null,
+    basis: io.github.jnbp.nextstop.data.EstimateBasis? = null,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val menuLabel = stringResource(R.string.stop_menu)
@@ -5289,39 +6108,49 @@ private fun StopLine(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = name,
-                color = if (strong) AppColors.Ink else AppColors.Muted,
-                fontWeight = if (strong) FontWeight.Bold else FontWeight.SemiBold,
-                fontSize = if (strong) 15.sp else 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // The platform never squeezes the name: where both do not fit on one line, it goes under it.
+            StopNameAndPlatform(
                 modifier = Modifier.weight(1f),
+                name = {
+                    // rv79: where even two lines are too few, the generic words go before the end is cut.
+                    FittedName(
+                        name = name,
+                        color = if (strong) AppColors.Ink else AppColors.Muted,
+                        fontWeight = if (strong) FontWeight.Bold else FontWeight.SemiBold,
+                        fontSize = if (strong) 15.sp else 13.sp,
+                        maxLines = 2,
+                    )
+                },
+                platform = note?.let { label ->
+                    {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // A platform other than the timetable's: marked like a delay.
+                            // A time the app estimated: "~09:20" in italics (rv110).
+                            val noteText = if (estimated) io.github.jnbp.nextstop.data.estimatedClockText(label) else label
+                            Text(
+                                text = noteText,
+                                fontStyle = if (estimated) FontStyle.Italic else null,
+                                color = when {
+                                    changed -> AppColors.AmberInk
+                                    estimated -> timeToneColor(io.github.jnbp.nextstop.data.TimeTone.Estimated, AppColors.Muted)
+                                    else -> AppColors.Muted
+                                },
+                                fontWeight = if (changed) FontWeight.ExtraBold else null,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = estimatesSpoken(noteText).then(if (changed) {
+                                    Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(AppColors.AmberContainer)
+                                        .padding(horizontal = 5.dp)
+                                } else {
+                                    Modifier
+                                }).estimateWhy(estimatedAt, basis, estimated),
+                            )
+                        }
+                    }
+                },
             )
-            if (note != null) {
-                // A time the app estimated: "ca." in front of it.
-                if (estimated) EstimatedMark()
-                // A platform other than the timetable's: marked like a delay.
-                Text(
-                    text = note,
-                    color = when {
-                        changed -> AppColors.AmberInk
-                        estimated -> timeToneColor(io.github.jnbp.nextstop.data.TimeTone.Estimated, AppColors.Muted)
-                        else -> AppColors.Muted
-                    },
-                    fontWeight = if (changed) FontWeight.ExtraBold else null,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    modifier = if (changed) {
-                        Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(AppColors.AmberContainer)
-                            .padding(horizontal = 5.dp)
-                    } else {
-                        Modifier
-                    },
-                )
-            }
             // The menu opens at the dots, on the right (see StopMenu).
             if (place != null) {
                 Box {
@@ -5405,5 +6234,81 @@ private fun PatternBanner(title: String, note: String?, onClear: () -> Unit) {
         ) {
             GlyphIcon(Glyph.Close, color = AppColors.OnBlueContainer, size = 18.dp)
         }
+    }
+}
+
+/** "Auf dieser Stufe keine Verbindung – gezeigt: Knapp": the note over the chart and the list while [level] shows in place of the chosen one. */
+@Composable
+private fun TighterShownNote(level: TransferComfort?) {
+    // The last level stays while the note slides out.
+    val shown = remember { arrayOfNulls<TransferComfort>(1) }
+    if (level != null) shown[0] = level
+    AnimatedVisibility(
+        visible = level != null,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+    ) {
+        val current = shown[0] ?: return@AnimatedVisibility
+        GlassSurface(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.r43r_tighter_shown, stringResource(levelNameRes(current))),
+                color = AppColors.Muted,
+                fontSize = 14.sp,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+            )
+        }
+    }
+}
+
+/**
+ * rv76: the chart, or with [listView] the list, of the connections for Plan B: [journeys] as
+ * they are (no earlier or later pages), [selectedId] picked, a tap picks another ([onSelect]).
+ * Small in the Live-Fahrt (variant F), whole in Plan B's sheet (variant G); the marks of
+ * LocalChartMarks show the plan dashed and each one's delta.
+ */
+@Composable
+internal fun PlanBOverview(
+    journeys: List<Journey>,
+    selectedId: String?,
+    levels: Map<String, TransferComfort>?,
+    now: OffsetDateTime,
+    listView: Boolean,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    /** rv148: a test tag on each row of the list (Plan B unfolded, for the walkthrough). */
+    rowTag: String? = null,
+    /** rv156: what opens under the picked row of the list (the "Nehmen" row), by journey id. */
+    pickedContent: (@Composable (String) -> Unit)? = null,
+) {
+    val state = remember { ConnectionsState() }
+    if (!listView) {
+        JourneyChart(
+            offered = journeys,
+            listState = state.chartState,
+            upDown = state.chartUpDown,
+            earlierPrimed = state.earlierPrimed,
+            anchored = state.anchored,
+            startIndex = 0,
+            timed = true,
+            selectedId = selectedId ?: "",
+            levels = levels,
+            now = now,
+            onSelect = onSelect,
+            onLoadEarlier = { false },
+            onLoadLater = { false },
+            modifier = modifier,
+        )
+    } else {
+        // rv156: Plan B's list is compact rows of two lines, not the cards of the connections list.
+        PlanBCompactList(
+            journeys = journeys,
+            selectedId = selectedId,
+            levels = levels,
+            now = now,
+            onSelect = onSelect,
+            modifier = modifier,
+            rowTag = rowTag,
+            pickedContent = pickedContent,
+        )
     }
 }

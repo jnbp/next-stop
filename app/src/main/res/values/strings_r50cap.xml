@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r50: "How changes are rated", further rules: more changes than the connections around need cap the level. -->
+    <string name="r50_level_changes">With more changes than needed a connection is Normal at best. It is compared with the connections that leave up to an hour earlier or later; a single change is never too many, and every change keeps its own level.</string>
+    <!-- r50: chart and list, small under the arrival: when the connection arrives if a change does not work. -->
+    <string name="r50_else_arrival">else %1$s</string>
+</resources>

@@ -1,5 +1,14 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.visibleDisruptions
+import io.github.jnbp.nextstop.data.pushedDisruptions
+import io.github.jnbp.nextstop.data.namedPlaces
+import io.github.jnbp.nextstop.data.groupPlaceNotices
+import io.github.jnbp.nextstop.data.NoticeScope
+import io.github.jnbp.nextstop.data.cancelledLeft
+import io.github.jnbp.nextstop.data.noticeScope
+import io.github.jnbp.nextstop.data.PlaceNoticeGroup
+import io.github.jnbp.nextstop.data.PlaceNotices
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
@@ -37,12 +46,17 @@ import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.lineKey
 import io.github.jnbp.nextstop.data.mergeDisruptions
 import io.github.jnbp.nextstop.data.TransitousSource
-import io.github.jnbp.nextstop.data.newDisruptions
+import io.github.jnbp.nextstop.data.memoryJson
+import io.github.jnbp.nextstop.data.memoryOf
+import io.github.jnbp.nextstop.data.rememberNotices
+import io.github.jnbp.nextstop.data.NoticeAcks
+import io.github.jnbp.nextstop.data.trimmedMemory
 import io.github.jnbp.nextstop.data.placeDisruptions
 import io.github.jnbp.nextstop.data.ownServerUrl
 import io.github.jnbp.nextstop.data.routeStatus
 import io.github.jnbp.nextstop.data.shortStopName
 import io.github.jnbp.nextstop.ui.theme.storedPalette
+import io.github.jnbp.nextstop.wear.PhoneBridge
 import org.json.JSONObject
 
 /** The last known state of a saved route, as the favourites show it under the route. */
@@ -128,14 +142,15 @@ private fun parseTime(text: String): OffsetDateTime? =
     }
 
 /** The notices on the rides of a stored status, each once (not those around its spots). */
-fun StoredRouteStatus.rideDisruptions(): List<Disruption> = mergeDisruptions(listOf(items.filter { !it.around }.map { it.toDisruption() }))
+fun StoredRouteStatus.rideDisruptions(): List<Disruption> = visibleDisruptions(mergeDisruptions(listOf(items.filter { !it.around }.map { it.toDisruption() })))
 
 /** The notices around the spots of a stored status (see RouteStatus.around), each once. */
-fun StoredRouteStatus.aroundDisruptions(): List<Disruption> = mergeDisruptions(listOf(items.filter { it.around }.map { it.toDisruption() }))
+fun StoredRouteStatus.aroundDisruptions(): List<Disruption> = visibleDisruptions(mergeDisruptions(listOf(items.filter { it.around }.map { it.toDisruption() })))
 
 /** The notices of a stored status as notices again, each once; a status of a version before the items only knows its first. */
 fun StoredRouteStatus.disruptions(): List<Disruption> = when {
-    items.isNotEmpty() -> mergeDisruptions(listOf(items.map { it.toDisruption() }))
+    // rv149: without those about lifts where they are not wanted (see visibleDisruptions).
+    items.isNotEmpty() -> visibleDisruptions(mergeDisruptions(listOf(items.map { it.toDisruption() })))
     count > 0 && !firstSummary.isNullOrEmpty() -> listOf(
         StoredDisruption(id = "first:" + firstSummary, text = firstSummary.orEmpty(), lines = lines, product = "").toDisruption(),
     )
@@ -149,8 +164,10 @@ fun StoredRouteStatus.disruptions(): List<Disruption> = when {
  * "My routes" show them). A WorkManager job does so every few minutes as the user picks
  * (15, 30 or 60, or not at all), and every day at the times the user picks (the disruption
  * checks, any number of them; none is off). Nothing runs while nothing is watched (see
- * [watchSchedule]). A notice is reported once per route or place: what was reported is kept
- * for [SEEN_DAYS] days. Notifications go to the channel "Störungen". Everything is kept in
+ * [watchSchedule]). A disruption is reported once per route or place, known by what it says
+ * and not by an id or a date (see data/DisruptionMemory.kt): again only when it says something
+ * new or comes back after a day; forgotten two weeks after it was last seen. The marks of what
+ * was looked at before are kept for [SEEN_DAYS] days. Notifications go to the channel "Störungen". Everything is kept in
  * its own small preferences file.
  */
 object DisruptionWatch {
@@ -430,6 +447,8 @@ object DisruptionWatch {
             .putString(KEY_STATUS + status.routeId, json.toString())
             .putStringSet(KEY_MY_LINES, (myLines(context) + status.rideLines).toList().takeLast(MAX_MY_LINES).toSet())
             .apply()
+        // The watch's tile "Störungen" shows what was found (r35stoer); the places go a moment later, once.
+        PhoneBridge.schedulePlaces(context)
     }
 
     /**
@@ -516,8 +535,19 @@ object DisruptionWatch {
             kindLookups = false,
         )
         val seen = seen(context).toMutableMap()
+        // What was told already, per way and place, by what a notice says (see DisruptionMemory.kt).
+        val memory = memoryOf(store(context).getString(KEY_MEMORY, null)).toMutableMap()
+        // The first look with this memory (the update to it) only learns what is there; a way or
+        // place without notices leaves no entry, so "not in the memory" alone would keep the
+        // first new disruption of the days after quiet as well.
+        val firstLook = !store(context).contains(KEY_MEMORY)
         val now = System.currentTimeMillis()
         val radius = radiusMeters(context)
+        // rv73: the new notices of the routes and places of this run, told together by their text
+        // (see groupPlaceNotices); the routes by their id, the places by their tag.
+        val news = mutableListOf<PlaceNotices<Disruption>>()
+        val routeNews = HashMap<String, Pair<SavedRoute, Boolean>>()
+        val cancelledToTell = mutableListOf<String>()
         for (route in routes) {
             val status = try {
                 routeStatus(source, route, prefs.searchOptionsInUse, radius)
@@ -532,17 +562,28 @@ object DisruptionWatch {
             // The notices around its spots as those around a place: the first look in a radius
             // only learns what is there already (a wider radius is no news).
             val aroundBaseline = AROUND_BASELINE + status.radiusMeters
-            val freshAround = if (aroundBaseline in known) newDisruptions(status.around, known) else emptyList()
-            val fresh = newDisruptions(status.disruptions, known) + freshAround
+            // Told once: a notice with another id, date or stamp the next day is the same disruption.
+            // A way known only by the ids of before (the update to this memory) learns what is there first.
+            val step = rememberNotices(memory[route.id].orEmpty(), status.all, now)
+            val carriedOver = firstLook && route.id !in memory && known.any { !it.startsWith("*") && !it.startsWith("cancelled:") }
+            val told = if (carriedOver) emptyList() else step.report
+            val aroundIds = status.around.mapTo(HashSet()) { it.id } - status.disruptions.mapTo(HashSet()) { it.id }
+            // rv120: a notice acknowledged as it reads now is no news (see NoticeAcks); changed, it is another.
+            // rv149: notices about lifts only for step-free travel (see pushedDisruptions).
+            val fresh = pushedDisruptions(told.filter { (it.id !in aroundIds || aroundBaseline in known) && !NoticeAcks.isAcknowledged(it) })
+            memory[route.id] = step.remembered
             val cancelledKey = prefix + "cancelled:" + LocalDateTime.now().toLocalDate()
             val reportCancelled = scheduled && status.cancelled && cancelledKey !in seen
-            if (fresh.isNotEmpty() || reportCancelled) notify(context, route, fresh, status.cancelled)
+            routeNews[route.id] = route to status.cancelled
+            if (fresh.isNotEmpty()) news.add(PlaceNotices(route.id, routeName(route), fresh))
+            if (reportCancelled || (fresh.isNotEmpty() && status.cancelled)) cancelledToTell.add(route.id)
             status.all.forEach { seen[prefix + it.id] = now }
             if (status.radiusMeters > 0) seen[prefix + aroundBaseline] = now
             if (reportCancelled) seen[cancelledKey] = now
         }
         // The places: what is new in their reach. A place looked at for the first time only
-        // learns what is there already; from then on, what comes is reported.
+        // learns what is there already; from then on, what comes is reported, the same notice
+        // near several places in one notification (see groupPlaceNotices).
         for ((name, place) in places) {
             val key = placeDisruptionKey(place) ?: continue
             val found = try {
@@ -556,14 +597,33 @@ object DisruptionWatch {
             // By radius too: a place looked at in a new radius learns what is there first.
             val prefix = PLACE_PREFIX + key + "@" + radius + SEP
             val known = seen.keys.filter { it.startsWith(prefix) }.map { it.removePrefix(prefix) }.toSet()
-            val fresh = newDisruptions(found.disruptions, known)
-            if (fresh.isNotEmpty() && PLACE_BASELINE in known) notifyPlace(context, key, name, fresh)
+            val scope = PLACE_PREFIX + key
+            val step = rememberNotices(memory[scope].orEmpty(), found.disruptions, now)
+            val carriedOver = firstLook && scope !in memory && known.any { it != PLACE_BASELINE }
+            val fresh = if (carriedOver) emptyList() else pushedDisruptions(step.report.filterNot { NoticeAcks.isAcknowledged(it) })
+            memory[scope] = step.remembered
+            if (fresh.isNotEmpty() && PLACE_BASELINE in known) news.add(PlaceNotices(PLACE_PREFIX + key, name, fresh))
             found.disruptions.forEach { seen[prefix + it.id] = now }
             seen[prefix + PLACE_BASELINE] = now
         }
+        val groups = groupPlaceNotices(news) { noticeLine(it) }
+        for (group in groups) {
+            when (noticeScope(group) { it in routeNews }) {
+                NoticeScope.Route -> routeNews.getValue(group.keys[0]).let { (route, cancelled) -> notify(context, route, group.notices, cancelled) }
+                NoticeScope.Places -> notifyPlaces(context, group)
+                NoticeScope.Mixed -> notifyWatched(context, group)
+            }
+        }
+        // A route whose notices all went into shared notifications still says it is cancelled on its own.
+        cancelledLeft(groups, cancelledToTell).forEach { id -> notify(context, routeNews.getValue(id).first, emptyList(), true) }
         // What has not been seen for some days may be reported again when it comes back.
         val keep = seen.filterValues { now - it < SEEN_DAYS * DAY_MILLIS }
-        store(context).edit().putString(KEY_SEEN, JSONObject(keep).toString()).apply()
+        store(context).edit()
+            .putString(KEY_SEEN, JSONObject(keep).toString())
+            .putString(KEY_MEMORY, memoryJson(trimmedMemory(memory, now)))
+            .apply()
+        // What was found around the places, for the watch's tile "Störungen" (r35stoer).
+        if (places.isNotEmpty()) PhoneBridge.schedulePlaces(context)
     }
 
     private fun objects(array: org.json.JSONArray?): List<JSONObject> =
@@ -589,15 +649,45 @@ object DisruptionWatch {
         post(context, route.id, title, lines, fresh)
     }
 
-    /** New notices in the reach of the place [name]. */
-    private fun notifyPlace(context: Context, key: String, name: String, fresh: List<Disruption>) {
-        post(context, PLACE_PREFIX + key, context.getString(R.string.disruption_notification_place_title, name), noticeLines(fresh), fresh)
+    /**
+     * New notices in the reach of the places of [group]: "Störung rund um A, B und C", from
+     * four places on "an 4 gemerkten Orten". One place keeps the tag it always had.
+     */
+    private fun notifyPlaces(context: Context, group: PlaceNoticeGroup<Disruption>) {
+        val names = namedPlaces(group.names, context.getString(R.string.rv71_places_and))
+        val title = if (names != null) {
+            context.getString(R.string.disruption_notification_place_title, names)
+        } else {
+            context.getString(R.string.rv71_disruption_places_many, group.names.size)
+        }
+        post(context, group.keys.joinToString("+"), title, noticeLines(group.notices), group.notices)
     }
 
-    private fun noticeLines(fresh: List<Disruption>): List<String> = fresh.map { item ->
+    /**
+     * rv73: the same notices on several watched routes, or on routes and near places:
+     * "Störung: A → B und rund um C", from four on "auf 4 gemerkten Wegen und Orten".
+     */
+    private fun notifyWatched(context: Context, group: PlaceNoticeGroup<Disruption>) {
+        val around = context.getString(R.string.rv73_around)
+        val labels = group.keys.zip(group.names) { key, name -> if (key.startsWith(PLACE_PREFIX)) "$around $name" else name }
+        val names = namedPlaces(labels, context.getString(R.string.rv71_places_and))
+        val title = if (names != null) {
+            context.getString(R.string.rv73_disruption_watched_title, names)
+        } else {
+            val onlyRoutes = group.keys.none { it.startsWith(PLACE_PREFIX) }
+            context.getString(if (onlyRoutes) R.string.rv73_disruption_routes_many else R.string.rv73_disruption_watched_many, group.names.size)
+        }
+        post(context, group.keys.joinToString("+"), title, noticeLines(group.notices), group.notices)
+    }
+
+    private fun routeName(route: SavedRoute): String = route.from.name.shortStopName() + " → " + route.to.name.shortStopName()
+
+    private fun noticeLines(fresh: List<Disruption>): List<String> = fresh.map { noticeLine(it) }
+
+    private fun noticeLine(item: Disruption): String {
         val on = item.badges.map { it.line }.ifEmpty { item.lines.toList() }.distinct().joinToString(", ")
         val text = item.summary.ifEmpty { item.text }
-        if (on.isEmpty()) text else "$on: $text"
+        return if (on.isEmpty()) text else "$on: $text"
     }
 
     /**
@@ -625,6 +715,12 @@ object DisruptionWatch {
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
             .setContentIntent(open)
+            // rv149: "Ausblenden" hides the notices as in the app, until they change (see DisruptionHideReceiver).
+            .apply {
+                DisruptionHideReceiver.pendingIntent(context, id, fresh)?.let { hide ->
+                    addAction(0, context.getString(R.string.rv149_notice_hide_action), hide)
+                }
+            }
             .build()
         try {
             NotificationManagerCompat.from(context).notify(id, notification)
@@ -645,6 +741,7 @@ object DisruptionWatch {
     private const val KEY_MY_LINES = "myLines"
     private const val KEY_STATUS = "status:"
     private const val KEY_SEEN = "seen"
+    private const val KEY_MEMORY = "told"
     private const val KEY_PLACES = "checkPlaces"
     private const val KEY_RADIUS = "placeRadius"
     // The mark of a route whose surroundings were looked at in a radius (followed by it).

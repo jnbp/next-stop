@@ -19,7 +19,7 @@ fun platformLabel(platform: String?, product: String? = null): String? {
         PlatformKind.Track -> stringResource(R.string.platform, shown.name)
         PlatformKind.Bay -> stringResource(R.string.platform_bay, shown.name)
         PlatformKind.Text -> shown.name
-    }
+    }.let(::platformWhole)
 }
 
 /** [platformLabel] outside of a composition: for notifications and shared texts. */
@@ -29,5 +29,17 @@ fun platformLabel(context: Context, platform: String?, product: String? = null):
         PlatformKind.Track -> context.getString(R.string.platform, shown.name)
         PlatformKind.Bay -> context.getString(R.string.platform_bay, shown.name)
         PlatformKind.Text -> shown.name
-    }
+    }.let(::platformWhole)
 }
+
+/**
+ * rv132 (the walkthrough of 11.12.: "Fußweg 9′ zu S+U Spandau, Gleis" and a lone "2" on the next
+ * line): a platform label ("Gleis 2", "Steig 13", "Pos. 11") as one unbreakable piece, its spaces
+ * non-breaking, so a line wraps before it and never inside it. rv132 review: only a short label
+ * ([PLATFORM_WHOLE_MAX] characters at most); a longer free text a provider sends as its platform
+ * ("Bussteig vor dem Haupteingang") still wraps where it must, rather than being cut as one piece.
+ */
+fun platformWhole(label: String): String = if (label.length <= PLATFORM_WHOLE_MAX) label.replace(' ', '\u00A0') else label
+
+/** rv132 review: the longest platform label kept as one piece (see platformWhole). */
+internal const val PLATFORM_WHOLE_MAX = 16

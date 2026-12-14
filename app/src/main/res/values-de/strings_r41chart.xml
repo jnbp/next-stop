@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: the connections chart measured on the phone (log tag ChartPerf). -->
+    <string name="r41chart_perf_copy">Diagramm-Messung kopieren</string>
+    <string name="r41chart_perf_copy_text">Durchläufe, Spalten, Zeit für Listen und Layout und langsame Frames des Verbindungsdiagramms seit dem letzten Kopieren in die Zwischenablage. Auch in Logcat unter ChartPerf.</string>
+    <string name="r41chart_perf_copied">Diagramm-Messung kopiert</string>
+</resources>

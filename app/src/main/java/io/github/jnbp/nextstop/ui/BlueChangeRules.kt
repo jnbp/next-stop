@@ -69,3 +69,11 @@ fun blueActionsLook(fold: Int, open: Int, navigate: Int, navigateWord: Int, icon
     val rest = room - before.sum() - gap * before.size
     return if (rest >= navigateWord) BlueActionsLook.OpenAsIcon else BlueActionsLook.IconsOnly
 }
+
+/**
+ * "Umstiegskarte" 1A (the owner 20.11.): what the separate "Karte öffnen" button of a change card does.
+ * With a small map drawn in the card ([hasSmallMap]) there is none: the big map is the round
+ * button in the corner of the open small map. Without one (the card over the big map) the
+ * button stays, so the walk can still be shown there ([openBig], null where there is nothing).
+ */
+fun <T : Any> changeOpenBigAction(hasSmallMap: Boolean, openBig: T?): T? = if (hasSmallMap) null else openBig

@@ -3,6 +3,29 @@
 > **0.2:** the trip companion now also uses the foreground service type *location* and the wake-up alarm uses
 > `USE_FULL_SCREEN_INTENT`. See [play-console-0.2.md](play-console-0.2.md); it overrides the statements below
 > that the service uses no location and that the app does not use `USE_FULL_SCREEN_INTENT`.
+>
+> **0.3, train formation:** a new network host, and only when the user turns it on: the train formation
+> ("Wagenreihung", Settings › Advanced › Data sources, off by default) asks `www.bahn.de`
+> (`/web/api/reisebegleitung/wagenreihung/vehicle-sequence`, and `/web/api/reiseloesung/orte` to find a
+> station's EVA number). Sent: train category and number, planned departure, station name or EVA number;
+> nothing about the user or the device position. This is the same kind of request as a timetable query,
+> so the data safety answers below do not change; the privacy policy names bahn.de. The relaxed buffer,
+> night lines, rail fill and the watch's "Störungen" tile, "Anschluss" and "Andere Wege" add no host
+> (the tile only shows what the phone sends over the Wearable Data Layer).
+>
+> **0.3, realtime overlays** (`data/RealtimeOverlay.kt`, `data/RealtimeOverlays.kt`; every host, trigger and
+> licence in `README.md` › Realtime overlays): new hosts, asked only while the app is in front or a live trip
+> runs, and only for rides of their region. They are now in section 1 and in the privacy policy. The open
+> feeds (VBB, VBN, KVV SIRI, gtfs.de) are plain downloads of the whole feed with nothing about the user; the
+> 14 EFA servers (off by default since 0.3; opt-in, also for installs that never touched their switches) get the coordinates and ids of the stops of the rides shown. **For the owner
+> to decide, not changed below:** (1) *"Is all user data encrypted in transit? Yes (HTTPS/TLS everywhere)"* –
+> the VBN feed (`http://gtfsr.vbn.de/gtfsr_connect.bin`) is plain http (allowed in
+> `res/xml/network_security_config.xml`). It is **off by default** (also for installs that never touched its
+> switch) and only asked once the user switches it on; it then sends no user data beyond the IP address and
+> the fact that a VBN ride is being looked at. Out of the box every connection is https. (2) The EFA requests send
+> stop coordinates, not the user's position, but on a board of nearby departures the stop is near the user:
+> this is the same kind of request as the timetable APIs, already declared as location *collected and
+> shared*, so the data types should not change; the list of recipients just grows.
 
 Answers for *App content* and the declaration forms of Next Stop (`io.github.jnbp.nextstop`, phone
 and Wear OS). They follow the code as of branch `play` (main `0fc4051`); re-check them when a data flow
@@ -24,11 +47,14 @@ Facts from the code that the answers rest on:
 | Contact address | Only when the user opens "contacts" in the search panel and taps one: the postal address text becomes a place search query (Photon). The contact list is read on demand, held only while the panel is open, never stored or logged. Contacts with an address may also be copied to the **paired watch** over the Wearable Data Layer (device to device, no third party) | Photon (query only) |
 | Calendar | Next appointments with a location (7 days, max. 4) are read on demand and never stored; the location text of the appointment the user picks becomes a destination query. "Add to calendar" only hands an event to the calendar app | Photon / timetable APIs (query only) |
 | Map link opened in the app | Only when the user opens a short link of Google Maps (maps.app.goo.gl/…, goo.gl/maps/…) with Next Stop ("navigate here", "Open with"): that link is sent once to its own host to learn the full map link it redirects to; the redirect is read and not followed, so the Google Maps page is not loaded. Other map links (geo:, google.navigation:, full Google Maps links) are read on the device | maps.app.goo.gl / goo.gl (the short link only) |
+| Train formation (opt-in, off by default) | Only with the setting on and while a ride of an ICE, IC, EC or RE is shown: the train's category and number, its planned departure and the station (EVA number, else its name for the station search). No position of the user, no identifier | www.bahn.de (unofficial, Deutsche Bahn) |
+| Realtime overlays: open feeds (VBB and KVV on by default; VBN off by default; gtfs.de off by default and only on unmetered Wi-Fi) | Only while the app is in front or a live trip runs and a ride of the feed's region or timetable is shown: a download of the whole feed (at most every 45 s / 60 s / 15 min), with the app's User-Agent. No stop, position or identifier; the rides shown are picked out on the device. The VBN feed (only once switched on) is **plain http** | production.gtfsrt.vbb.de, gtfsr.vbn.de, cdn.k118.de (KVV SIRI-ET), realtime.gtfs.de |
+| Realtime overlays: EFA servers (opt-in, off by default, unofficial, builds with public-transport-enabler) | Only while the app is in front or a live trip runs and a ride or departure boarded in the server's area is shown: the coordinates of the boarding stop (to find the station), the station id and a time; for a connection opened in detail, a live trip or a saved way also the alighting stop and a journey search at the planned departure. Not the user's position; no app User-Agent; some servers set an in-memory session cookie | projekte.kvv-efa.de, www3.vvs.de, www.ding.eu, www.vrn.de, www.efa-bw.de, efa.vgn.de, efa.mvv-muenchen.de, mobile.defas-fgi.de, www.vrr.de, efa.vvo-online.de, app.efa.de, bsvg.efa.de, fahrplanauskunft-mv.de |
 | Trip state | Stays on the device (and goes to the paired watch). A **live link** puts the trip in the URL fragment of a page the user shares; fragments are never sent to a server by browsers | The viewer's own browser asks the public APIs |
 | Backup | Settings, favourites, saved places and recent destinations go into Android's own backup (encrypted on the device where a screen lock is set); keys, caches and widget state are excluded | Google backup, controlled by the user's system settings |
 | Everything else | No account, no analytics, no crash reporting, no advertising ID, no own server | – |
 
-All endpoints use `https://` (no cleartext URL in the code).
+All endpoints use `https://` unless the user switches on the VBN GTFS-RT feed (`http://gtfsr.vbn.de`, off by default, the only cleartext domain in `res/xml/network_security_config.xml`; see the 0.3 note above).
 
 ## 2. Data safety form
 
@@ -82,7 +108,7 @@ its own network and location (standalone), so the answers above cover it.
 
 ### Consistency checklist
 
-- The privacy policy must name the third-party services (Transitous, VBB, BVG, OSRM, Photon, OpenFreeMap, accessibility.cloud and DB FaSta for lift status, and Google's short-link hosts for short map links the user opens) and what each receives,
+- The privacy policy must name the third-party services (Transitous, VBB, BVG, OSRM, Photon, OpenFreeMap, accessibility.cloud and DB FaSta for lift status, Open-Meteo for the sunny side hint, bahn.de for the optional train formation, the realtime overlays (VBB, VBN, KVV and gtfs.de feeds, the EFA servers of the transit associations), and Google's short-link hosts for short map links the user opens) and what each receives,
   say that there is no account and no server of ours, describe the optional contacts and calendar access,
   the Android backup, the live link (trip in the URL fragment), who to contact, and which law applies.
 - The data safety label and `README.md` ("Privacy") must say the same.
@@ -168,7 +194,7 @@ Update on Android 16 and later), watch `VIBRATE` (get-off haptics). The app does
 | Foreground service permissions | Section 3 |
 | Trader status | See the owner's decision in `play-release.md` step 1 (non-trader is plausible for a free, non-commercial project) |
 | Category and tags | Maps & Navigation (alternative: Travel & Local); no tags needed |
-| Contact details (public) | Developer e-mail from the account; website `https://github.com/jnbp/next-stop` or the project site; no phone number needed for a non-trader |
+| Contact details (public) | Developer e-mail from the account; website `https://nextstop.bapo.me` (its footer and the app's About page link the imprint `https://bapo.me/rechtliches.html#impressum` with the postal address) or `https://github.com/jnbp/next-stop`; no phone number needed for a non-trader. Play asks for the address itself only for a trader (DSA) or an organisation account |
 | Store listing languages | de-DE (default), en-US |
 
 ## 5. Open points for the owner

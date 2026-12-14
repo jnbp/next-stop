@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Train formation ("Wagenreihung") from an unofficial source; Settings > Advanced > Data sources. -->
+    <string name="r35wagen_group">Train formation</string>
+    <string name="r35wagen_title">Train formation (unofficial)</string>
+    <string name="r35wagen_setting_text">Shows for ICE, IC, EC and RE where each coach stops: sections, 1st class, bistro. The source is the Deutsche Bahn website, not an official interface: the formation may be missing, wrong or stop working at any time. Only loaded while you look at the ride.</string>
+    <string name="r35wagen_credit">Deutsche Bahn · bahn.de · unofficial, no open licence</string>
+    <string name="r35wagen_sources_use">Train formation of ICE, IC, EC and RE (only when switched on)</string>
+    <!-- The strip under a ride. -->
+    <string name="r35wagen_note">Formation · unofficial, may be missing</string>
+    <string name="r35wagen_changed">Formation differs from the timetable</string>
+    <string name="r35wagen_first">1st class %1$s</string>
+    <string name="r35wagen_bistro">Bistro %1$s</string>
+    <string name="r35wagen_board">Board %1$s: section %2$s</string>
+    <string name="r35wagen_part_front">at the front</string>
+    <string name="r35wagen_part_middle">in the middle</string>
+    <string name="r35wagen_part_rear">at the rear</string>
+    <string name="r35wagen_direction">Direction of travel toward section %1$s</string>
+    <string name="r35wagen_cars">Formation: %1$d coaches</string>
+</resources>

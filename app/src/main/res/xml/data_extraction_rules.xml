@@ -29,11 +29,14 @@
         <exclude domain="sharedpref" path="lift_keys.xml" />
         <!-- Which widget previews were published to this device's launcher (Widgets.publishOnce). -->
         <exclude domain="sharedpref" path="next-stop-widgets.xml" />
+        <!-- rv145: when the update check last asked and what it found (UpdatePrefs.CACHE_NAME): this install's own. -->
+        <exclude domain="sharedpref" path="update-check.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
         <exclude domain="sharedpref" path="source_keys.xml" />
         <exclude domain="sharedpref" path="lift_keys.xml" />
         <exclude domain="sharedpref" path="next-stop-widgets.xml" />
+        <exclude domain="sharedpref" path="update-check.xml" />
     </device-transfer>
 </data-extraction-rules>

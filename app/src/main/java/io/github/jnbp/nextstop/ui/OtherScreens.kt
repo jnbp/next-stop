@@ -1,6 +1,8 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.platform.testTag
 import io.github.jnbp.nextstop.data.StopAction
+import io.github.jnbp.nextstop.data.RELAXED_BUFFER_DEFAULT_MINUTES
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +53,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -76,6 +80,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import io.github.jnbp.nextstop.data.departureKeys
+import io.github.jnbp.nextstop.data.firstUpcomingIndex
+import io.github.jnbp.nextstop.data.hasDeparted
+import io.github.jnbp.nextstop.data.seenDepartureKey
+import io.github.jnbp.nextstop.data.updateSeenDepartures
+import io.github.jnbp.nextstop.data.withSeenDeparted
 import io.github.jnbp.nextstop.data.StopGroup
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -101,7 +110,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.graphics.SolidColor
 import io.github.jnbp.nextstop.data.ChartShortLegs
-import io.github.jnbp.nextstop.data.ChartTotalTime
 import io.github.jnbp.nextstop.data.SHORTCUT_MINUTE_CHOICES
 import io.github.jnbp.nextstop.data.DelayDisplay
 import io.github.jnbp.nextstop.data.SearchBlocks
@@ -162,6 +170,9 @@ import androidx.core.content.ContextCompat
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
+import io.github.jnbp.nextstop.data.firstReachableLeave
 import io.github.jnbp.nextstop.data.peopleIndex
 import io.github.jnbp.nextstop.data.peopleMatchingIn
 import androidx.compose.ui.semantics.selected
@@ -283,9 +294,12 @@ fun SearchPanel(
     mapPick: MapPickTarget? = null,
     // "Von wo?": stops near the user under "Aktueller Standort" while nothing is typed (#173).
     nearbyQuick: List<QuickStop> = emptyList(),
+    // rv106: the place the search is about besides the user's position (see searchAnchorFor).
+    anchor: Pair<Double, Double>? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    SearchAnchorEffect(source, anchor)
     var query by remember { mutableStateOf(initialQuery) }
     // What was picked, shown in the field in place of the typed text from the tap on (#126): a
     // contact's address is looked up first, and the panel closes after that, so the text typed
@@ -302,6 +316,8 @@ fun SearchPanel(
     var searchFailed by remember { mutableStateOf(false) }
     // Why it failed: no source reached says "Dienste nicht erreichbar" (#196).
     var searchFailure by remember { mutableStateOf<Exception?>(null) }
+    // The text whose search came back (rv75): with nothing to show for it, "Keine Treffer" is said, never an empty list.
+    var searchedText by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     // Contacts are read when the panel opens, where the app may read them (the search finds
     // them while typing, #68), or when asked for, and only held while this panel is open.
@@ -334,6 +350,8 @@ fun SearchPanel(
     var calendarDenied by remember { mutableStateOf(false) }
     var calendarGranted by remember { mutableStateOf(onPickAppointment != null && hasCalendarPermission(context)) }
     var calendarList by remember { mutableStateOf<List<Appointment>?>(null) }
+    // For what is typed: also the appointments of today that are long over.
+    var calendarSearchList by remember { mutableStateOf<List<Appointment>?>(null) }
     var appointmentNotFound by remember { mutableStateOf(false) }
     val calendarLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -417,6 +435,7 @@ fun SearchPanel(
                 limit = APPOINTMENT_ROWS,
                 afterMinutes = UxPrefs(context).appointmentAfterMinutes,
             )
+            calendarSearchList = upcomingAppointments(context, days = APPOINTMENT_DAYS, limit = APPOINTMENT_ROWS, wholeDay = true)
         }
     }
     LaunchedEffect(expand) {
@@ -471,7 +490,14 @@ fun SearchPanel(
                 }
                 var failure: Exception? = null
                 val found = try {
-                    source.searchStops(text)
+                    // rv79: the results of the sources that cover the region show at once; a slower
+                    // source (OpenStreetMap, a provider far from its area) adds its own when it comes.
+                    source.searchStopsEarly(text, early = { first ->
+                        if (!stopsOnly || first.any { it.kind == PlaceKind.Stop }) {
+                            results = first.filter { !stopsOnly || it.kind == PlaceKind.Stop }.distinctBy { it.id }
+                            searchedText = text
+                        }
+                    })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -489,21 +515,33 @@ fun SearchPanel(
                 }
                 // Kept whole: a station among the local hits too moves into the block (see longDistanceBlocks).
                 farResults = far.await()
+                searchedText = text
             }
         } finally {
             searching = false
         }
     }
 
+    // rv91: built from below, where the thumbs are: the field at the bottom (the page ends above
+    // the keyboard or the navigation bar), the round buttons above it, and the list above those,
+    // its best row right above them. The screen reader still starts with the field, then the
+    // best row (see BottomUpList.kt).
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp)
+            .semantics { isTraversalGroup = true },
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Bottom),
     ) {
+        val fieldRow: @Composable () -> Unit = {
         Row(
             modifier = Modifier
-                .padding(top = 8.dp)
+                .padding(bottom = 8.dp)
+                .semantics {
+                    isTraversalGroup = true
+                    traversalIndex = -2f
+                }
                 .onGloballyPositioned { fieldTop.floatValue = it.positionInRoot().y }
                 // Read in the draw step only, so the move costs no recomposition.
                 .graphicsLayer {
@@ -533,6 +571,7 @@ fun SearchPanel(
                         ),
                         modifier = Modifier
                             .weight(1f)
+                            .testTag(UiTags.SEARCH_FIELD)
                             .focusRequester(focusRequester)
                             .padding(horizontal = 20.dp, vertical = 15.dp),
                         decorationBox = { innerTextField ->
@@ -578,8 +617,9 @@ fun SearchPanel(
                 }
             }
         }
+        }
 
-        // What lies below the field comes in while the field settles.
+        // What lies above the field comes in while the field settles.
         val listModifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = expand.value.coerceIn(0f, 1f) }
@@ -592,10 +632,15 @@ fun SearchPanel(
         val quickSaved = saved.filter { !stopsOnly || it.place.kind == PlaceKind.Stop }
         val quickShown = (quickPlaces.isNotEmpty() || quickSaved.isNotEmpty()) && query.trim().length < 2 &&
             !contactsOpen && !calendarOpen
+        val toolRow: @Composable () -> Unit = {
         if (!stopsOnly || quickShown) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .semantics {
+                        isTraversalGroup = true
+                        traversalIndex = -1f
+                    }
                     .horizontalScroll(rememberScrollState())
                     .graphicsLayer { alpha = expand.value.coerceIn(0f, 1f) },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -653,6 +698,18 @@ fun SearchPanel(
                         }
                     },
                 )
+                // rv119: "Reise importieren": a ticket PDF, a calendar entry or a pasted text (see TripImportFlow).
+                if (!stopsOnly && onPickAppointment != null) RoundButton(
+                    glyph = Glyph.Import,
+                    description = stringResource(R.string.trip_import_title),
+                    size = SEARCH_TOOL_SIZE,
+                    modifier = Modifier.testTag(UiTags.TRIP_IMPORT_SEARCH),
+                    onClick = {
+                        keyboard?.hide()
+                        onClose()
+                        TripImportPage.open = true
+                    },
+                )
                 // The favourite and saved places after the small buttons, so these stay in reach.
                 if (quickShown) {
                     quickPlaces.forEach { favorite ->
@@ -679,6 +736,7 @@ fun SearchPanel(
                     }
                 }
             }
+        }
         }
 
         val text = query.trim()
@@ -732,6 +790,7 @@ fun SearchPanel(
                 far = blocks.far,
                 near = suggestions.firstOrNull { it.id == CURRENT_LOCATION_ID }?.position,
                 leadIds = lead.mapTo(HashSet()) { it.id },
+                query = text,
             )
         }
         // The fixed first rows: while typing only the own position (the rest of what is known
@@ -745,7 +804,9 @@ fun SearchPanel(
         val listOpen = contactsOpen || calendarOpen
         // Their words are taken apart once when they are read, not at every key (#109).
         val contactIndex = remember(known) { peopleIndex(known.orEmpty()) { listOf(it.name, it.address, it.kind) } }
-        val appointmentIndex = remember(calendarList) { peopleIndex(calendarList.orEmpty()) { listOf(it.title, it.location) } }
+        val appointmentIndex = remember(calendarList, calendarSearchList) {
+            peopleIndex((calendarSearchList ?: calendarList).orEmpty()) { listOf(it.title, it.location) }
+        }
         val contactHits = remember(contactIndex, text, listOpen) {
             if (stopsOnly || listOpen) {
                 emptyList()
@@ -757,13 +818,16 @@ fun SearchPanel(
             if (stopsOnly || onPickAppointment == null || listOpen) {
                 emptyList()
             } else {
+                // Those already begun (earlier today) after the upcoming ones.
+                val now = System.currentTimeMillis()
                 peopleMatchingIn(appointmentIndex, text, INLINE_PEOPLE, SEARCH_MIN_CHARS)
+                    .sortedBy { it.begin.toInstant().toEpochMilli() < now }
             }
         }
         val peopleShown = contactHits.isNotEmpty() || appointmentHits.isNotEmpty()
         if (calendarOpen) {
             GlassSurface(modifier = listModifier.weight(1f, fill = false), shape = RoundedCornerShape(28.dp)) {
-                val list = calendarList
+                val list = if (text.isEmpty()) calendarList else calendarSearchList ?: calendarList
                 val matching = list?.filter { appointment ->
                     text.isEmpty() ||
                         appointment.title.contains(text, ignoreCase = true) ||
@@ -787,9 +851,12 @@ fun SearchPanel(
                         modifier = Modifier.padding(20.dp),
                     )
 
+                    // From below, as the results: the next appointment right above the field.
                     else -> LazyColumn(
+                        modifier = Modifier.semantics { isTraversalGroup = true },
+                        reverseLayout = true,
                         contentPadding = PaddingValues(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
                     ) {
                         if (appointmentNotFound) {
                             item {
@@ -797,12 +864,16 @@ fun SearchPanel(
                                     text = stringResource(R.string.appointment_place_missing),
                                     color = AppColors.DelayRed,
                                     fontSize = 13.sp,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .readingAt(-1)
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
                                 )
                             }
                         }
-                        items(matching, key = { it.key }) { appointment ->
-                            AppointmentRow(appointment, enabled = !resolving, onClick = { pickAppointment(appointment) })
+                        itemsIndexed(matching, key = { _, it -> it.key }) { index, appointment ->
+                            Box(modifier = Modifier.readingAt(index)) {
+                                AppointmentRow(appointment, enabled = !resolving, onClick = { pickAppointment(appointment) })
+                            }
                         }
                     }
                 }
@@ -835,31 +906,46 @@ fun SearchPanel(
                                 modifier = Modifier.padding(20.dp),
                             )
                         } else {
+                            // From below, as the results: the first contact right above the field.
                             LazyColumn(
+                                modifier = Modifier.semantics { isTraversalGroup = true },
+                                reverseLayout = true,
                                 contentPadding = PaddingValues(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
                             ) {
-                                items(matching) { contact ->
-                                    ContactRow(
-                                        contact,
-                                        enabled = !resolving,
-                                        onClick = { pickContact(contact) },
-                                        busy = contact == resolvingContact,
-                                        note = if (contact == failedContact) stringResource(R.string.contacts_not_found) else null,
-                                    )
+                                itemsIndexed(matching) { index, contact ->
+                                    Box(modifier = Modifier.readingAt(index)) {
+                                        ContactRow(
+                                            contact,
+                                            enabled = !resolving,
+                                            onClick = { pickContact(contact) },
+                                            busy = contact == resolvingContact,
+                                            note = if (contact == failedContact) stringResource(R.string.contacts_not_found) else null,
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        } else if (!anyShown && !peopleShown && text.length >= SEARCH_MIN_CHARS && (searching || searchFailed)) {
-            // Nothing to show yet: say that the search runs (with the little train), or that it failed.
+        } else if (!anyShown && !peopleShown && text.length >= SEARCH_MIN_CHARS && (searching || searchFailed || searchedText == text)) {
+            // Nothing to show yet: say that the search runs (with the little train), that it failed,
+            // or that it found nothing (rv75: never an empty list without a word).
             if (searching) {
                 LoadingRow(
                     text = stringResource(R.string.search_running),
                     compact = true,
                     modifier = listModifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                )
+            } else if (!searchFailed) {
+                Text(
+                    text = stringResource(R.string.search_none),
+                    color = AppColors.Muted,
+                    fontSize = 14.sp,
+                    modifier = listModifier
+                        .testTag(UiTags.SEARCH_NONE)
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                 )
             } else {
                 val failure = searchFailure
@@ -876,12 +962,21 @@ fun SearchPanel(
             }
         } else if (anyShown || peopleShown) {
             val resultScroll = rememberScrollState()
+            // A new text starts at the bottom again, with the best row next to the field. While the
+            // answers come in for the same text, the list grows upwards: the bottom stays put.
+            LaunchedEffect(text) { if (resultScroll.value != 0) resultScroll.scrollTo(0) }
             GlassSurface(modifier = listModifier.weight(1f, fill = false), shape = RoundedCornerShape(28.dp)) {
                 Column(
                     modifier = Modifier
-                        .fadeEdges(resultScroll, horizontal = false)
-                        .verticalScroll(resultScroll)
-                        .padding(8.dp),
+                        .fadeEdges(
+                            horizontal = false,
+                            cutAtStart = { resultScroll.value < resultScroll.maxValue },
+                            cutAtEnd = { resultScroll.value > 0 },
+                        )
+                        // Scrolled from the bottom: 0 shows the end of the list, where the best row is.
+                        .verticalScroll(resultScroll, reverseScrolling = true)
+                        .padding(8.dp)
+                        .semantics { isTraversalGroup = true },
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     // The quick picks follow "Aktueller Standort", only while nothing is typed (#173).
@@ -890,90 +985,7 @@ fun SearchPanel(
                     val quickIds = quick.mapTo(HashSet()) { it.stop.id }
                     val rows = if (quickIds.isEmpty()) shown else shown.filter { it.id !in quickIds }
                     val rowsLast = rows.lastIndex + quick.size
-                    rows.forEachIndexed { index, place ->
-                        val row = if (index == 0) 0 else index + quick.size
-                        key(place.id) {
-                            ResultRow(
-                                place = place,
-                                fromHistory = place.id in historyIds,
-                                modifier = appearModifier(row),
-                                shape = groupShape(row, rowsLast),
-                                onClick = {
-                                    onRemember(place)
-                                    pickedText = place.name
-                                    onPick(place)
-                                },
-                                onForget = { onForget(place) },
-                            )
-                        }
-                        if (index == 0) {
-                            quick.forEachIndexed { at, pick ->
-                                key("quick:" + pick.stop.id) {
-                                    NearbyQuickRow(
-                                        quick = pick,
-                                        shape = groupShape(at + 1, rowsLast),
-                                        modifier = appearModifier(at + 1),
-                                        onClick = {
-                                            val place = pick.stop.copy(distanceMeters = null)
-                                            onRemember(place)
-                                            pickedText = place.name
-                                            onPick(place)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    // The contacts and appointments that fit, each under its heading (#68).
-                    if (contactHits.isNotEmpty()) {
-                        SearchSectionTitle(stringResource(R.string.r5search_from_contacts), first = shown.isEmpty())
-                        contactHits.forEach { contact ->
-                            ContactRow(
-                                contact,
-                                enabled = !resolving,
-                                onClick = { pickContact(contact) },
-                                busy = contact == resolvingContact,
-                                note = if (contact == failedContact) stringResource(R.string.contacts_not_found) else null,
-                            )
-                        }
-                    }
-                    if (appointmentHits.isNotEmpty()) {
-                        SearchSectionTitle(stringResource(R.string.r5search_from_appointments), first = shown.isEmpty() && contactHits.isEmpty())
-                        if (appointmentNotFound) {
-                            Text(
-                                text = stringResource(R.string.appointment_place_missing),
-                                color = AppColors.DelayRed,
-                                fontSize = 13.sp,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                            )
-                        }
-                        appointmentHits.forEach { appointment ->
-                            AppointmentRow(appointment, enabled = !resolving, onClick = { pickAppointment(appointment) })
-                        }
-                    }
-                    // The places picked before and the favourites that fit, below the contacts and
-                    // appointments (#208); under a heading only when these stand above them.
-                    if (knownShown.isNotEmpty()) {
-                        val peopleAbove = contactHits.size + appointmentHits.size
-                        val knownAbove = shown.size + peopleAbove
-                        if (peopleAbove > 0) SearchSectionTitle(stringResource(R.string.r7night_search_known), first = false)
-                        knownShown.forEachIndexed { index, place ->
-                            key("known:" + place.id) {
-                                ResultRow(
-                                    place = place,
-                                    fromHistory = place.id in historyIds,
-                                    modifier = appearModifier(knownAbove + index),
-                                    shape = groupShape(index, knownShown.lastIndex),
-                                    onClick = {
-                                        onRemember(place)
-                                        pickedText = place.name
-                                        onPick(place)
-                                    },
-                                    onForget = { onForget(place) },
-                                )
-                            }
-                        }
-                    }
+                    val peopleAbove = contactHits.size + appointmentHits.size
                     // The stations and places below, each group under its heading (#208); without
                     // typing, the stations of a far town as before.
                     val groups = if (sections != null) {
@@ -985,45 +997,162 @@ fun SearchPanel(
                     } else {
                         listOf(R.string.search_long_distance to farShown)
                     }
-                    var above = shown.size + contactHits.size + appointmentHits.size + knownShown.size
-                    groups.forEach { (title, places) ->
-                        if (places.isEmpty()) return@forEach
-                        SearchSectionTitle(stringResource(title), first = above == 0)
-                        places.forEachIndexed { index, place ->
-                            key("sec:" + title + ":" + place.id) {
-                                ResultRow(
-                                    place = place,
-                                    fromHistory = false,
-                                    modifier = appearModifier(above + index),
-                                    shape = groupShape(index, places.lastIndex),
-                                    onClick = {
-                                        onRemember(place)
-                                        pickedText = place.name
-                                        onPick(place)
-                                    },
-                                    onForget = { onForget(place) },
+                    val osm = (sections?.all ?: shown).any { isOsmPlace(it) }
+                    val appointmentNote = if (appointmentNotFound && appointmentHits.isNotEmpty()) 1 else 0
+                    // The groups in the order of before: the own position with the quick picks, the
+                    // contacts and appointments that fit (#68), what is known (#208), the stations and
+                    // places, the credit of OpenStreetMap. They are drawn upwards (see BottomUpList.kt).
+                    val blocks = listOf(
+                        BottomUpBlock(false, rows.size + quick.size),
+                        BottomUpBlock(true, contactHits.size),
+                        BottomUpBlock(true, appointmentNote + appointmentHits.size),
+                        // Under a heading only when contacts or appointments stand before them.
+                        BottomUpBlock(peopleAbove > 0, knownShown.size),
+                    ) + groups.map { (_, places) -> BottomUpBlock(true, places.size) } +
+                        BottomUpBlock(false, if (osm) 1 else 0)
+                    val pickRow: (Stop) -> Unit = { place ->
+                        onRemember(place)
+                        pickedText = place.name
+                        onPick(place)
+                    }
+                    bottomUpSlots(blocks).forEachIndexed { drawnAt, slot ->
+                        val item = slot.item
+                        // What the slot shows, for its key: drawn upwards, an answer that comes in
+                        // for a group further up goes before the rows below it in this loop, and
+                        // without a key of their own at this level those rows (the best one too)
+                        // were made anew and came in again (see bottomUpKey).
+                        val shows: Any? = when {
+                            item == BOTTOM_UP_TITLE -> null
+                            slot.block == 0 -> leadRowAt(item, quick.size).let { lead ->
+                                if (lead >= 0) "quick:" + quick[lead].stop.id else rows[-1 - lead].id
+                            }
+                            slot.block == 2 -> appointmentHits.getOrNull(item - appointmentNote)?.key
+                            slot.block == 3 -> knownShown[item].id
+                            slot.block == blocks.lastIndex || slot.block < 3 -> null
+                            else -> groups[slot.block - 4].second[item].id
+                        }
+                        key(bottomUpKey(slot, shows)) {
+                        val reading = Modifier.readingAt(slot.reading)
+                        when (slot.block) {
+                            0 -> {
+                                val lead = leadRowAt(item, quick.size)
+                                val corner = groupShape(bottomUpGroupIndex(item, rowsLast), rowsLast)
+                                if (lead >= 0) {
+                                    val pick = quick[lead]
+                                    key("quick:" + pick.stop.id) {
+                                        NearbyQuickRow(
+                                            quick = pick,
+                                            shape = corner,
+                                            modifier = reading.then(appearModifier(item)),
+                                            onClick = { pickRow(pick.stop.copy(distanceMeters = null)) },
+                                        )
+                                    }
+                                } else {
+                                    val place = rows[-1 - lead]
+                                    key(place.id) {
+                                        ResultRow(
+                                            place = place,
+                                            fromHistory = place.id in historyIds,
+                                            modifier = reading.then(appearModifier(item)),
+                                            shape = corner,
+                                            onClick = { pickRow(place) },
+                                            onForget = { onForget(place) },
+                                        )
+                                    }
+                                }
+                            }
+                            1 -> if (item == BOTTOM_UP_TITLE) {
+                                SearchSectionTitle(stringResource(R.string.r5search_from_contacts), first = drawnAt == 0, modifier = reading)
+                            } else {
+                                val contact = contactHits[item]
+                                Box(modifier = reading) {
+                                    ContactRow(
+                                        contact,
+                                        enabled = !resolving,
+                                        onClick = { pickContact(contact) },
+                                        busy = contact == resolvingContact,
+                                        note = if (contact == failedContact) stringResource(R.string.contacts_not_found) else null,
+                                    )
+                                }
+                            }
+                            2 -> when {
+                                item == BOTTOM_UP_TITLE ->
+                                    SearchSectionTitle(stringResource(R.string.r5search_from_appointments), first = drawnAt == 0, modifier = reading)
+                                item < appointmentNote -> Text(
+                                    text = stringResource(R.string.appointment_place_missing),
+                                    color = AppColors.DelayRed,
+                                    fontSize = 13.sp,
+                                    modifier = reading.padding(horizontal = 14.dp, vertical = 4.dp),
                                 )
+                                else -> {
+                                    val appointment = appointmentHits[item - appointmentNote]
+                                    Box(modifier = reading) {
+                                        AppointmentRow(appointment, enabled = !resolving, onClick = { pickAppointment(appointment) })
+                                    }
+                                }
+                            }
+                            3 -> if (item == BOTTOM_UP_TITLE) {
+                                SearchSectionTitle(stringResource(R.string.r7night_search_known), first = drawnAt == 0, modifier = reading)
+                            } else {
+                                val place = knownShown[item]
+                                key("known:" + place.id) {
+                                    ResultRow(
+                                        place = place,
+                                        fromHistory = place.id in historyIds,
+                                        modifier = reading.then(appearModifier(shown.size + peopleAbove + item)),
+                                        shape = groupShape(bottomUpGroupIndex(item, knownShown.lastIndex), knownShown.lastIndex),
+                                        onClick = { pickRow(place) },
+                                        onForget = { onForget(place) },
+                                    )
+                                }
+                            }
+                            blocks.lastIndex -> Text(
+                                // Places from OpenStreetMap (Photon) are credited at the far end of the list.
+                                text = stringResource(R.string.osm_attribution),
+                                color = AppColors.Muted,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.End,
+                                modifier = reading
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                            else -> {
+                                val (title, places) = groups[slot.block - 4]
+                                if (item == BOTTOM_UP_TITLE) {
+                                    SearchSectionTitle(stringResource(title), first = drawnAt == 0, modifier = reading)
+                                } else {
+                                    val place = places[item]
+                                    key("sec:" + title + ":" + place.id) {
+                                        ResultRow(
+                                            place = place,
+                                            fromHistory = false,
+                                            modifier = reading.then(appearModifier(slot.reading)),
+                                            shape = groupShape(bottomUpGroupIndex(item, places.lastIndex), places.lastIndex),
+                                            onClick = { pickRow(place) },
+                                            onForget = { onForget(place) },
+                                        )
+                                    }
+                                }
                             }
                         }
-                        above += places.size
-                    }
-                    // Places from OpenStreetMap (Photon) are credited below the list.
-                    if ((sections?.all ?: shown).any { isOsmPlace(it) }) {
-                        Text(
-                            text = stringResource(R.string.osm_attribution),
-                            color = AppColors.Muted,
-                            fontSize = 11.sp,
-                            textAlign = TextAlign.End,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                        )
+                        }
                     }
                 }
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        // Above the field the round buttons, and the field itself last, nearest the thumbs.
+        toolRow()
+        fieldRow()
     }
+}
+
+/**
+ * rv91: where the screen reader takes this row in a list drawn from below: [index] in the order
+ * of before (the best first), not the place on the screen.
+ */
+private fun Modifier.readingAt(index: Int): Modifier = semantics {
+    isTraversalGroup = true
+    traversalIndex = index.toFloat()
 }
 
 // Favourite places offered as chips above the suggestions of a search.
@@ -1040,13 +1169,13 @@ private const val CONTACT_RESOLVE_MILLIS = 25_000L
 
 /** A heading of a group among the results of the search (contacts, appointments). */
 @Composable
-private fun SearchSectionTitle(text: String, first: Boolean) {
+private fun SearchSectionTitle(text: String, first: Boolean, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = AppColors.Muted,
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = if (first) 4.dp else 10.dp, bottom = 2.dp),
+        modifier = modifier.padding(start = 14.dp, end = 14.dp, top = if (first) 4.dp else 10.dp, bottom = 2.dp),
     )
 }
 
@@ -1083,6 +1212,7 @@ private fun ResultRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag(if (place.kind == PlaceKind.Stop) UiTags.SEARCH_RESULT_STOP else UiTags.SEARCH_RESULT)
                 .clip(shape)
                 .background(AppColors.Card)
                 .then(
@@ -1385,18 +1515,34 @@ fun DeparturesScreen(
         view.product = newProduct
         view.line = newLine
     }
-    val products = DEPARTURE_PRODUCTS.filter { key -> departures.any { it.product == key } }
+    // A live board keeps the departures the user saw after they left: "vor x Min.", dimmed, above
+    // the next ones, until SEEN_DEPARTED_KEEP_MINUTES after they left (see withSeenDeparted); from
+    // memory, without a request. Another stop (or stops) starts anew. Not in "Wann los?", which
+    // keeps its missed rows itself, nor for a chosen time.
+    val keepSeen = time == null && !leaveOrder
+    val seenKey = "$selectedStopId|$nearby|${addedStops.joinToString(",") { it.id }}"
+    if (view.seenFor != seenKey) {
+        view.seenFor = seenKey
+        view.seen = emptyMap()
+    }
+    val board = remember(departures, now, seenKey, keepSeen) {
+        if (keepSeen) withSeenDeparted(departures, view.seen, now) else departures
+    }
+    val products = DEPARTURE_PRODUCTS.filter { key -> board.any { it.product == key } }
     val pickedProduct = product?.takeIf { it in products }
-    val ofProduct = if (pickedProduct == null) departures else departures.filter { it.product == pickedProduct }
+    val ofProduct = if (pickedProduct == null) board else board.filter { it.product == pickedProduct }
     val lines = ofProduct.map { it.line }.distinct()
     val picked = line?.takeIf { it in lines }
     val shown = if (picked == null) ofProduct else ofProduct.filter { it.line == picked }
     // The notices of the shown stops, each once, those of the stations first; with a filter
     // only those of its lines (and the stations'). One quiet line, a tap shows them all.
     val filtered = pickedProduct != null || picked != null
-    val notices = remember(departures, shown, filtered) {
+    val boardNotices = remember(departures, shown, filtered) {
         boardDisruptions(departures, if (filtered) shown.map { it.line }.toSet() else null)
     }
+    // rv120 review: the notices taken note of count in no sign here either (the sheet shows them hidden, see NoticeAcks).
+    val noticeAcks = io.github.jnbp.nextstop.data.NoticeAcks.acks
+    val notices = remember(boardNotices, noticeAcks) { io.github.jnbp.nextstop.data.unacknowledged(boardNotices, noticeAcks) }
     // The last notices stay in the line while it folds away.
     val lastNotices = remember { arrayOf(notices) }
     if (notices.isNotEmpty()) lastNotices[0] = notices
@@ -1615,6 +1761,8 @@ fun DeparturesScreen(
                         onAction = { action -> onStopAction(selected, action) },
                         // The star beside it keeps the favourite.
                         omit = setOf(StopAction.Departures, StopAction.Map, StopAction.Favorite),
+                        // rv146: its position, for "In Google Maps öffnen".
+                        place = selected,
                     )
                 }
             }
@@ -1740,14 +1888,15 @@ fun DeparturesScreen(
         }
         }
         } // The part that folds away; what is inside keeps its old indent.
-        if (noticesOpen && notices.isNotEmpty()) {
+        // All of the board's notices: the sheet leaves out those taken note of, and stays open with its "Rückgängig".
+        if (noticesOpen && boardNotices.isNotEmpty()) {
             WaysDisruptionsSheet(
                 title = when {
                     nearby -> stringResource(R.string.departures_nearby_title)
                     else -> selected?.name?.shortStopName() ?: stringResource(R.string.choose_stop)
                 },
                 subtitle = if (several) (listOfNotNull(selected) + addedStops).joinToString(" · ") { it.name.shortStopName() } else null,
-                items = notices,
+                items = boardNotices,
                 cancelled = emptyList(),
                 onOpenRoute = {},
                 onAll = null,
@@ -1778,6 +1927,28 @@ fun DeparturesScreen(
         } else {
             emptyList()
         }
+        // "Wann los?" starts at the first departure still reachable (see firstReachableLeave); the
+        // missed ones, greyed, stay above it. Once per load and per switch to it (kept in [view],
+        // so a visit to the map does not do it again), gently, and never against a scroll of the user.
+        val latestLeaves by rememberUpdatedState(leaves)
+        val latestNow by rememberUpdatedState(now)
+        val leaveStartKey = "$selectedStopId|$nearby|${addedStops.joinToString(",") { it.id }}"
+        LaunchedEffect(leaveShown, loaded, leaveStartKey) {
+            if (!leaveShown || !loaded) {
+                view.leaveStartFor = null
+                return@LaunchedEffect
+            }
+            if (view.leaveStartFor == leaveStartKey) return@LaunchedEffect
+            val rows = withTimeoutOrNull(LEAVE_START_WAIT_MS) {
+                snapshotFlow { latestLeaves }.first { it.isNotEmpty() }
+            } ?: return@LaunchedEffect
+            view.leaveStartFor = leaveStartKey
+            // The rows are composed and laid out first.
+            withFrameNanos { }
+            val index = firstReachableLeave(rows, latestNow)
+            if (index <= 0 || listState.isScrollInProgress) return@LaunchedEffect
+            if (animationsOn) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+        }
         // What stands in the card instead of rows: the error, the little train, "nothing leaves".
         val failed = error != null && departures.isEmpty()
         val statusText = when {
@@ -1793,6 +1964,38 @@ fun DeparturesScreen(
         // In a list of several stops each stop has its dot, the same in every row of it.
         val stopMarkerMap = remember(shown) { stopMarkers(shown.mapNotNull { it.stop?.id }) }
         val leaveKeys = remember(leaves) { departureKeys(leaves.map { it.departure }) }
+        // The rows the user sees on a live board are remembered (see keepSeen above): the rows of
+        // the list are the departures in their order, so a visible index is one of [shown].
+        val rowsListed = keepSeen && statusText == null && !loadingShown && !leaveShown
+        val latestShown by rememberUpdatedState(shown)
+        val latestRowsListed by rememberUpdatedState(rowsListed)
+        LaunchedEffect(listState, seenKey) {
+            snapshotFlow {
+                val visible = listState.layoutInfo.visibleItemsInfo
+                Triple(visible.firstOrNull()?.index ?: 0, visible.lastOrNull()?.index ?: -1, if (latestRowsListed) latestShown else null)
+            }
+                .distinctUntilChanged()
+                .collect { (first, last, rows) ->
+                    // An answer for the stop before must not reach the new one.
+                    if (rows == null || view.seenFor != seenKey) return@collect
+                    val visible = (first..last).filter { it in rows.indices }.mapTo(HashSet()) { seenDepartureKey(rows[it]) }
+                    view.seen = updateSeenDepartures(view.seen, rows, visible, latestNow)
+                }
+        }
+        // The first row that has not left stays on top of the list while the top is in view: when
+        // the one above it leaves, the list moves on by a row (gently), the departed ones above.
+        // Scrolled further down, or while the user scrolls, the list stays where it is.
+        val upcoming = if (rowsListed) firstUpcomingIndex(shown, now) else -1
+        val upcomingKey = rowKeys.getOrNull(upcoming)
+        val latestUpcoming by rememberUpdatedState(upcoming)
+        LaunchedEffect(upcomingKey) {
+            if (upcomingKey == null) return@LaunchedEffect
+            // The rows are composed and laid out first.
+            withFrameNanos { }
+            val index = latestUpcoming
+            if (index <= 0 || listState.isScrollInProgress || listState.firstVisibleItemIndex >= index) return@LaunchedEffect
+            if (animationsOn) listState.animateScrollToItem(index) else listState.scrollToItem(index)
+        }
         // Pulled down, the list loads anew: the standard indicator, in the blue of the app.
         val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
@@ -1858,9 +2061,16 @@ fun DeparturesScreen(
                         }
 
                         else -> itemsIndexed(shown, key = { index, _ -> rowKeys[index] }) { index, departure ->
+                            // A departure that has left is dimmed (its card stays); it fades as it leaves.
+                            val departedAlpha by animateFloatAsState(
+                                targetValue = if (hasDeparted(departure, now)) DEPARTED_ROW_ALPHA else 1f,
+                                animationSpec = if (animationsOn) tween(DEPARTED_FADE_MILLIS) else snap(),
+                                label = "departedRow",
+                            )
                             val rowModifier = rowMotion(animationsOn)
                                 .clip(groupShape(index, shown.lastIndex, outer = 24.dp))
                                 .background(AppColors.Card)
+                                .graphicsLayer { alpha = departedAlpha }
                             if (departure.stop == null) {
                                 DepartureItem(
                                     departure = departure,
@@ -1899,6 +2109,10 @@ fun DeparturesScreen(
                             MoreDeparturesFooter(more = more, onLoadMore = onLoadMore, modifier = rowMotion(animationsOn))
                         }
                     }
+                    // rv106: a board abroad is in the stop's local time; a quiet line says so.
+                    if (loaded && departures.isNotEmpty()) {
+                        item(key = "zone") { BoardZoneHint(departures, modifier = rowMotion(animationsOn)) }
+                    }
                 }
             }
         }
@@ -1916,7 +2130,20 @@ class DeparturesView {
     var product by mutableStateOf<String?>(null)
     var line by mutableStateOf<String?>(null)
     val listState = LazyListState()
+
+    /** The board "Wann los?" last started at its first reachable departure; not state (see DeparturesScreen). */
+    internal var leaveStartFor: String? = null
+
+    /** The departures the user saw on the live board of [seenFor], by seenDepartureKey; not state (see DeparturesScreen). */
+    internal var seen: Map<String, Departure> = emptyMap()
+
+    /** The stop (or stops) [seen] belongs to. */
+    internal var seenFor: String? = null
 }
+
+// A departure that has left is drawn this faint on a live board, and fades to it in this long.
+private const val DEPARTED_ROW_ALPHA = 0.5f
+private const val DEPARTED_FADE_MILLIS = 400
 
 /**
  * The state of the later pages of the departures board: [loading] while one is asked for,
@@ -1933,6 +2160,9 @@ data class MoreDepartures(
 
 // Scrolled this close to the end of the departures, the next ones are asked for.
 private const val MORE_DEPARTURES_EDGE_PX = 240
+
+// How long "Wann los?" waits for its first rows to start the list at the first reachable one.
+private const val LEAVE_START_WAIT_MS = 5_000L
 
 /** Below the departures: a spinner while more load, else a visible "Load more" with a note why it stopped. */
 @Composable
@@ -2333,6 +2563,8 @@ private fun RouteRow(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clearAndSetSemantics { contentDescription = routeDescription },
             )
+            // rv88plan: its recurring trip, where it has one ("Mo–Fr · Abfahrt 07:40").
+            RepeatLine(route.from, route.to)
             // The notices on its next journeys, in one line (see CardDisruptionLine).
             CardDisruptionLine(items = disruptions, onClick = onDisruptions, cancelled = cancelled)
         }
@@ -2340,6 +2572,9 @@ private fun RouteRow(
             DisruptionBell(route, onSettings = onWatchSettings)
             Spacer(modifier = Modifier.width(6.dp))
         }
+        // rv88plan: "Wiederholen" (days of the week and a time; the app plans each next trip).
+        RepeatButton(route.from, route.to)
+        Spacer(modifier = Modifier.width(6.dp))
         RoundButton(
             glyph = Glyph.Close,
             description = stringResource(R.string.remove_route),
@@ -2421,7 +2656,7 @@ fun FavoritesScreen(
                         access = disruptions,
                         onBack = onPageBack,
                         onShowOnMap = onShowStopOnMap,
-                        anchors = listOfNotNull(home, here),
+                        anchors = disruptionRegionAnchors(home, here),
                         watchedLines = watchedLines,
                         watchedSpots = watchedSpots,
                     )
@@ -2565,7 +2800,9 @@ private fun FavoritesStartPage(
     fun aroundOf(place: Stop?): PlaceDisruptions? =
         if (disruptions == null || place == null) null else placeDisruptionKey(place)?.let { placeFound[it] }
     // Every notice once, and each card's: a notice on two cards is one in the pill and the sheet.
-    val notices = remember(statuses, placeFound, patterns, routes, places, savedPlaces, belledStops, disruptions) {
+    // rv120: notices the traveller acknowledged count on no card and in no pill (see NoticeAcks).
+    val acks = io.github.jnbp.nextstop.data.NoticeAcks.acks
+    val notices = remember(statuses, placeFound, patterns, routes, places, savedPlaces, belledStops, disruptions, acks) {
         if (disruptions == null) {
             WayNotices.NONE
         } else {
@@ -2581,7 +2818,7 @@ private fun FavoritesStartPage(
                     places.forEachIndexed { at, favorite -> add(placeCardKey(at) to aroundOf(favorite.place)?.disruptions.orEmpty()) }
                     savedPlaces.forEach { saved -> add(savedPlaceCardKey(saved) to aroundOf(saved.place)?.disruptions.orEmpty()) }
                     belledStops.forEach { stop -> add(WAYS_STOP_KEY + stop.id to aroundOf(stop)?.disruptions.orEmpty()) }
-                },
+                }.map { (key, items) -> key to io.github.jnbp.nextstop.data.unacknowledged(items, acks) },
             )
         }
     }
@@ -2620,7 +2857,7 @@ private fun FavoritesStartPage(
         }
     }
     val planned by PlannedTrips.trips.collectAsState()
-    val upcoming = remember(planned, now) { planned.filter { !it.leaveAt.isBefore(now) }.sortedBy { it.leaveAt }.take(MAX_PLANNED_SHOWN) }
+    val upcoming = remember(planned, now) { planned.filter { !it.leaveAt.isBefore(now) }.sortedBy { it.leaveAt }.take(io.github.jnbp.nextstop.data.MAX_PLANNED_LISTED) }
     // A planned trip cancelled from its card folds away, and comes back with "Undo".
     val plannedMotion = rememberAnimationsOn()
     // The own statistics: read once from the device, off the main thread.
@@ -2637,7 +2874,8 @@ private fun FavoritesStartPage(
     var tapHighlight by remember { mutableStateOf(emptySet<String>()) }
     val tap by DisruptionTap.pending.collectAsState()
     val tapNotices by rememberUpdatedState(notices.all)
-    val tapIndex by rememberUpdatedState(waysDisruptionsIndex(upcoming.size, showMap))
+    // rv129share: the row "Reise importieren" after the planned trips counts as one of them here.
+    val tapIndex by rememberUpdatedState(waysDisruptionsIndex(upcoming.size + 1, showMap))
     val checksDone = statusRun.done && placeRun.done
     LaunchedEffect(tap, checksDone) {
         val request = tap ?: return@LaunchedEffect
@@ -2705,9 +2943,20 @@ private fun FavoritesStartPage(
                 if (disruptions != null && !pill.unknown) WaysStatusPill(pill = pill, onClick = { sheet = WAYS_ALL to allTitle })
             }
         }
-        // a. The planned trips, soonest first.
-        items(upcoming, key = { "planned:" + it.id }) { trip ->
-            PlannedTripCard(trip = trip, now = now, modifier = rowMotion(plannedMotion).waysAppear("planned:" + trip.id, 0, seen))
+        // a. The planned trips, soonest first: one as its blue card, several (rv153) along a
+        // line, grouped by day.
+        if (upcoming.size == 1) {
+            items(upcoming, key = { "planned:" + it.id }) { trip ->
+                PlannedTripCard(trip = trip, now = now, modifier = rowMotion(plannedMotion).waysAppear("planned:" + trip.id, 0, seen))
+            }
+        } else if (upcoming.isNotEmpty()) {
+            item(key = "planned-timeline") {
+                PlannedTimeline(trips = upcoming, now = now, modifier = rowMotion(plannedMotion).waysAppear("planned-timeline", 0, seen))
+            }
+        }
+        // rv129share: "Reise importieren" after them, also while there is none.
+        item(key = "planned-import") {
+            PlannedImportRow(modifier = Modifier.waysAppear("planned-import", 0, seen))
         }
         // b. The map of the user's world, and the strip of the own statistics under it.
         if (showMap) {
@@ -2878,6 +3127,10 @@ private fun FavoritesStartPage(
                     }
                 }
             }
+        }
+        // rv88plan: the recurring trips of routes not saved (set from a planned trip); nothing without one.
+        item(key = "repeats") {
+            RecurringTripsSection(remember(routes) { routes.map { it.id }.toSet() })
         }
         // f. The further places, as many as the user keeps.
         item(key = "saved") {
@@ -3194,11 +3447,8 @@ private fun routeCardKey(route: SavedRoute): String = WAYS_ROUTE_KEY + route.id
 private fun placeCardKey(at: Int): String = WAYS_PLACE_KEY + at
 private fun savedPlaceCardKey(saved: SavedPlace): String = WAYS_SAVED_KEY + saved.id
 
-// The planned trips shown at most at the top of "My routes".
-private const val MAX_PLANNED_SHOWN = 2
-
 // The last row of the connections group of the settings.
-private const val SEARCH_LAST = 8
+private const val SEARCH_LAST = 10
 
 // Where OpenStreetMap explains its copyright and licence.
 private const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
@@ -3238,8 +3488,10 @@ fun SettingsScreen(
     onConnectionsFull: (Boolean) -> Unit,
     chartChangeStops: Boolean,
     onChartChangeStops: (Boolean) -> Unit,
-    chartTotalTime: ChartTotalTime,
-    onChartTotalTime: (ChartTotalTime) -> Unit,
+    chartMissed: Boolean,
+    onChartMissed: (Boolean) -> Unit,
+    chartFoldSameWays: Boolean,
+    onChartFoldSameWays: (Boolean) -> Unit,
     connectionChoice: Boolean,
     onConnectionChoice: (Boolean) -> Unit,
     sourceChoice: SourceChoice,
@@ -3250,13 +3502,19 @@ fun SettingsScreen(
     focusWatch: Boolean = false,
     onFocusWatchDone: () -> Unit = {},
     onOpenWays: (() -> Unit)? = null,
+    relaxedBuffer: Int = RELAXED_BUFFER_DEFAULT_MINUTES,
+    onRelaxedBuffer: (Int) -> Unit = {},
 ) {
     // The technical settings live on a page of their own ("Advanced"), opened at the bottom.
     var advanced by rememberSaveable { mutableStateOf(false) }
+    // The page "Regionen" links to the data sources there.
+    RegionsSettingsLink { advanced = true }
     // The categories that are unfolded (see SettingsCategory): none at first, kept across a rotation.
     var openCategories by rememberSaveable { mutableStateOf("") }
     // The group of the disruption watch in the scrolled column, to scroll to it.
     val watchTarget = remember { ScrollTarget() }
+    // The search of the settings: its field under the title, its hits in place of the page (see SettingsSearch.kt).
+    val search = rememberSettingsSearch()
     // Back from "Advanced" is predictive: the settings lie underneath while the page shrinks.
     val advancedBack = PredictiveNestedBackHandler(enabled = advanced, label = "advanced") { advanced = false }
     // "Advanced" slides in from the right over the settings and, closed by its button, out again;
@@ -3268,7 +3526,7 @@ fun SettingsScreen(
     }
     val closeAdvanced: () -> Unit = { slideScope.launch { advancedSlide.close { advanced = false } } }
     // The unfolded previews of the rows stay so while the settings are open.
-    ProvidePreviewStates {
+    ProvidePreviewStates { ProvideSettingsJump(search) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -3291,6 +3549,7 @@ fun SettingsScreen(
                 fontSize = 26.sp,
             )
         }
+        if (!advanced) SettingsSearchField(search, sourceChoice)
         // Kept while the advanced page is open, so going back lands where it was.
         val scroll = rememberScrollState()
         // The header of the open category whose content passes the top sticks there (see StickyCategories).
@@ -3304,6 +3563,11 @@ fun SettingsScreen(
             scrollWhenSettled(watchTarget, scroll) { sticky.headerHeightOf(SettingsCategoryId.ON_THE_WAY) }
             onFocusWatchDone()
         }
+        // A hit of the search was tapped: its place opens, then the row is scrolled to and lit.
+        SettingsJumpEffect(search, scroll, clearance = { sticky.headerHeightOf(it) }) { place ->
+            advanced = place.advanced
+            place.category?.let { openCategories = withCategoryOpen(openCategories, it) }
+        }
         // While a back gesture runs on "Advanced" (and while it settles) the settings are there
         // underneath it; the page above shrinks with the gesture and fades once let go.
         Box(
@@ -3311,7 +3575,9 @@ fun SettingsScreen(
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-        if (!advanced || advancedBack.active || advancedSlide.moving) Box(
+        // While something is typed into the search, its hits stand in place of the page.
+        if (search.active && !advanced) SettingsSearchResults(search, sourceChoice)
+        else if (!advanced || advancedBack.active || advancedSlide.moving) Box(
             modifier = Modifier
                 .fillMaxSize()
                 // The pinned header is pushed up out of the page here, not over the title above;
@@ -3322,14 +3588,19 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .testTag(UiTags.SETTINGS_LIST)
                     .fadeEdges(scroll, horizontal = false)
                     .verticalScroll(scroll)
                     .onGloballyPositioned {
                         watchTarget.content = it
                         sticky.content = it
+                        search.jump.main.content = it
                     },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // After "Alle Einstellungen zurücksetzen" the rows are built afresh, so those that
+                // keep a setting of their own read the default (scroll and open categories stay).
+                key(SettingsReset.generation) {
                 // The setup again, as the very first thing: most choices are made best there.
                 SetupRestartCard()
                 // Every category folds; all start folded (see SettingsCategory).
@@ -3399,6 +3670,10 @@ fun SettingsScreen(
                             onLevel = { onOptions(options.copy(comfort = it)) },
                             preview = true,
                         )
+                        // Right under the level it belongs to, only while a level is chosen.
+                        SettingReveal(visible = transferChoice) {
+                            RelaxedBufferRow(shape = groupShape(1, SEARCH_LAST), minutes = relaxedBuffer, onMinutes = onRelaxedBuffer)
+                        }
                         SettingsRow(
                             shape = groupShape(1, SEARCH_LAST),
                             title = stringResource(R.string.products_title),
@@ -3430,21 +3705,8 @@ fun SettingsScreen(
                             checked = !planFirst,
                             onChange = { skip -> onPlanFirst(!skip) },
                         )
-                        SettingsRow(
-                            shape = groupShape(3, SEARCH_LAST),
-                            title = stringResource(R.string.view_title),
-                            text = stringResource(R.string.view_text),
-                            preview = { ConnectionsViewPreview(listView) },
-                            previewPick = { index -> onListView(index == 1) },
-                        ) {
-                            SegmentedToggle(
-                                labels = listOf(stringResource(R.string.view_chart), stringResource(R.string.view_list)),
-                                selected = if (listView) 1 else 0,
-                                onSelect = { index -> onListView(index == 1) },
-                                minHeight = 40.dp,
-                                ground = AppColors.Chip,
-                            )
-                        }
+                        // rv154: the same row as in the options of the overview (see ConnectionsViewRow).
+                        ConnectionsViewRow(shape = groupShape(3, SEARCH_LAST), listView = listView, onListView = onListView)
                         SwitchRow(
                             shape = groupShape(4, SEARCH_LAST),
                             title = stringResource(R.string.connections_full_title),
@@ -3463,20 +3725,6 @@ fun SettingsScreen(
                         )
                         SettingsRow(
                             shape = groupShape(6, SEARCH_LAST),
-                            title = stringResource(R.string.chart_total_time_title),
-                            text = stringResource(R.string.chart_total_time_text),
-                            // The choice fills the width of the row: it needs the bounded width, not a sideways scroll.
-                            scroll = false,
-                            preview = { ChartTotalTimePreview(chartTotalTime) },
-                            previewTap = {
-                                val all = ChartTotalTime.entries
-                                onChartTotalTime(all[cycleIndex(all.indexOf(chartTotalTime), all.size)])
-                            },
-                        ) {
-                            ChartTotalTimeToggle(selected = chartTotalTime, onSelect = onChartTotalTime)
-                        }
-                        SettingsRow(
-                            shape = groupShape(7, SEARCH_LAST),
                             title = stringResource(R.string.chart_short_legs_title),
                             text = stringResource(R.string.chart_short_legs_text),
                             // The choice fills the width of the row: it needs the bounded width, not a sideways scroll.
@@ -3486,7 +3734,25 @@ fun SettingsScreen(
                         ) {
                             ChartShortLegsToggle()
                         }
-                        ClearHistoryRow(shape = groupShape(8, SEARCH_LAST), onClear = onClearHistory)
+                        SwitchRow(
+                            shape = groupShape(7, SEARCH_LAST),
+                            title = stringResource(R.string.r43o_missed_title),
+                            text = stringResource(R.string.r43o_missed_text),
+                            preview = { ChartMissedPreview(chartMissed) },
+                            checked = chartMissed,
+                            onChange = onChartMissed,
+                        )
+                        // rv134: "Frühere Verbindungen zeigen" (0 to 10 minutes, 0 off).
+                        HurryEarlierRow(shape = groupShape(8, SEARCH_LAST))
+                        // r44: miss journeys as the tail of their better column (Knapp and Sprint).
+                        SwitchRow(
+                            shape = groupShape(9, SEARCH_LAST),
+                            title = stringResource(R.string.r44_fold_title),
+                            text = stringResource(R.string.r44_fold_text),
+                            checked = chartFoldSameWays,
+                            onChange = onChartFoldSameWays,
+                        )
+                        ClearHistoryRow(shape = groupShape(10, SEARCH_LAST), onClear = onClearHistory)
                     }
                     TicketGroup(options = options, onOptions = onOptions)
                 }
@@ -3568,6 +3834,8 @@ fun SettingsScreen(
                 ) {
                     LiveNameSettings()
                 }
+                // rv83: the station data of the regions, its own entry above "Advanced".
+                RegionsEntryRow()
                 AdvancedEntryRow(onClick = { advanced = true })
                 // Last: what Next Stop is, its license, its libraries and where its data comes from.
                 SettingsCategory(
@@ -3580,11 +3848,17 @@ fun SettingsScreen(
                 ) {
                     AboutSettings()
                 }
+                // Last of all: every setting back to its default, after a question (r36).
+                SettingsResetGroup()
+                }
                 Text(
                     text = stringResource(R.string.language_hint),
                     color = AppColors.Muted,
                     fontSize = 12.sp,
-                    modifier = Modifier.padding(horizontal = 18.dp),
+                    modifier = Modifier
+                        // No row, but what a search for "language" should find.
+                        .settingAnchor(stringResource(R.string.r60_language), shape = RoundedCornerShape(8.dp))
+                        .padding(horizontal = 18.dp),
                 )
                 // The OpenStreetMap attribution stays in sight; the timetable sources, the change
                 // positions and everything else are under "About" › "Data sources & attribution".
@@ -3621,7 +3895,7 @@ fun SettingsScreen(
         }
         }
     }
-    }
+    } }
 }
 
 /**
@@ -3638,7 +3912,7 @@ internal fun CompanionGroup(
         // "Anschluss unterwegs wählen" and "Minikarte für Fußwege" stand under Darstellung beside
         // the Live-Fahrt now (#201, #202).
         SwitchRow(
-            shape = groupShape(0, 2),
+            shape = groupShape(0, 3),
             title = stringResource(R.string.boarding_hints_title),
             text = stringResource(R.string.boarding_hints_text),
             preview = { BoardingHintsPreview(boardingHints) },
@@ -3646,9 +3920,11 @@ internal fun CompanionGroup(
             onChange = onBoardingHints,
         )
         // "Standort im Begleiter nutzen": the position only while the companion runs.
-        CompanionLocationRow(shape = groupShape(1, 2))
+        CompanionLocationRow(shape = groupShape(1, 3))
+        // r65: "Anschluss automatisch nach GPS-Ankunft prüfen" (off by default).
+        GpsReplanAutoRow(shape = groupShape(2, 3))
         // What "Google Maps" does on the last way of a trip (#143).
-        MapsHandoffRow(shape = groupShape(2, 2))
+        MapsHandoffRow(shape = groupShape(3, 3))
     }
 }
 
@@ -3756,6 +4032,7 @@ internal fun DisruptionWatchGroup(onOpenWays: (() -> Unit)? = null) {
                 .fillMaxWidth()
                 .clip(groupShape(1, WATCH_LAST))
                 .background(AppColors.Card)
+                .settingAnchor(stringResource(R.string.dwatch_what))
                 .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -4014,6 +4291,7 @@ private fun ChannelRow(shape: Shape, title: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -4060,10 +4338,14 @@ internal fun DataSourceGroup(
     onChoice: (SourceChoice) -> Unit,
     ownServer: String,
     onOwnServer: (String) -> Unit,
+    label: String? = stringResource(R.string.settings_sources),
 ) {
     val backends = choice.ordered
     // The key of public-transport-enabler only in builds that include it.
-    val lastRow = backends.size + if (PteSource.INCLUDED) 2 else 1
+    // The switch of the VBB's demo system only where this build asks it and an access id is there (r56).
+    val vbbTestRow = choice.vbbTestSystem && choice.vbbKey.isNotBlank()
+    val vbbTestRows = if (vbbTestRow) 1 else 0
+    val lastRow = backends.size + vbbTestRows + if (PteSource.INCLUDED) 2 else 1
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val gap = with(LocalDensity.current) { GroupRowGap.toPx() }
@@ -4097,7 +4379,7 @@ internal fun DataSourceGroup(
             latestOnChoice(now.copy(order = now.ordered.movedTo(from, to)))
         }
     }
-    SettingsGroup(label = stringResource(R.string.settings_sources)) {
+    SettingsGroup(label = label) {
         Text(
             text = stringResource(R.string.sources_order_text),
             color = AppColors.Muted,
@@ -4134,7 +4416,10 @@ internal fun DataSourceGroup(
                     shape = rowShape,
                     title = title,
                     text = listOf(backendText(backend), status).filter { it.isNotEmpty() }.joinToString(" · "),
-                    checked = on,
+                    // rv103: a backend that is not set up is not in use (see SourceChoice.inUse): its switch
+                    // is off and disabled, whatever was chosen; set up, the choice shows again.
+                    checked = on && choice.configured(backend),
+                    enabled = choice.configured(backend),
                     links = backendLinks(backend),
                     moveActions = listOfNotNull(
                         if (index > 0) {
@@ -4196,9 +4481,19 @@ internal fun DataSourceGroup(
             SecretField(value = choice.vbbAccessId, onValue = { onChoice(choice.copy(vbbAccessId = it)) })
             BuiltInKeyNote(builtIn = choice.builtInVbbAccessId.isNotBlank(), ownEntered = choice.vbbAccessId.isNotBlank())
         }
+        // The demo system of the VBB answers only once switched on here: an id alone changes nothing.
+        if (vbbTestRow) {
+            SwitchRow(
+                shape = groupShape(backends.size + 1, lastRow),
+                title = stringResource(R.string.r56vbb_test_title),
+                text = stringResource(R.string.r56vbb_test_text, shownAddress(choice.vbbBaseUrl)),
+                checked = choice.vbbTestOn,
+                onChange = { value -> onChoice(choice.copy(vbbTestOn = value)) },
+            )
+        }
         if (PteSource.INCLUDED) {
             SettingsRow(
-                shape = groupShape(backends.size + 1, lastRow),
+                shape = groupShape(backends.size + 1 + vbbTestRows, lastRow),
                 title = stringResource(R.string.pte_key_title),
                 text = stringResource(R.string.pte_key_text),
             ) {
@@ -4249,7 +4544,7 @@ internal fun DataSourceGroup(
 
 /** Small links of a data source to its website or code, each opening the browser. */
 @Composable
-private fun SourceLinks(links: List<Pair<String, String>>) {
+internal fun SourceLinks(links: List<Pair<String, String>>) {
     if (links.isEmpty()) return
     val context = LocalContext.current
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -4293,7 +4588,7 @@ private fun backendLinks(backend: Backend): List<Pair<String, String>> {
 
 // The pages the settings link for the data sources.
 private const val VBB_API_URL = "https://unternehmen.vbb.de/en/digital-services/"
-private const val VBB_API_DOCS_URL = "https://www.vbb.de/fileadmin/user_upload/VBB/Dokumente/API-Datensaetze/hafas-api-dokumentation.pdf"
+private const val VBB_API_DOCS_URL = "https://opendatavbb.github.io/hafas-api-doku/"
 private const val BVG_REST_GITHUB_URL = "https://github.com/derhuerst/bvg-rest"
 private const val PTE_GITHUB_URL = "https://github.com/schildbach/public-transport-enabler"
 private const val TRANSITOUS_URL = "https://transitous.org"
@@ -4314,6 +4609,8 @@ private fun BackendRow(
     handleModifier: Modifier,
     onChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    /** rv103: false for a backend that is not set up (no key): its switch is off and cannot be switched on. */
+    enabled: Boolean = true,
 ) {
     val ticks = rememberTicks()
     Row(
@@ -4322,7 +4619,8 @@ private fun BackendRow(
             .semantics(mergeDescendants = true) { customActions = moveActions }
             .clip(shape)
             .background(AppColors.Card)
-            .toggleable(value = checked, role = Role.Switch) { value -> ticks.toggle(value); onChange(value) }
+            .settingAnchor(title)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch) { value -> ticks.toggle(value); onChange(value) }
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -4341,7 +4639,7 @@ private fun BackendRow(
             SettingText(title, text)
             SourceLinks(links)
         }
-        Switch(checked = checked, onCheckedChange = null, modifier = Modifier.minimumInteractiveComponentSize())
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.minimumInteractiveComponentSize())
     }
 }
 
@@ -4484,7 +4782,7 @@ private fun SmallChipButton(text: String, onClick: () -> Unit) {
 
 /** A field for an access key: hidden as dots, with a button to show it and one to clear it. */
 @Composable
-private fun SecretField(value: String, onValue: (String) -> Unit) {
+internal fun SecretField(value: String, onValue: (String) -> Unit) {
     var shown by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicTextField(
@@ -4584,6 +4882,7 @@ private fun CheckRow(
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .graphicsLayer { alpha = if (enabled) 1f else 0.55f }
             .toggleable(value = checked, enabled = enabled, role = Role.Checkbox, onValueChange = onChange)
             .defaultMinSize(minHeight = 56.dp)
@@ -4658,6 +4957,7 @@ internal fun TransferChoiceRow(
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(stringResource(R.string.comfort_choice_title))
             .padding(bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -4734,6 +5034,7 @@ internal fun SettingsRow(
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -4920,6 +5221,7 @@ private fun ClearHistoryRow(shape: Shape, onClear: () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(stringResource(R.string.history_clear_title))
             .clickable { asking = true }
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -4968,7 +5270,8 @@ internal fun SwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(AppColors.Card),
+            .background(AppColors.Card)
+            .settingAnchor(title),
     ) {
         // The switch's row reaches to the card's edges, so all of it toggles and ripples.
         val ticks = rememberTicks()
@@ -5008,6 +5311,11 @@ fun PlanScreen(
     error: String?,
     count: Int,
     filteredCount: Int,
+    // rv161: the journeys the search answered with (count is those its selection shows, null
+    // while that is still worked out), and whether its levels still come in (see searchPanel).
+    found: Int = 0,
+    countKnown: Boolean = true,
+    searching: Boolean = false,
     // Asks for the journeys again ([asked] by hand); its job, so the retries wait for it (#59).
     onRetry: ((asked: Boolean) -> kotlinx.coroutines.Job?)? = null,
     // The app is on screen: only then the failed search is asked again by itself.
@@ -5133,14 +5441,8 @@ fun PlanScreen(
                 )
             }
         }
-        val chipScroll = rememberScrollState()
-        Row(
-            modifier = Modifier
-                .padding(top = 8.dp)
-                .fadeEdges(chipScroll, horizontal = true)
-                .horizontalScroll(chipScroll),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        // rv102: one row again, scrolling, with a soft fade where chips are hidden (see SearchChipRow).
+        SearchChipRow(modifier = Modifier.padding(top = 8.dp), gap = 6.dp) {
             // When to travel: now, or the time the user picked; a new choice searches again.
             TimeChip(choice = time, onClick = onTime)
             // A trip of this search looks for faster ways on the way (see FasterWatch).
@@ -5176,9 +5478,10 @@ fun PlanScreen(
                             tighterLevel = tighterLevel,
                             onTighter = onShowFiltered,
                             modifier = Modifier.weight(1f),
+                            playInView = true,
                         )
-                        // How the levels are rated, and their buffers.
-                        TransferRatingInfoButton()
+                        // How the levels are rated, and their buffers; centred on the bar.
+                        TransferRatingInfoButton(modifier = Modifier.onLevelBarCentre())
                     }
                 }
             }
@@ -5224,8 +5527,9 @@ fun PlanScreen(
                     }
                 }
             }
+            val panel = searchPanel(loading, searching, error, found, count.takeIf { countKnown }, filteredCount)
             when {
-                loading -> GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
+                panel == SearchPanel.Loading -> GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
                     LoadingRow(
                         text = stringResource(R.string.searching_connections),
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -5248,7 +5552,7 @@ fun PlanScreen(
                 }
 
                 // Connections were found, but the chips hide all of them: as on the connections page.
-                count == 0 && filteredCount > 0 -> FilteredJourneysCard(
+                panel == SearchPanel.Filtered -> FilteredJourneysCard(
                     count = filteredCount,
                     levels = filteredLevels,
                     onShow = onShowFiltered,
@@ -5256,7 +5560,7 @@ fun PlanScreen(
                 )
 
                 // Only a search that really found nothing says so.
-                count == 0 -> GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
+                panel == SearchPanel.None -> GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
                     Text(text = stringResource(R.string.no_connections), modifier = Modifier.padding(18.dp))
                 }
 
@@ -5274,7 +5578,7 @@ fun PlanScreen(
                     PrimaryButton(
                         text = stringResource(R.string.show_connections, count),
                         onClick = onConfirm,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag(UiTags.PLAN_SHOW),
                     )
                 }
             }

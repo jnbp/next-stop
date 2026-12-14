@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.platform.testTag
 import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -28,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -160,6 +162,9 @@ internal fun SettingsCategory(
             unfolded = unfolded,
             onClick = { onOpen(toggleCategory(open, id)) },
             modifier = Modifier
+                .testTag(UiTags.category(id))
+                // Found by the search as the category itself, and where a jump ends when its row is not there.
+                .settingAnchor(title, shape = RoundedCornerShape(CATEGORY_CORNER), over = true)
                 .then(if (sticky != null) Modifier.onGloballyPositioned { sticky.placeHeader(id, it) } else Modifier)
                 .then(if (pinnedHere) Modifier.alpha(0f).clearAndSetSemantics { } else Modifier),
         )
@@ -201,25 +206,55 @@ private fun CategoryHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                FadeSwap(target = summary) { shown ->
-                    Text(
-                        text = shown,
-                        color = AppColors.Muted,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            CategoryTitles(title, summary, Modifier.weight(1f))
             Chevron(open = unfolded)
+        }
+    }
+}
+
+/** The title and the summary of a header of the settings page, in the one style of all of them. */
+@Composable
+private fun CategoryTitles(title: String, summary: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = title,
+            fontWeight = FontWeight.Bold,
+            fontSize = 17.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        FadeSwap(target = summary) { shown ->
+            Text(
+                text = shown,
+                color = AppColors.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * rv89: an entry of the settings page that opens a page of its own ("Regionen & Daten",
+ * "Erweitert"): the same glass header as the categories around it (title, summary, height,
+ * padding), with a chevron that points to the side instead of down. Before, these two used the
+ * smaller type of a row inside a category and looked like lesser entries.
+ */
+@Composable
+internal fun SettingsEntryHeader(title: String, summary: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    GlassSurface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(CATEGORY_CORNER)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onClick)
+                .defaultMinSize(minHeight = CATEGORY_MIN_HEIGHT)
+                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            CategoryTitles(title, summary, Modifier.weight(1f))
+            Chevron(open = false, modifier = Modifier.rotate(-90f))
         }
     }
 }
@@ -436,6 +471,8 @@ internal fun mapSummary(): String {
         MapStyleChoice.Colorful -> R.string.map_style_colorful
         MapStyleChoice.Dark -> R.string.map_style_dark
         MapStyleChoice.Auto -> R.string.map_style_auto
+        MapStyleChoice.Fiord -> R.string.r34map_style_fiord
+        MapStyleChoice.ThreeD -> R.string.r34map_style_3d
     }
     return stringResource(style) + SUMMARY_JOIN + switchSummary(R.string.map_notices_title, MapNoticeSetting.shown)
 }

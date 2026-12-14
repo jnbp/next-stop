@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r64: between the ends of a ride in the journey details while its stops between are loading -->
+    <string name="r64s_stops_loading">Loading stops …</string>
+    <!-- r64: between the ends of a ride when its stops between could not be loaded -->
+    <string name="r64s_stops_unavailable">Intermediate stops not available</string>
+</resources>

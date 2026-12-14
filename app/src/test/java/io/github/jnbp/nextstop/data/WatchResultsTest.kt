@@ -26,8 +26,9 @@ class WatchResultsTest {
 
     // 18:33 to 18:36 and on at 18:36, across one platform by the numbers.
     private val sprint = Journey(listOf(ride("U3", a, change, 33, 36, "1", "2"), ride("U2", change, end, 36, 54, "2", "1")), refreshToken = "sprint")
-    // Four minutes later on: normal.
-    private val normal = Journey(listOf(ride("U3", a, change, 43, 46, "1", "2"), ride("U2", change, end, 50, 68, "2", "1")), refreshToken = "normal")
+    // Four minutes later on: normal. (r47: it leaves 9 minutes after the direct one; 3 minutes
+    // after it, to a later arrival, the direct one would hide it, see simplerHides.)
+    private val normal = Journey(listOf(ride("U3", a, change, 49, 52, "1", "2"), ride("U2", change, end, 56, 74, "2", "1")), refreshToken = "normal")
     private val direct = Journey(listOf(ride("U2", a, end, 40, 60, "1", "1")), refreshToken = "direct")
 
     @Test

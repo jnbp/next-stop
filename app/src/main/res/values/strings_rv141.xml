@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv141: the size of a loaded region, as it lies on the phone (before loading, the download size). -->
+    <string name="rv141_state_on_phone">%1$s MB on the phone</string>
+</resources>

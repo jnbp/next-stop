@@ -83,6 +83,19 @@ class MapImageCacheTest {
     }
 
     @Test
+    fun darkPicturesOfTheDimmerStyleBeforeRv142AreDropped() {
+        val dir = dir()
+        val frame = view(13.4).withMargin().frame
+        // A picture of look v2 (the phone's dark style, too dim on the watch): not shown again.
+        val old = "v2_" + MapImageCache.keyOf(frame).substringAfter("_")
+        File(dir, "$old.webp").writeBytes(byteArrayOf(1))
+        File(dir, "$old.frame").writeText(MapImageCache.frameText(frame))
+        assertNull(MapImageCache(dir).covering(view(13.4)))
+        assertTrue(!File(dir, "$old.webp").exists())
+        assertEquals("v3", MapImageCache.LOOK)
+    }
+
+    @Test
     fun thePreviewTakesTheLatestPictureNearTheUser() {
         val dir = dir()
         val cache = MapImageCache(dir)

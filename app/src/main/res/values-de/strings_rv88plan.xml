@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv88_planned">Geplant</string>
+    <string name="rv88_planned_to">Geplant: %1$s</string>
+    <string name="rv88_cd_now">jetzt los</string>
+    <string name="rv88_cd_in_min">los in %1$d min</string>
+    <string name="rv88_cd_in_h">los in %1$d h</string>
+    <string name="rv88_cd_in_hm">los in %1$d h %2$d min</string>
+    <string name="rv88_cd_at">los um %1$s</string>
+    <string name="rv88_cd_tomorrow">los morgen um %1$s</string>
+    <string name="rv88_cd_day">los %1$s um %2$s</string>
+    <string name="rv88_st_on_time">pünktlich</string>
+    <string name="rv88_st_late">+%1$d</string>
+    <string name="rv88_st_planb">Plan B verfügbar</string>
+    <string name="rv88_st_fails">Verbindung fällt aus</string>
+    <string name="rv88_st_broken">Umstieg klappt nicht</string>
+    <string name="rv88_start">Starten</string>
+    <string name="rv88_skip_once">Diesmal nicht</string>
+    <string-array name="rv88_weekdays_short">
+        <item>Mo</item>
+        <item>Di</item>
+        <item>Mi</item>
+        <item>Do</item>
+        <item>Fr</item>
+        <item>Sa</item>
+        <item>So</item>
+    </string-array>
+    <string name="rv88_repeat">Wiederholen</string>
+    <string name="rv88_repeat_title">Fahrt wiederholen</string>
+    <string name="rv88_repeat_depart">Abfahrt um</string>
+    <string name="rv88_repeat_arrive">Ankunft bis</string>
+    <string name="rv88_repeat_every_day">täglich</string>
+    <string name="rv88_repeat_summary_depart">%1$s · Abfahrt %2$s</string>
+    <string name="rv88_repeat_summary_arrive">%1$s · Ankunft bis %2$s</string>
+    <string name="rv88_repeat_save">Speichern</string>
+    <string name="rv88_repeat_stop">Wiederholung beenden</string>
+    <string name="rv88_repeat_next">Nächste: %1$s</string>
+    <string name="rv88_repeat_skipped">%1$s ausgelassen</string>
+    <string name="rv88_repeat_unskip">Doch fahren</string>
+    <string name="rv88_repeat_section">Wiederkehrende Fahrten</string>
+    <string name="rv88_repeat_note">Jede Fahrt wird am Vorabend geplant, mit denselben Prüfungen und Benachrichtigungen wie eine von Hand geplante.</string>
+    <string name="rv88_repeat_no_days">Mindestens einen Tag wählen</string>
+    <string name="rv88_repeat_saved">Wiederholung gespeichert</string>
+    <string name="rv88_repeat_stopped">Wiederholung beendet</string>
+    <string name="rv88_repeat_skipped_toast">Ausgelassen: %1$s</string>
+    <string name="rv88_repeat_day_time">%1$s, %2$s</string>
+    <string name="rv88_repeat_none_title">Wiederkehrende Fahrt: keine Verbindung gefunden</string>
+    <string name="rv88_repeat_none_text">%1$s, %2$s. Du kannst die Fahrt selbst planen.</string>
+</resources>

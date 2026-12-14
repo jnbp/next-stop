@@ -209,15 +209,15 @@ fun DrawScope.drawMapImage(image: MapImage, viewX: Double, viewY: Double, pixels
     )
 }
 
-/** The small "© OSM" of the map data, measured to be drawn with [drawMapAttribution]. */
+/** The small "© OpenStreetMap" of the map data, measured to be drawn with [drawMapAttribution]. */
 fun TextMeasurer.measureAttribution(text: String, dark: Boolean): TextLayoutResult =
     measure(text, TextStyle(color = if (dark) Color(0xFFBDBDBD) else Color(0xFF424242), fontSize = 8.sp))
 
 /**
  * Draws the attribution [text] on a ground of its own (opaque enough that a label of the
- * picture under it does not run through it, #149): at the right edge in the middle (seen on a
- * round screen too) or, with [corner], in the upper left corner of a small map in a card (the
- * north arrow has the upper right one; the foot often has the station sign of the target).
+ * picture under it does not run through it, #149): small at the bottom edge (rv142; never over
+ * the middle of the map) or, with [corner], in the upper left corner of a small map in a card
+ * (the foot often has the station sign of the target).
  */
 fun DrawScope.drawMapAttribution(text: TextLayoutResult, dark: Boolean, corner: Boolean = false) {
     val pad = 2.dp.toPx()
@@ -225,7 +225,7 @@ fun DrawScope.drawMapAttribution(text: TextLayoutResult, dark: Boolean, corner: 
     val topLeft = if (corner) {
         Offset(8.dp.toPx(), 5.dp.toPx())
     } else {
-        Offset(size.width - textSize.width - 6.dp.toPx(), size.height / 2 - textSize.height / 2)
+        Offset(size.width / 2 - textSize.width / 2, size.height - textSize.height - 7.dp.toPx())
     }
     drawRoundRect(
         color = if (dark) Color.Black.copy(alpha = ATTRIBUTION_GROUND_ALPHA) else Color.White.copy(alpha = ATTRIBUTION_GROUND_ALPHA),
@@ -236,7 +236,7 @@ fun DrawScope.drawMapAttribution(text: TextLayoutResult, dark: Boolean, corner: 
     drawText(text, topLeft = topLeft)
 }
 
-// The ground of "© OSM": almost opaque, so it reads over any label of the picture.
+// The ground of "© OpenStreetMap": almost opaque, so it reads over any label of the picture.
 private const val ATTRIBUTION_GROUND_ALPHA = 0.85f
 
 // The view rests this long before a new picture is asked for: a zoom or a drag ends first.

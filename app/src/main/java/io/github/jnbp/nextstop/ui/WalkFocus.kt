@@ -35,9 +35,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.FootPaths
-import io.github.jnbp.nextstop.data.FootWay
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.Leg
+import io.github.jnbp.nextstop.data.StationPaths
+import io.github.jnbp.nextstop.data.changeStepLine
 import io.github.jnbp.nextstop.data.WalkTargetKind
 import io.github.jnbp.nextstop.data.plainStopName
 import io.github.jnbp.nextstop.data.shownWalkMinutes
@@ -48,7 +49,12 @@ import io.github.jnbp.nextstop.ui.theme.AppColors
  * companion: [walk] is the walk (or the way between two stop positions), [journey] the
  * journey it belongs to, drawn around it where known.
  */
-data class WalkFocus(val walk: Leg, val journey: Journey?)
+data class WalkFocus(
+    val walk: Leg,
+    val journey: Journey?,
+    /** The way its small map handed over when it was opened from one (see WalkWayHandoff, focusWay). */
+    val way: WalkWay? = WalkWayHandoff.wayFor(walk),
+)
 
 /**
  * What lies over the map while it shows a walk (see [WalkFocus]): a visible "Back" at the top
@@ -87,58 +93,7 @@ fun WalkFocusOverlay(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 GlyphIcon(if (focus.walk.cycling) Glyph.Bike else Glyph.Walk, size = 24.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    val walk = focus.walk
-                    // A walk re-routed from where the traveller left its way: the minutes along the new way.
-                    // Otherwise the planned minutes, never fewer than the drawn way takes at the app's pace.
-                    val footVersion by FootPaths.version.collectAsState()
-                    val shown = remember(walk, footVersion) { shownWalkMinutes(walk) }
-                    val minutes = rerouteMinutes ?: shown
-                    val target = walk.walkTarget
-                    val goal = when {
-                        target?.kind == WalkTargetKind.StopPosition && target.label != null ->
-                            stringResource(R.string.walk_focus_position, target.label)
-                        else -> walk.to.plainStopName()
-                    }
-                    Text(
-                        text = stringResource(if (walk.cycling) R.string.cycle_focus_title else R.string.walk_focus_title, goal),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    // Drawn straight because no real way on foot is known: said so, not pretended.
-                    val straight = remember(walk, footVersion) { FootPaths.status(walk) == FootWay.Straight }
-                    if (straight) StraightLineNote(modifier = Modifier.padding(vertical = 2.dp))
-                    Text(
-                        text = when {
-                            !hasPosition -> stringResource(R.string.walk_focus_no_position)
-                            following && !walk.cycling -> stringResource(R.string.walk_focus_following, walkDurationLabel(minutes))
-                            walk.cycling -> stringResource(R.string.cycle_focus_minutes, minutes)
-                            else -> stringResource(R.string.walk_focus_minutes, walkDurationLabel(minutes))
-                        },
-                        color = AppColors.Muted,
-                        fontSize = 13.sp,
-                        maxLines = 2,
-                    )
-                    // What the way passes and where it leads, from OpenStreetMap: "Ausgang B · Aufzug · zu Pos. 9".
-                    val context = LocalContext.current
-                    val details = remember(walk, footVersion) { walkFocusDetails(walk) }
-                    val broken = rememberBrokenLifts(details)
-                    val toName = walk.to.plainStopName()
-                    val summary = remember(details, broken, minutes, toName) {
-                        walkSummaryText(
-                            context,
-                            details,
-                            target?.takeIf { it.kind == WalkTargetKind.StopPosition }?.label,
-                            minutes.takeIf { !walk.cycling },
-                            broken,
-                            targetName = toName,
-                        )
-                    }
-                    // Never cut here: as many lines as it takes.
-                    WalkSummaryLine(summary, modifier = Modifier.padding(top = 2.dp), maxLines = Int.MAX_VALUE)
-                }
+                WalkFocusText(focus, following, hasPosition, rerouteMinutes, modifier = Modifier.weight(1f))
                 // Moved by hand, the map no longer follows: the floating button at the bottom
                 // right brings walk and position back (#165, see FloatingLocateButton).
             }
@@ -168,3 +123,75 @@ private fun BackChip(onBack: () -> Unit, modifier: Modifier = Modifier) {
 
 // The widest the card at the bottom gets on a wide screen.
 private val PANEL_MAX_WIDTH = 560.dp
+
+/**
+ * The words of the card over the big map for the walk in [focus] (rv159): all from its way as
+ * its small map has it (see focusWay, WalkShape): for a change, where it is and from which
+ * platform to which ("Umstieg in …", "2 (U9) → Gleis 5 (S9)"), else where the walk leads; its
+ * minutes, and what lies along it with the parts of the way through the station, the same
+ * line as below the small map.
+ */
+@Composable
+private fun WalkFocusText(focus: WalkFocus, following: Boolean, hasPosition: Boolean, rerouteMinutes: Long?, modifier: Modifier = Modifier) {
+    val walk = focus.walk
+    val footVersion by FootPaths.version.collectAsState()
+    val pathsVersion by StationPaths.version.collectAsState()
+    val shape = remember(focus, footVersion, pathsVersion) { walkShapeOf(focusWay(focus)) }
+    // A walk re-routed from where the traveller left its way: the minutes along the new way.
+    // Otherwise as its small map says them: planned, but never fewer than the drawn way takes.
+    val shown = shape.minutes ?: shownWalkMinutes(walk, focus.journey?.legs)
+    val minutes = rerouteMinutes ?: shown
+    val rides = shape.way.changeRides
+    val target = walk.walkTarget
+    Column(modifier = modifier) {
+        val title = when {
+            rides != null -> stringResource(R.string.transfer_at, rides.first.to.plainStopName())
+            else -> {
+                val goal = when {
+                    target?.kind == WalkTargetKind.StopPosition && target.label != null -> stringResource(R.string.walk_focus_position, target.label)
+                    else -> walk.to.plainStopName()
+                }
+                stringResource(if (walk.cycling) R.string.cycle_focus_title else R.string.walk_focus_title, goal)
+            }
+        }
+        Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (rides != null) {
+            val step = changeStepLine(
+                platformLabel(rides.first.arrivalPlatform, rides.first.product),
+                platformLabel(rides.second.departurePlatform, rides.second.product),
+                changeLineText(rides.second),
+            )
+            if (step != null) Text(text = step, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // Drawn straight because no real way on foot is known: said so, not pretended.
+        if (shape.way.straight) StraightLineNote(modifier = Modifier.padding(vertical = 2.dp))
+        Text(
+            text = when {
+                !hasPosition -> stringResource(R.string.walk_focus_no_position)
+                following && !walk.cycling -> stringResource(R.string.walk_focus_following, walkDurationLabel(minutes))
+                walk.cycling -> stringResource(R.string.cycle_focus_minutes, minutes)
+                else -> stringResource(R.string.walk_focus_minutes, walkDurationLabel(minutes))
+            },
+            color = AppColors.Muted,
+            fontSize = 13.sp,
+            maxLines = 2,
+        )
+        // What the way passes and where it leads, as below its small map: "Treppe · Unterführung · Aufzug · zu Gl. 5".
+        val context = LocalContext.current
+        val broken = rememberBrokenLifts(shape.details)
+        val summary = remember(shape, broken, minutes) {
+            walkSummaryText(
+                context,
+                shape.details,
+                shape.summaryPos,
+                minutes.takeIf { !walk.cycling },
+                broken,
+                targetName = shape.targetName,
+                wayParts = shape.wayParts,
+            )
+        }
+        // Never cut here: as many lines as it takes.
+        WalkSummaryLine(summary, modifier = Modifier.padding(top = 2.dp), maxLines = Int.MAX_VALUE)
+    }
+}
+

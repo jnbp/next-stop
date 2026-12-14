@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv88plan: the next planned trip of the phone on the start page. -->
+    <string name="rv88w_planned_to">Planned: %1$s</string>
+    <string name="rv88w_now">leave now</string>
+    <string name="rv88w_in_min">leave in %1$d min</string>
+    <string name="rv88w_in_hm">leave in %1$d h %2$d min</string>
+    <string name="rv88w_in_h">leave in %1$d h</string>
+    <string name="rv88w_at">leave at %1$s</string>
+    <string name="rv88w_tomorrow">leave tomorrow at %1$s</string>
+    <string name="rv88w_on_time">on time</string>
+    <string name="rv88w_late">+%1$d</string>
+    <string name="rv88w_plan_b">Plan B</string>
+    <string name="rv88w_fails">cancelled</string>
+</resources>

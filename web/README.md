@@ -28,12 +28,14 @@ web/
   route/demo.js        made-up connection for "#demo"; route/demo.html redirects to it
   test/live.test.js    offline tests: node web/test/live.test.js
   test/route.test.js   offline tests: node web/test/route.test.js
-  test/fixtures/       live-v3.json, route-v3.json: the v3 link JSON of the app for a fixed trip and
-                       connection; *-v3.deflate.txt: both deflated with the dictionary by Java as the
-                       app does it; link-dictionary.txt: size and CRC-32 of the dictionary;
-                       live-v2.json, route-v1.json (+ .deflate.txt): the same as the app wrote them
-                       before v3; live-v1-13-legs.json: a v1 payload of 13 legs from Bonn to Berlin
-                       for the link length
+  test/fixtures/       live-v3.json, route-v4.json: the link JSON of the app (live v3, route v4) for
+                       a fixed trip and connection; *.deflate.txt: deflated with the dictionary of
+                       the version by Java as the app does it; link-dictionary.txt,
+                       link-dictionary-4.txt: size and CRC-32 of the dictionaries of v3 and v4;
+                       route-v3.json, live-v2.json, route-v1.json (+ .deflate.txt): the same as the
+                       app wrote them before; live-v1-13-legs.json: a v1 payload of 13 legs from
+                       Bonn to Berlin for the link length; route-samples.json: three connections
+                       with real ways (neutral places) for the length of route links
 ```
 
 ## Live page
@@ -149,7 +151,8 @@ stay where they are. The Google Play badge is prepared as a comment in both page
 
 ## Link formats
 
-The app writes **v3**: `#3<language><data>`, the language `d` (German), `e` (English) or `0`
+The app writes **v3** for live links and **v4** for route links (see below), both
+`#<version><language><data>`. v3: `#3<language><data>`, the language `d` (German), `e` (English) or `0`
 (another or none), the data the base64url (no padding) of the JSON below, raw-deflated with a
 preset dictionary (`LINK_DICTIONARY` in `shared/core.js` and in `ui/JourneyShare.kt`, byte for
 byte: words links often have, such as JSON frames, "S+U ", "Hbf", Transitous and HAFAS id parts).
@@ -207,14 +210,34 @@ with a position to 3 decimals. `test/fixtures/live-v2.json` is such a link of th
          {"walk":true,"from":{…},"to":{…}}]}
 ```
 
-**Route link v3** `https://<site>/route/#3d…`, built by `routeLinkJson` in `ui/JourneyShare.kt`;
+**Route link v4** `https://<site>/route/#4d…`, built by `routeLinkJson` in `ui/JourneyShare.kt`;
+`expandRoute4` in `route/app.js` documents it and turns it into the v1 JSON below. The arrays of
+v3 (next paragraph), raw-deflated with `LINK_DICTIONARY_4` (the one of v3 and a few frames of
+rides after it), and much shorter where the page knows or can ask for the same: stop positions in
+steps of 1e-4 degrees (about 10 m, as in the live link); a way holds only the points between its
+two stops (the page draws it from stop to stop through them), the first after the position of its
+first stop in steps of 1e-5 degrees; walks to 6 m (80 points at most); **a ride with a trip has no
+way at all**: the page asks for every trip once when it opens anyway (its stops, live times and
+way) and draws the ride along it, as a line from stop to stop until then or when the trip cannot
+be had; rides without a trip (backends the page cannot ask, VBB HAFAS and pte) keep their way, to
+6 m, but only coarsely (100 m, 24 points at most) when they leave from a stop with a VBB number:
+the page looks for their trip among the departures of that stop at the BVG (same line, same
+planned minute, else the direction, and only when that trip then runs from the ride's stop to its
+destination; `findableRide`/`matchDeparture`/`confirmsRide`) and then treats them like
+any other ride, so a link of a build with VBB first is about as short as one with BVG trips
+(`LinkLengthTest.kt`, `route.test.js`; no format change, an older page draws the coarse way). The destination `z` is
+left out when it is where the last leg ends, by the same name. With real ways
+(`test/fixtures/route-samples.json`) v4 is about half of v3, some 300–500 characters, about a live
+link; `route-v4.json` is checked by `RouteLinkTest.kt` and `route.test.js`.
+
+**Route link v3** `https://<site>/route/#3d…` (read only; written by the app before v4);
 `expandRoute3` in `route/app.js` documents it and turns it into the v1 JSON below. Packed as the
 live link v3, `[b, c, s, l, z]`, with positions in steps of 1e-5 degrees; a ride is `[f, t, d, a, p,
 trip, line, prod, dir, poly, dd, ad, plFrom, plTo, n + 1, b, flags (1 be, 2 x), posFrom, posTo]`,
 a walk `[f, t, d, a, -1 (-2 by bike), m, poly, exit, entr, posTo]`, and the first point of `poly`
 is written after the position of the stop it leaves from. `test/fixtures/route-v3.json` is checked
 by `RouteLinkTest.kt` and `route.test.js`. The ways are most of a route link and hardly pack, so
-v3 is about a quarter shorter than v2 there (`LinkLengthTest.kt` prints the lengths).
+v3 is only about a quarter shorter than v2 there (`LinkLengthTest.kt` prints the lengths).
 
 **Route link v2 / v1** `https://<site>/route/#v=2&l=de&d=…` (read only; v2: the JSON below
 raw-deflated; v1 the same JSON without deflate), as the app wrote it before v3. Key order as in
@@ -240,8 +263,13 @@ straight line). A connection of three legs gives a link of about 1–2 kB.
 
 - The trip is in the **fragment** (`#…`) of the link. Browsers never send the fragment to the
   web server, so the host only sees a request for `/live/` or `/route/`, not the trip.
+- The preview a messenger shows for a link (WhatsApp, Signal, Telegram fetch the page without the
+  fragment) is the same static title and description for every link, in German and English
+  (`og:title`, `og:description` in both `index.html`), with the image of the site: nothing of the
+  trip or connection.
 - The pages ask `v6.bvg.transport.rest` and/or `api.transitous.org` for the trips in the link
-  (trip ids only), and `tiles.openfreemap.org` for the map. Those services see the IP address
+  (trip ids only; for a ride whose trip it must look up, the departures of its first stop at
+  its planned minute), and `tiles.openfreemap.org` for the map. Those services see the IP address
   of the recipient and, as Referer, only the origin of the site (`strict-origin-when-cross-origin`).
 - The route page's buttons open Google Maps (walking directions: only the two ends of that
   walk) and the Transitous website (start and destination of the connection) only when tapped.
@@ -256,7 +284,7 @@ straight line). A connection of three legs gives a link of about 1–2 kB.
 - Anyone who has a link can see what is in it: the stops, times and the optional first name
   (live link, which leaves out the start of the trip and the address of a saved destination),
   and for a route link the start of the connection – which is the current position when the search
-  in the app started there.
+  in the app started there (to about 10 m since v4).
 
 ## Behaviour and limits
 
@@ -287,7 +315,7 @@ straight line). A connection of three legs gives a link of about 1–2 kB.
 node web/test/live.test.js                  # logic tests of the live page with sample answers
 node web/test/live.test.js <data>           # also checks a live fragment made by the app (what follows "#3d")
 node web/test/route.test.js                 # logic tests of the route page, the shared fixture, the demo
-node web/test/route.test.js <data>          # also checks a route fragment made by the app (what follows "#3d")
+node web/test/route.test.js <data>          # also checks a route fragment made by the app (what follows "#4d")
 ```
 
 To try the pages, serve the folder (`python3 -m http.server -d web 8080`) and open

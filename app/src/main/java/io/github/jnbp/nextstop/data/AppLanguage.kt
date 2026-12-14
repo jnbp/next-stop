@@ -42,6 +42,27 @@ object AppLanguage {
         }
 
     val german: Boolean get() = code == "de"
+
+    /**
+     * r45fb: the note shown in place of a notice in a language other than German or English,
+     * "Hinweis der Bahn (auf Ungarisch)" for [language] "hu" (see inAppLanguage); in English
+     * before [init].
+     */
+    fun foreignNotice(language: String): String {
+        val name = languageName(language, code)
+        return try {
+            appContext?.getString(R.string.r45fb_foreign_notice, name)
+        } catch (e: Exception) {
+            null
+        } ?: "Notice from the railway (in $name)"
+    }
+
+    /** [warning] in the app's language (see inAppLanguage). */
+    fun localized(warning: Warning): Warning = try {
+        inAppLanguage(warning, code) { foreignNotice(it) }
+    } catch (e: RuntimeException) {
+        warning
+    }
 }
 
 /** The language of the app's texts, "de" or "en" (see [AppLanguage]). */

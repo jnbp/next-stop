@@ -38,22 +38,6 @@ class LiveDotTest {
     }
 
     @Test
-    fun dotSitsAtTheUpperRightCornerOfTheBadge() {
-        val short = liveDotOffset(2)
-        val long = liveDotOffset(4)
-        assertTrue(short[0] > 0f)
-        assertTrue(short[1] < 0f)
-        // A longer text, a wider badge: the dot moves right by the width of the characters,
-        // never up or down.
-        assertEquals((2 * BADGE_CHAR_DP / 2).toFloat(), long[0] - short[0], 1e-4f)
-        assertEquals(short[1], long[1], 1e-6f)
-        // Linear in the length: the map interpolates between two lengths and lands right.
-        val mid = liveDotOffset(3)
-        assertEquals((short[0] + long[0]) / 2f, mid[0], 1e-4f)
-        assertEquals(liveDotOffset(1)[0], liveDotOffset(0)[0], 1e-6f)
-    }
-
-    @Test
     fun badgeImageIdPerColourAndKind() {
         assertEquals("ns-badge-1D9E75", badgeImageId("#1d9e75", live = false))
         assertEquals("ns-badge-1D9E75-live", badgeImageId("#1D9E75", live = true))
@@ -95,5 +79,14 @@ class LiveDotTest {
         assertEquals(0L, hintSwitchDelayMillis(wanted = false, sinceChangeMillis = 0L, mapLeft = true))
         // Coming back to the map shows it as before.
         assertEquals(HINT_SHOW_AFTER_MILLIS, hintSwitchDelayMillis(wanted = true, sinceChangeMillis = 60_000L, mapLeft = true))
+    }
+
+    @Test
+    fun pulseComesInWithItsBadgeAtTheZoomCrossing() {
+        // rv137 review: the ring beats at the share the badges have popped in by, never stronger.
+        assertEquals(0f, livePulseTierOpacity(LIVE_PULSE_OPACITY, 0f), 1e-6f)
+        assertEquals(LIVE_PULSE_OPACITY * 0.5f, livePulseTierOpacity(LIVE_PULSE_OPACITY, 0.5f), 1e-6f)
+        assertEquals(LIVE_PULSE_OPACITY, livePulseTierOpacity(LIVE_PULSE_OPACITY, 1f), 1e-6f)
+        assertEquals(LIVE_PULSE_OPACITY, livePulseTierOpacity(LIVE_PULSE_OPACITY, 1.3f), 1e-6f)
     }
 }

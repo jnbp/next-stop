@@ -131,8 +131,8 @@ done
 - **Commits**: one idea per commit, a short imperative subject in English that says what changed for
   the user or the code, a body for the why and for the audit numbers. The commit identity is the
   project's noreply identity (`git -c user.name=jnbp -c user.email=jnbp@users.noreply.github.com commit`):
-  never a private address in a commit. Commits written with an AI assistant carry the trailers
-  the assistant's session prints (`Co-Authored-By: ...`, `Claude-Session: ...`) at the end of the message.
+  never a private address in a commit. Commits written with an AI assistant carry only the
+  `Co-Authored-By: ...` trailer at the end of the message: no session links, no "Generated with" footer.
 - Work on a short-lived branch; branches are merged into the main branch with a merge commit named
   `Merge <branch>: <summary>`.
 - Do not leave debugging output, `build.log`, `logcat-*.txt` or local `.properties` in a commit.
@@ -157,6 +157,12 @@ done
   (`P widget/WidgetPosition.kt`).
 - New user data outside SharedPreferences needs a backup decision: an `<include>` or `<exclude>` in
   both `data_extraction_rules.xml` and `backup_rules.xml`.
+- **One page, one task**: `MainActivity` is `singleTask` and never a document; it has no intent
+  filter but the launcher's. Whatever other apps send (shares, "open with", links of the app,
+  "navigate here") is declared on `ShareReceiverActivity`, which hands it on into the app's own
+  task and ends (`P ShareReceiverActivity.kt`, rules in `P ui/ShareForward.kt`, guarded by
+  `ShareForwardTest`). A filter on `MainActivity` itself brings back a second card of the app in
+  the recent apps.
 
 ## Data and attribution
 

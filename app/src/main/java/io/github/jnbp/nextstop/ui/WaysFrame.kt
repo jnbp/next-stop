@@ -34,6 +34,20 @@ fun homeRegionAnchor(
 fun inHomeRegion(point: Pair<Double, Double>, anchor: Pair<Double, Double>?, radiusMeters: Double = WAYS_REGION_METERS): Boolean =
     anchor == null || regionMeters(point, anchor) <= radiusMeters
 
+/**
+ * rv130 review (owner abroad: "Meine Wege" kept speaking of Berlin): the middles of the region of
+ * the disruptions: [here] (where the user is, or the middle of the map) and [home]; but where
+ * [here] lies outside the home region (farther than [radiusMeters] from home), only [here]: in
+ * Budapest the notices of Budapest, not those of the home city as well. The watched ways count
+ * wherever they are anyway (see inRegion).
+ */
+fun disruptionRegionAnchors(
+    home: Pair<Double, Double>?,
+    here: Pair<Double, Double>?,
+    radiusMeters: Double = WAYS_REGION_METERS,
+): List<Pair<Double, Double>> =
+    if (home != null && here != null && regionMeters(home, here) > radiusMeters) listOf(here) else listOfNotNull(here, home)
+
 private fun regionMeters(a: Pair<Double, Double>, b: Pair<Double, Double>): Double {
     val north = (b.first - a.first) * 111_320.0
     val east = (b.second - a.second) * 111_320.0 * cos((a.first + b.first) / 2 * PI / 180)

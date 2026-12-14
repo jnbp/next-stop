@@ -33,6 +33,24 @@ object RoundScreen {
         return (row - CARD_BUTTON_GAP) / 2 - 2 * BUTTON_PADDING
     }
 
+    /** The width of a list item on a round screen of [diameter] dp: the screen less Wear's content padding each side. */
+    fun listItemWidth(diameter: Float): Float = diameter - 2 * ceil(diameter * LIST_PADDING_PERCENT / 100f)
+
+    /**
+     * The least distance from the top of a round screen of [diameter] at which a card [width]
+     * wide with corners of [corner] radius stays [edge] inside the circle: its rounded upper
+     * corners are what meets the curve first. Half the screen where it does not fit above the middle.
+     */
+    fun roundedCardTop(diameter: Float, width: Float, corner: Float, edge: Float): Float {
+        val radius = diameter / 2
+        val round = corner.coerceIn(0f, width / 2)
+        val across = width / 2 - round
+        val reach = radius - edge - round
+        if (reach <= across) return radius
+        val down = sqrt(reach * reach - across * across)
+        return (radius - down - round).coerceAtLeast(0f)
+    }
+
     // The sizes of Wear Material 3 and the card of the results, in dp.
     private const val LIST_PADDING_PERCENT = 5.2f
     private const val CARD_PADDING = 12f

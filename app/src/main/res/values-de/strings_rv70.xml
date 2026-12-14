@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv70: die Größe eines Pakets und die Mitteilung beim Laden (docs/regions.md). -->
+    <string name="rv70_mb">%1$s MB</string>
+    <string name="rv70_chan_packs">Stationsdaten</string>
+    <string name="rv70_chan_packs_text">Fortschritt und Ende beim Laden von Stationsdaten. Ohne Ton.</string>
+    <string name="rv70_pack_loading">Stationsdaten für %1$s werden geladen</string>
+    <string name="rv70_pack_done">Stationsdaten für %1$s geladen</string>
+    <string name="rv70_pack_done_text">Umstiege dort werden jetzt genauer bewertet.</string>
+    <string name="rv70_pack_failed">Stationsdaten für %1$s nicht geladen</string>
+    <string name="rv70_pack_failed_text">Unter Einstellungen &gt; Erweitert &gt; Regionen erneut versuchen.</string>
+</resources>

@@ -43,6 +43,11 @@ import io.github.jnbp.nextstop.wear.WatchSettings
 import io.github.jnbp.nextstop.wear.WatchState
 import io.github.jnbp.nextstop.wear.WatchStatus
 import io.github.jnbp.nextstop.wear.settingFlag
+import io.github.jnbp.nextstop.wear.STATE_ICONS_DEFAULT
+import io.github.jnbp.nextstop.wear.WATCH_ACCENT_CHOICES
+import io.github.jnbp.nextstop.wear.watchArgbOf
+import io.github.jnbp.nextstop.wear.watchArgbText
+import io.github.jnbp.nextstop.ui.theme.ACCENT_PRESETS
 
 /*
  * The category "Watch" of the settings: the state of the watch and every setting of the watch
@@ -55,7 +60,7 @@ import io.github.jnbp.nextstop.wear.settingFlag
  */
 
 // The rows of the group: the state of the watch, the hint, then the settings (for groupShape).
-private const val WATCH_GROUP_LAST = 9
+private const val WATCH_GROUP_LAST = 10
 
 // The watch map styles, in the order of the choice; the names are those the watch stores (MapStyleSetting).
 private val WATCH_MAP_STYLES = listOf("Auto", "Light", "Dark")
@@ -76,7 +81,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
     val style = settings[WatchSettingKeys.MAP_STYLE]?.value?.takeIf { it in WATCH_MAP_STYLES } ?: WATCH_MAP_STYLES[0]
     val target = settings[WatchSettingKeys.TILE_TARGET]?.value.orEmpty()
     val openCompanion = settingFlag(settings, WatchSettingKeys.OPEN_COMPANION, default = false)
-    val stateIcons = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = false)
+    val stateIcons = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
     val timeTravel = settingFlag(settings, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
     SettingsGroup(label = stringResource(R.string.watch_group)) {
         WatchStatusRow(status, shape = groupShape(0, WATCH_GROUP_LAST))
@@ -166,6 +171,33 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
             checked = timeTravel,
             onChange = { WatchSettings.set(context, WatchSettingKeys.CROWN_TIME_TRAVEL, it.toString()) },
         )
+        // The accent of the watch (r30wear): as this phone's scheme, the Next Stop blue, or an own colour.
+        val accentChoice = settings[WatchSettingKeys.ACCENT]?.value?.takeIf { it in WATCH_ACCENT_CHOICES } ?: WATCH_ACCENT_CHOICES[0]
+        val accentCustom = watchArgbOf(settings[WatchSettingKeys.ACCENT_CUSTOM]?.value)?.takeIf { it in ACCENT_PRESETS } ?: ACCENT_PRESETS.first()
+        SettingsRow(
+            shape = groupShape(10, WATCH_GROUP_LAST),
+            title = stringResource(R.string.r30wear_accent_title),
+            text = stringResource(R.string.r30wear_accent_text),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SegmentedToggle(
+                    labels = listOf(
+                        stringResource(R.string.r30wear_accent_phone),
+                        stringResource(R.string.r30wear_accent_next_stop),
+                        stringResource(R.string.r30wear_accent_custom),
+                    ),
+                    selected = WATCH_ACCENT_CHOICES.indexOf(accentChoice),
+                    onSelect = { index -> WatchSettings.set(context, WatchSettingKeys.ACCENT, WATCH_ACCENT_CHOICES[index]) },
+                    minHeight = 40.dp,
+                    ground = AppColors.Chip,
+                )
+                if (accentChoice == "Custom") {
+                    AccentSwatches(selected = accentCustom, onSelect = { argb ->
+                        WatchSettings.set(context, WatchSettingKeys.ACCENT_CUSTOM, watchArgbText(argb))
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -177,7 +209,7 @@ private fun watchMapStyleLabels(): List<String> = listOf(
     stringResource(R.string.map_style_dark),
 )
 
-private fun watchComfortName(level: TransferComfort): Int = when (level) {
+internal fun watchComfortName(level: TransferComfort): Int = when (level) {
     TransferComfort.Relaxed -> R.string.comfort_relaxed
     TransferComfort.Normal -> R.string.comfort_normal
     TransferComfort.Risky -> R.string.comfort_risky

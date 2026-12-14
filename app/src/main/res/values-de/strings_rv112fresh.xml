@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv112_fresh_short_seconds">vor %1$d s</string>
+    <string name="rv112_fresh_short_minutes">vor %1$d min</string>
+    <plurals name="rv112_fresh_head_seconds">
+        <item quantity="one">Stand vor %d Sekunde</item>
+        <item quantity="other">Stand vor %d Sekunden</item>
+    </plurals>
+    <plurals name="rv112_fresh_head_minutes">
+        <item quantity="one">Stand vor %d Minute</item>
+        <item quantity="other">Stand vor %d Minuten</item>
+    </plurals>
+    <string name="rv112_fresh_head_loading">lädt</string>
+</resources>

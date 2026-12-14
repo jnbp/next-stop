@@ -206,12 +206,3 @@ fun rowTopsOf(heights: FloatArray, gap: Float): FloatArray {
     }
     return tops
 }
-
-/**
- * Whether the header of a place tile puts its travel time under the title rather than beside
- * it (#99): the title has priority. Beside it only where the whole title ([titleWidth], at
- * its natural width), the [gap] and the time ([timeWidth]) fit into [maxWidth] (all pixels,
- * the title's width counted after its glyph); no time (0) never moves anything.
- */
-fun tileTimeBelowTitle(titleWidth: Int, timeWidth: Int, gap: Int, maxWidth: Int): Boolean =
-    timeWidth > 0 && titleWidth + gap + timeWidth > maxWidth

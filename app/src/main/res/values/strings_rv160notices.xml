@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="rv160_disruptions">
+        <item quantity="one">%d disruption</item>
+        <item quantity="other">%d disruptions</item>
+    </plurals>
+    <plurals name="rv160_notices">
+        <item quantity="one">%d notice</item>
+        <item quantity="other">%d notices</item>
+    </plurals>
+    <string name="rv160_flag_disruption">Disruption</string>
+    <string name="rv160_flag_notice">Notice</string>
+    <string name="rv160_flag_open">Show the notice of this ride</string>
+    <string name="rv160_flag_jump">Show the notice at the ride where it is told</string>
+    <string name="rv160_summary_jump">Go to the ride with the notice</string>
+    <string name="rv160_kw_replacement">Replacement service</string>
+    <string name="rv160_kw_cancellations">Cancellations</string>
+    <string name="rv160_kw_detour">Diversion</string>
+    <string name="rv160_kw_closure">Closure</string>
+    <string name="rv160_kw_delays">Delays</string>
+    <string name="rv160_kw_construction">Engineering works</string>
+    <string name="rv160_kw_emergency">Emergency services</string>
+    <string name="rv160_kw_strike">Strike</string>
+    <string name="rv160_kw_lift">Lift</string>
+</resources>

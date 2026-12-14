@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv124 review: the age in the head of Plan B where the head is narrow (large text): the number and unit alone. -->
+    <string name="rv124_age_short_seconds">%1$d s</string>
+    <string name="rv124_age_short_minutes">%1$d min</string>
+</resources>

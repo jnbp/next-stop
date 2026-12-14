@@ -40,6 +40,7 @@ internal fun StatsResetGroup() {
                 .fillMaxWidth()
                 .clip(groupShape(0, 0))
                 .background(AppColors.Card)
+                .settingAnchor(stringResource(R.string.r6_stats_reset_title))
                 .clickable(role = Role.Button) { asking = true }
                 .defaultMinSize(minHeight = 56.dp)
                 .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),

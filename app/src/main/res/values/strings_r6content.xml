@@ -8,7 +8,7 @@
     <string name="r6c_pickers_folded">Folded</string>
     <string name="r6c_pickers_all">All open</string>
     <string name="r6c_pickers_next">Next only</string>
-    <string name="r6c_pickers_folded_text">Every change offers the choice as a small link; it opens on a tap.</string>
+    <string name="r6c_pickers_folded_text">Default. Plan B and the choice at every change stay folded until you tap them.</string>
     <string name="r6c_pickers_all_text">The choice is open at every change. In the live trip its departures are loaded for one change at a time (the next one); a tap on another change loads them there.</string>
     <string name="r6c_pickers_next_text">The choice at the next change that matters opens by itself (in the connection details: the first change); you can fold it. The others open on a tap.</string>
     <string name="r6c_faster_preview">Preview</string>

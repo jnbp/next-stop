@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.ui.companion
 
+import io.github.jnbp.nextstop.data.transferComfort
+import io.github.jnbp.nextstop.ui.levelNameRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -229,6 +231,9 @@ internal class CompanionMenu(
 @Composable
 internal fun CompanionMoreButton(menu: CompanionMenu, solid: Boolean, size: Dp = 48.dp) {
     var open by remember { mutableStateOf(false) }
+    // rv81: "Wo bin ich?" (see TripProgressSheet).
+    var progress by remember { mutableStateOf(false) }
+    if (progress) TripProgressSheet(onDismiss = { progress = false })
     Box {
         RoundButton(
             glyph = Glyph.More,
@@ -268,6 +273,14 @@ internal fun CompanionMoreButton(menu: CompanionMenu, solid: Boolean, size: Dp =
                     },
                 )
             }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.rv81_where_am_i)) },
+                leadingIcon = { io.github.jnbp.nextstop.ui.GlyphIcon(Glyph.Pin, color = AppColors.Ink, size = 20.dp) },
+                onClick = {
+                    open = false
+                    progress = true
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.trip_end_action), color = AppColors.DelayRed, fontWeight = FontWeight.SemiBold) },
                 leadingIcon = { io.github.jnbp.nextstop.ui.GlyphIcon(Glyph.Close, color = AppColors.DelayRed, size = 20.dp) },
@@ -360,6 +373,8 @@ internal fun CompanionHero(
     wake: WakeChipState?,
     progress: Boolean,
     modifier: Modifier = Modifier,
+    /** r65: the small line under the arrival on board ("laut GPS ca. 17:06"), see etaExtra. */
+    etaExtra: io.github.jnbp.nextstop.data.EtaExtra? = null,
 ) {
     val step = model.step
     val ride = model.ride
@@ -368,7 +383,7 @@ internal fun CompanionHero(
     // Before boarding a ride that leads to a change: where to board it, in a few words.
     val boarding = step.leg?.takeIf { step.kind == StepKind.Board }
     val boardingNext = boarding?.let { rideAfter(journey, it) }
-    val carriagePosition = if (boarding != null && boardingNext != null) shortCarriagePosition(boarding, boardingNext) else null
+    val carriagePosition = if (boarding != null && boardingNext != null) shortCarriagePosition(boarding, boardingNext, walkBetween(journey, boarding)) else null
     val carriage = carriagePosition?.let { carriageText(context, it) }
     // On board before a change: the same platform.
     val gettingOff = step.leg?.takeIf { step.kind == StepKind.GetOff }
@@ -388,13 +403,25 @@ internal fun CompanionHero(
     val change = model.change?.takeIf { where == io.github.jnbp.nextstop.ui.HeroWhere.Change && ride != null && it.arriving === ride.leg }
     val changePart = change?.let {
         val where = platformLabel(it.next.departurePlatform, it.next.product) ?: it.next.from.plainStopName()
-        // In words, not an arrow (#154): where the connection leaves and the minutes to change.
-        stringResource(R.string.r6c_next_change, where, stringResource(R.string.companion_minutes, it.time.minutes.coerceAtLeast(0)))
+        // In words, not an arrow (#154): where the connection leaves and the minutes to change;
+        // "zu spät" where it cannot be made, as the change card says (one verdict, rv75).
+        val minutes = io.github.jnbp.nextstop.data.changeMinutesShown(it.time)
+        stringResource(
+            R.string.r6c_next_change,
+            where,
+            if (minutes != null) stringResource(R.string.companion_minutes, minutes) else stringResource(R.string.companion_reach_late),
+        )
     }
     // Getting off a long ride: its clock time is in the lime counter itself now (#148).
     val longRide: String? = null
     val standing = model.standingMinutes?.let { stringResource(R.string.companion_source_standing, it) }
-    val subline = heroSubline(listOf(standing, longRide, boardPart, carriage, samePlatform, changePart))
+    // rv103: "Take S25 → Teltow Stadt" on one line, "from Tegel" heading the line below (see heroBoardSplit).
+    val names = remember(journey) { io.github.jnbp.nextstop.data.railwayNamesOf(journey) }
+    val boardParts = io.github.jnbp.nextstop.ui.heroBoardParts(step, names)
+    val boardSpoken = io.github.jnbp.nextstop.ui.heroBoardParts(step, names, spoken = true)
+    // rv103 review: split, the rest of the line stays whole and a long stop name gives way ("from Frankfurt (Ma… · Platform 2").
+    val sublineRest = heroSubline(listOf(standing, longRide, boardPart, carriage, samePlatform, changePart))
+    val subline = heroSubline(listOf(boardParts?.second, sublineRest))
     val showProgress = progress && ride != null && ride.onBoard && ride.stops.size >= 2
     Column(
         modifier = modifier
@@ -413,30 +440,39 @@ internal fun CompanionHero(
         ) {
             MinutePill(step = step, now = now)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                FadeSwap(target = stepLabel(step, remember(journey) { io.github.jnbp.nextstop.data.railwayNamesOf(journey) })) { label ->
+                val spokenLabel = boardSpoken?.first ?: stepLabel(step, names, spoken = true)
+                FadeSwap(target = boardParts?.first ?: stepLabel(step, names)) { label ->
                     Text(
                         text = label,
+                        modifier = Modifier.semantics { contentDescription = spokenLabel },
                         color = AppColors.OnBlue,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 18.sp,
                         lineHeight = 22.sp,
-                        maxLines = 2,
+                        // rv103: split, one line (a long direction is cut), so the box keeps to two with the line below.
+                        maxLines = if (boardParts != null) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // The one line below it: where to board with the small drawn train (#89), what
+                // The line below it (two at most): where to board with the small drawn train (#89), what
                 // else matters now, and the wake-up alarm as a chip of its own at the end (#64).
                 if (subline.isNotEmpty() || wake != null) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (boarding != null && carriagePosition != null) CarriageMark(boarding, carriagePosition)
-                        FadeSwap(target = subline, modifier = Modifier.weight(1f, fill = false)) { line ->
-                            if (line.isNotEmpty()) {
+                        FadeSwap(target = HeroSubline(boardParts?.second, sublineRest), modifier = Modifier.weight(1f, fill = false)) { parts ->
+                            val line = heroSubline(listOf(parts.head, parts.rest))
+                            if (parts.head != null) {
+                                HeroSplitSubline(parts.head, parts.rest)
+                            } else if (line.isNotEmpty()) {
+                                // rv99: two lines, so "Same platform – change right here to the S8" is read whole.
+                                // rv103: where it heads with "from Tegel" (see heroBoardSplit) one line, HeroSplitSubline.
                                 Text(
                                     text = line,
                                     color = AppColors.OnBlue.copy(alpha = 0.85f),
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
-                                    maxLines = 1,
+                                    lineHeight = 16.sp,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -444,6 +480,9 @@ internal fun CompanionHero(
                         if (wake != null) WakeChip(wake)
                     }
                 }
+                // Only while getting off is the step: the arrival it speaks of. rv139: the main time
+                // (the countdown's) first, the GPS estimate after it (see LiveArrivalLine).
+                io.github.jnbp.nextstop.ui.LiveArrivalLine(step, etaExtra)
             }
         }
         if (showProgress && ride != null) {
@@ -455,6 +494,42 @@ internal fun CompanionHero(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
                     .height(12.dp),
+            )
+        }
+    }
+}
+
+/** rv103 review: the line under the step in the blue box: [head] ("from Tegel") where the step splits (see heroBoardSplit), and the rest. */
+internal data class HeroSubline(val head: String?, val rest: String)
+
+/**
+ * rv103 review: the line under a split step to board, on one line: "from Tegel", then the rest
+ * (platform, carriage). The rest is measured first and keeps its room; a long stop name is cut
+ * instead, so the platform is never the part that goes.
+ */
+@Composable
+private fun HeroSplitSubline(head: String, rest: String) {
+    val color = AppColors.OnBlue.copy(alpha = 0.85f)
+    Row {
+        Text(
+            text = head,
+            modifier = Modifier.weight(1f, fill = false),
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            lineHeight = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (rest.isNotEmpty()) {
+            Text(
+                text = heroSublineTail(rest),
+                color = color,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -629,14 +704,27 @@ internal fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** The chip of a change: "safe · 13 min" in green, "tight · 3 min" in amber, "too late" in red. */
+/**
+ * The words of a change in reach: "Normal · 8′" with its level word (rv103), or (rv130) only
+ * "8′ zum Umsteigen" while the levels are no choice of the user (see LocalLevelsShown).
+ */
+@Composable
+internal fun reachText(change: io.github.jnbp.nextstop.ui.TripChange, minutes: Long): String =
+    // rv130 review: "Knapp" and "Sprint" warn without the choice too (see levelWordShown).
+    if (io.github.jnbp.nextstop.ui.levelWordShown(transferComfort(change.time.tightness), io.github.jnbp.nextstop.ui.LocalLevelsShown.current)) {
+        stringResource(R.string.rv103_reach_level, stringResource(levelNameRes(transferComfort(change.time.tightness))), minutes)
+    } else {
+        stringResource(R.string.rv130_reach_minutes, minutes)
+    }
+
+/** The chip of a change: "Normal · 13′" in green, "Tight · 3′" in amber (rv103: the level words), "too late" in red. */
 @Composable
 internal fun ReachChip(change: io.github.jnbp.nextstop.ui.TripChange) {
     val reach = changeReach(change.time)
     val minutes = change.time.minutes.coerceAtLeast(0)
     val (ground, ink, text) = when (reach) {
-        ChangeReach.Safe -> Triple(AppColors.CalmContainer, AppColors.CalmInk, stringResource(R.string.companion_reach_safe, minutes))
-        ChangeReach.Tight -> Triple(AppColors.AmberContainer, AppColors.AmberInk, stringResource(R.string.companion_reach_tight, minutes))
+        ChangeReach.Safe -> Triple(AppColors.CalmContainer, AppColors.CalmInk, reachText(change, minutes))
+        ChangeReach.Tight -> Triple(AppColors.AmberContainer, AppColors.AmberInk, reachText(change, minutes))
         ChangeReach.Late -> Triple(AppColors.DelayContainer, AppColors.DelayInk, stringResource(R.string.companion_reach_late))
     }
     Text(

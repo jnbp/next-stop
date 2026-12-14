@@ -160,6 +160,7 @@ internal fun MapsHandoffRow(shape: Shape) {
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(stringResource(R.string.r6_handoff_setting_title))
             .clickable(role = Role.Button) { asking = true }
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),

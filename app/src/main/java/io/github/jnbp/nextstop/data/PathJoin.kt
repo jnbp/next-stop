@@ -22,8 +22,8 @@ object PathJoin {
     /** Only so far along a way from its end is looked for where a point lies beside it. */
     const val END_WINDOW_METERS = 250.0
 
-    // Points closer than this are the same point.
-    private const val SAME_METERS = 0.5
+    /** Points closer than this are the same point. */
+    const val SAME_METERS = 0.5
 
     /** Where a point lies beside a way: on its stretch [index] to [index] + 1 at [share], at [point]. */
     class Hit(val index: Int, val share: Double, val point: Point, val meters: Double)

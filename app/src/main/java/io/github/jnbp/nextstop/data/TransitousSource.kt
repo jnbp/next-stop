@@ -137,7 +137,10 @@ class TransitousSource(
         val departure = segment.time("departure") ?: return null
         val arrival = segment.time("arrival") ?: return null
         if (now.isBefore(departure) || now.isAfter(arrival)) return null
-        val shape = decodePolyline(segment.text("polyline") ?: return null, 5)
+        // rv131 review: a vehicle between two stops moves along them, never along a detour of the feed's shape.
+        val shape = decodePolyline(segment.text("polyline") ?: return null, 5).let { raw ->
+            plausibleRidePath(raw, listOf(segment.optJSONObject("from"), segment.optJSONObject("to")).map { it?.let(::placePosition) })
+        }
         if (shape.size < 2) return null
         val total = Duration.between(departure, arrival).toMillis().coerceAtLeast(1)
         fun at(moment: OffsetDateTime): Pair<Double, Double> {
@@ -152,10 +155,11 @@ class TransitousSource(
                 number = null,
                 display = trip.text("displayName"),
                 category = null,
-                longName = null,
+                longName = trip.text("routeLongName"),
                 agency = null,
-            ),
+            ) ?: trip.text("displayName")?.takeIf { !isInternalRunNumber(it.trim()) },
             productKey(mode),
+            motisRapidLetters(tripId, shape.firstOrNull()),
         )
         val product = classifyProduct(productKey(mode), line)
         val path = if (isStraightRoadHop(product, shape)) {
@@ -213,7 +217,8 @@ class TransitousSource(
                 // A bare "Hauptbahnhof" gets the town of the last stop (#85).
                 direction = fullHeadsign(leg.text("headsign"), tripPlaces(trip).lastOrNull()?.text("name")),
                 stops = stopoversOf(tripPlaces(trip), trip.realtime),
-                path = shapeOf(tripId).orEmpty(),
+                // rv131: the whole run, but along its stops in their order (see plausibleRidePath).
+                path = plausibleRidePath(shapeOf(tripId).orEmpty(), tripPlaces(trip).map { placePosition(it) }, cut = false),
                 providerColor = colorOf(leg),
                 providerTextColor = textColorOf(leg),
             )
@@ -388,14 +393,7 @@ class TransitousSource(
 
         logJourneyRequest("transitous", baseUrl + query)
         val root = JSONObject(get(query.toString(), CACHE_PLAN_MILLIS))
-        val list = root.optJSONArray("itineraries") ?: JSONArray()
-        val journeys = (0 until list.length()).mapNotNull { index ->
-            try {
-                journeyOf(list.getJSONObject(index), from, to)
-            } catch (e: Exception) {
-                null
-            }
-        }
+        val journeys = journeysOf(root, from, to)
         return JourneyPage(
             journeys = journeys,
             earlierRef = root.text("previousPageCursor")?.let { replay.write(it) },
@@ -403,10 +401,25 @@ class TransitousSource(
         ).fitting(options)
     }
 
+    /** The journeys of a plan answer of MOTIS ([root]) from [from] to [to]; an itinerary that cannot be read is left out. */
+    private fun journeysOf(root: JSONObject, from: Stop, to: Stop): List<Journey> {
+        val list = root.optJSONArray("itineraries") ?: JSONArray()
+        return (0 until list.length()).mapNotNull { index ->
+            try {
+                journeyOf(list.getJSONObject(index), from, to)
+            } catch (e: Exception) {
+                null
+            }
+        }
+    }
+
+    /** rv131: the journeys of the plan answer [text] (tests: synthetic answers in MOTIS's shape). */
+    internal fun journeysOfPlan(text: String, from: Stop, to: Stop): List<Journey> = journeysOf(JSONObject(text), from, to)
+
     private fun journeyOf(itinerary: JSONObject, from: Stop, to: Stop): Journey? {
         val list = itinerary.optJSONArray("legs") ?: return null
         val legs = (0 until list.length()).map { index ->
-            val item = list.getJSONObject(index)
+            val item = withInferredMode(list.getJSONObject(index))
             legOf(item, if (index == 0) from else null, if (index == list.length() - 1) to else null) ?: return null
         }
         if (legs.isEmpty()) return null
@@ -423,10 +436,13 @@ class TransitousSource(
         val toJson = item.optJSONObject("to") ?: return null
         val fromPlace = endPlace(fromJson, start)
         val toPlace = endPlace(toJson, end)
-        val plannedDeparture = item.time("scheduledStartTime")
-        val plannedArrival = item.time("scheduledEndTime")
-        val departure = item.time("startTime") ?: plannedDeparture ?: return null
-        val arrival = item.time("endTime") ?: plannedArrival ?: return null
+        // The ends of a leg in the local time of the stop each lies at.
+        val fromZone = item.optJSONObject("from")?.text("tz")
+        val toZone = item.optJSONObject("to")?.text("tz")
+        val plannedDeparture = item.time("scheduledStartTime", fromZone)
+        val plannedArrival = item.time("scheduledEndTime", toZone)
+        val departure = item.time("startTime", fromZone) ?: plannedDeparture ?: return null
+        val arrival = item.time("endTime", toZone) ?: plannedArrival ?: return null
         val realtime = item.optBoolean("realTime", false)
         val shape = item.optJSONObject("legGeometry")?.let { geometry ->
             val points = geometry.text("points")
@@ -437,6 +453,7 @@ class TransitousSource(
         if (!walking) noteColor(item, fromJson)
         return Leg(
             line = if (walking) null else lineName(item),
+            trainNumber = if (walking) null else item.text("tripShortName"),
             product = if (walking) "" else productOf(item),
             walking = walking,
             from = fromPlace.name,
@@ -450,9 +467,14 @@ class TransitousSource(
             plannedDeparturePlatform = fromJson.text("scheduledTrack"),
             plannedArrivalPlatform = toJson.text("scheduledTrack"),
             direction = fullHeadsign(item.text("headsign"), item.optJSONObject("tripTo")?.text("name")),
-            cancelled = item.optBoolean("cancelled", false),
+            cancelled = planLegCancelled(item, walking),
             realtime = realtime,
-            path = if (walking && shape.isEmpty()) straightWay(fromPlace, toPlace) else shape,
+            path = if (walking) {
+                shape.ifEmpty { straightWay(fromPlace, toPlace) }
+            } else {
+                // rv131: never a way that runs off far beyond its stops (see plausibleRidePath).
+                plausibleRidePath(shape, places.map { placePosition(it) })
+            },
             fromPlace = fromPlace,
             toPlace = toPlace,
             // The alerts of the ride, and those of the stops it is boarded and left at (MOTIS
@@ -461,7 +483,7 @@ class TransitousSource(
                 warningsOf(item.optJSONArray("alerts"))
             } else {
                 (warningsOf(item.optJSONArray("alerts")) + placeWarnings(fromJson, fromPlace) + placeWarnings(toJson, toPlace))
-                    .distinctBy { it.summary to it.text }
+                    .distinctBy { Triple(it.summary, it.text, it.original) }
             },
             stopovers = stopoversOf(places, realtime),
             tripId = if (walking) null else tripId,
@@ -586,13 +608,17 @@ class TransitousSource(
         val path = if (polylines) {
             val shape = shapeOf(tripId).orEmpty()
             // Cut between the very calls of the ride: a ring line passes its stops more than once (see TripMatch).
-            TripMatch.cutBetween(shape, places.map { placePosition(it) }, board, alight)
-                ?: cutPath(shape, fromPlace.position, toPlace.position)
+            plausibleRidePath(
+                TripMatch.cutBetween(shape, places.map { placePosition(it) }, board, alight)
+                    ?: cutPath(shape, fromPlace.position, toPlace.position),
+                places.subList(board, alight + 1).map { placePosition(it) },
+            )
         } else {
             emptyList()
         }
         return Leg(
             line = lineName(leg),
+            trainNumber = leg.text("tripShortName"),
             product = productOf(leg),
             walking = false,
             from = fromPlace.name,
@@ -615,7 +641,7 @@ class TransitousSource(
             warnings = (
                 trip.legs.flatMap { warningsOf(it.optJSONArray("alerts")) } +
                     placeWarnings(boardJson, fromPlace) + placeWarnings(alightJson, toPlace)
-                ).distinctBy { it.summary to it.text },
+                ).distinctBy { Triple(it.summary, it.text, it.original) },
             stopovers = stopoversOf(places.subList(board, alight + 1), trip.realtime),
             tripId = tripId,
             providerColor = colorOf(leg),
@@ -657,14 +683,16 @@ class TransitousSource(
             ),
         )
         val list = root.optJSONArray("legs") ?: throw IOException("no trip")
-        val legs = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+        val legs = (0 until list.length()).mapNotNull { list.optJSONObject(it)?.let(::withInferredMode) }
         if (detailed) {
             val shape = legs.flatMap { leg ->
                 val geometry = leg.optJSONObject("legGeometry")
                 val points = geometry?.text("points")
                 if (geometry == null || points == null) emptyList() else decodeGeometry(points, geometry, leg.optJSONObject("from"))
             }
-            if (shape.isNotEmpty()) keepShape(tripId, shape)
+            // rv131 review (Warsaw): the way kept is the one along the run's stops (see plausibleRidePath), so
+            // every user of it (the course, the live trip, the watch's route, a track lent) draws no detour.
+            if (shape.isNotEmpty()) keepShape(tripId, plausibleRidePath(shape, tripPlaces(TripAnswer(legs)).map { placePosition(it) }, cut = false))
         }
         return TripAnswer(legs)
     }
@@ -806,7 +834,8 @@ class TransitousSource(
                 latitude = latitude,
                 longitude = longitude,
                 distanceMeters = near?.let { distanceMeters(it, latitude to longitude).toInt() },
-                products = modesOf(item.optJSONArray("modes")),
+                // rv99: as the sign of its own name says (see signedProducts).
+                products = signedProducts(label, modesOf(item.optJSONArray("modes"))),
                 kind = kind,
                 postcode = item.text("zip"),
                 areas = areaNames(item.optJSONArray("areas")),
@@ -929,11 +958,20 @@ class TransitousSource(
 
     private fun get(path: String, keepMillis: Long): String {
         cache.get(path, keepMillis, System.currentTimeMillis())?.let { return it }
+        // rv82: the same request on its way already is not sent twice (see InFlight); its answer is then in the cache too.
+        return inFlight.get(path) { cache.get(path, keepMillis, System.currentTimeMillis()) ?: fetch(path, keepMillis) }
+    }
+
+    // Requests on their way, by path (see InFlight).
+    private val inFlight = InFlight<String>()
+
+    private fun fetch(path: String, keepMillis: Long): String {
         val started = System.nanoTime()
         val connection = URL(baseUrl + path).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 25_000
+            connection.connectTimeout = SourcePolicy.CONNECT_MILLIS
+            // A journey search may take MOTIS long; everything else answers within seconds or not at all.
+            connection.readTimeout = if (path.startsWith("/api/v") && "/plan?" in path) SourcePolicy.JOURNEY_READ_MILLIS else SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("User-Agent", userAgent)
             val code = connection.responseCode
@@ -1052,7 +1090,10 @@ private fun textColorOf(item: JSONObject): Int? =
 private fun isStreetMode(mode: String?): Boolean =
     mode in setOf("WALK", "BIKE", "RENTAL", "CAR", "CAR_PARKING", "CAR_DROPOFF", "FLEX", "HGV")
 
-/** The name of the line of a leg, a stop time or a trip (see [composeLineName]). */
+/**
+ * The name of the line of a leg, a stop time or a trip (see [composeLineName]); an S- or U-Bahn
+ * by its number alone gets its letter only in the countries that write it so (rv131, see motisRapidLetters).
+ */
 private fun lineName(item: JSONObject): String? = rapidLineName(composeLineName(
     mode = item.text("mode"),
     route = item.text("routeShortName"),
@@ -1061,7 +1102,11 @@ private fun lineName(item: JSONObject): String? = rapidLineName(composeLineName(
     category = item.optJSONObject("category")?.text("shortName"),
     longName = item.text("routeLongName"),
     agency = item.text("agencyName"),
-), productKey(item.text("mode") ?: ""))
+), productKey(item.text("mode") ?: ""), motisRapidLetters(item.text("tripId"), itemPlace(item)))
+
+// Where a leg starts, or where a stop time is: for the way lines are written there (see motisRapidLetters).
+private fun itemPlace(item: JSONObject): Pair<Double, Double>? =
+    (item.optJSONObject("from") ?: item.optJSONObject("place"))?.let { placePosition(it) }
 
 /**
  * The alerts MOTIS puts on [place] (a stop of a ride: a lift, an entrance, a stop that moved),
@@ -1085,12 +1130,17 @@ private fun warningsOf(alerts: JSONArray?): List<Warning> {
         if (summary.isEmpty() && text.isEmpty()) {
             null
         } else {
-            Warning(
-                summary = summary,
-                text = if (text == summary) "" else text,
-                validFrom = period?.time("start"),
-                validUntil = period?.time("end"),
-                links = if (url == null) emptyList() else listOf(NoticeLink(NoticeLinkKind.More, url)),
+            // r45fb: an alert of a railway abroad in the app's language (see inAppLanguage).
+            AppLanguage.localized(
+                Warning(
+                    summary = summary,
+                    text = if (text == summary) "" else text,
+                    validFrom = period?.time("start"),
+                    validUntil = period?.time("end"),
+                    links = if (url == null) emptyList() else listOf(NoticeLink(NoticeLinkKind.More, url)),
+                    // rv160: the alert's own type (GTFS-RT effect, else its severity), see alertEffectLabel.
+                    sourceLabel = alertEffectLabel(alert.text("effect"), alert.text("severityLevel")),
+                ),
             )
         }
     }.distinct()
@@ -1229,26 +1279,50 @@ private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").re
 private fun isoTime(time: OffsetDateTime): String = time.withNano(0).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
 // org.json gives the text "null" for JSON null and fails on missing keys; these return a real null.
-private fun JSONObject.text(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+// rv162: a value a feed writes for nothing ("?", "-") counts as none (see isPlaceholderText).
+private fun JSONObject.text(key: String): String? =
+    if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() && !isPlaceholderText(it) }
+
+/**
+ * rv162: [item] (a leg of MOTIS) with the mode it most likely has where it came as OTHER (see
+ * inferredOtherMode): a night train Berlin to Munich came so, without any name.
+ */
+private fun withInferredMode(item: JSONObject): JSONObject {
+    if (item.text("mode") != "OTHER") return item
+    val from = item.optJSONObject("from")
+    val to = item.optJSONObject("to")
+    val start = item.text("scheduledStartTime") ?: item.text("startTime")
+    val end = item.text("scheduledEndTime") ?: item.text("endTime")
+    val seconds = item.optLong("duration", -1L).takeIf { it >= 0 }
+        ?: runCatching { OffsetDateTime.parse(end).toEpochSecond() - OffsetDateTime.parse(start).toEpochSecond() }.getOrDefault(0L)
+    val mode = inferredOtherMode(placeModes(from), placeModes(to), from?.text("name"), to?.text("name"), seconds) ?: return item
+    return item.put("mode", mode)
+}
+
+private fun placeModes(place: JSONObject?): List<String> {
+    val modes = place?.optJSONArray("modes") ?: return emptyList()
+    return (0 until modes.length()).mapNotNull { modes.optString(it).takeIf { mode -> mode.isNotEmpty() } }
+}
 
 /** Where a place of a MOTIS trip lies; null without both coordinates. */
 private fun placePosition(place: JSONObject): Pair<Double, Double>? {
     val latitude = place.number("lat") ?: return null
     val longitude = place.number("lon") ?: return null
+    // The zone MOTIS names for the place, kept for the time picker (see StopZones).
+    place.text("tz")?.let { StopZones.learn(latitude, longitude, it) }
     return latitude to longitude
 }
 
 private fun JSONObject.number(key: String): Double? =
     if (isNull(key)) null else optDouble(key).takeIf { !it.isNaN() }
 
-/** MOTIS sends times in UTC; the app shows them in the time zone of the device. */
-private fun JSONObject.time(key: String): OffsetDateTime? = text(key)?.let {
-    try {
-        OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).toOffsetDateTime()
-    } catch (e: Exception) {
-        null
-    }
-}
+/**
+ * MOTIS sends times in UTC and, with each place, its time zone ("tz"): a time is kept in the
+ * local time of its stop ([zone], by default that of the place this object is), so the app shows
+ * what the clocks at the stop show (see StopTimeZones.kt); without one, in the device's zone.
+ */
+private fun JSONObject.time(key: String, zone: String? = text("tz")): OffsetDateTime? =
+    text(key)?.let { stopLocalTime(it, zone, ZoneId.systemDefault()) }
 
 // A pinned place is named after what lies within this distance of it.
 private const val NEAREST_PLACE_METERS = 300
@@ -1273,3 +1347,15 @@ private const val CACHE_TRIP_MILLIS = 20_000L
 private const val CACHE_STOPTIMES_MILLIS = 20_000L
 private const val CACHE_VEHICLES_MILLIS = 15_000L
 private const val CACHE_PLACES_MILLIS = 5 * 60_000L
+
+/**
+ * rv131 review (New York, 11.12.: every connection of a night search "Fällt aus" under a chip
+ * "Fahrplan"): whether a leg of a plan answer of MOTIS is cancelled. MOTIS sends "cancelled":true
+ * on walks between two rides too (measured in the captures of 11.12.: 84 walks in New York, walks
+ * in Tokyo, Warsaw and Dresden, never a ride without live data); its flag on a walk is no
+ * cancellation, and one such walk struck the whole connection (Journey.cancelled). Only a ride
+ * is cancelled, as MOTIS says, with or without live data: a run that a realtime feed cancels
+ * without live times of its own comes without "realTime" and must still show "Fällt aus".
+ */
+internal fun planLegCancelled(item: JSONObject, walking: Boolean): Boolean =
+    !walking && item.optBoolean("cancelled", false)

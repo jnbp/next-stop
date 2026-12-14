@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r59_fresh_short_seconds">%1$d s</string>
+    <string name="r59_fresh_short_minutes">%1$d′</string>
+    <string name="r59_fresh_short_now">jetzt</string>
+    <string name="r59_fresh_short_updating">…</string>
+</resources>

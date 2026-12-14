@@ -312,7 +312,7 @@ private fun ColumnScope.ShareChoice(
  * one line of [text]. The [primary] card is tinted and marked "Recommended". A card that is not
  * [enabled] stays visible, faded, and does nothing. It settles in as item [index] of the sheet.
  * The sheets of the Live-Fahrt bar (#217) use the same card, with a [trailing] switch where the
- * entry is one, and its [role].
+ * entry is one, and its [role]. With [wholeText] the text shows in full, on as many lines as it needs.
  */
 @Composable
 internal fun ShareOptionCard(
@@ -325,6 +325,7 @@ internal fun ShareOptionCard(
     onClick: () -> Unit,
     role: Role = Role.Button,
     trailing: (@Composable () -> Unit)? = null,
+    wholeText: Boolean = false,
 ) {
     val interactions = remember { MutableInteractionSource() }
     val ink = if (primary) AppColors.OnBlueContainer else AppColors.Ink
@@ -388,7 +389,7 @@ internal fun ShareOptionCard(
                 color = if (primary) AppColors.OnBlueContainer else AppColors.Muted,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                maxLines = 2,
+                maxLines = if (wholeText) Int.MAX_VALUE else 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

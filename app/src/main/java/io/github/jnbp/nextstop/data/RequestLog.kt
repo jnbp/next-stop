@@ -13,8 +13,54 @@ private val PLACE_TEXT = Regex("((?:^|[?&])(?:[A-Za-z]+\\.(?:address|name)|query
  * walking, change time) without the exact places of the user.
  */
 fun loggableRequest(url: String): String =
-    url.replace(PLACE_TEXT, "$1…")
+    redactKeys(url).replace(PLACE_TEXT, "$1…")
         .replace(LONG_NUMBER, "$1")
+
+// Parameters of an address that carry an access key (the accessId of HAFAS ReST, tokens, API keys).
+private val KEY_PARAMETER = Regex(
+    "(?i)((?:^|[?&;\\s])[a-z_]*(?:key|token|secret|password|passwd|accessid|aid|clientid|client_id|auth|authorization)=)[^&\\s]*",
+)
+
+/**
+ * [text] with the value of every key parameter in it ("accessId=…", "token=…") replaced by
+ * "[key]": a key never goes into the log, a report or a window, whoever builds the line.
+ */
+fun redactKeys(text: String): String = if (text.indexOf('=') < 0) text else text.replace(KEY_PARAMETER, "$1[key]")
+
+/**
+ * The access keys in use, so that no line of the log can hold one (see DiagLog.record): a
+ * failure of a connection may name its whole address. Told by the settings as they are read
+ * (see AppPrefs.sourceChoice); the values stay in memory only.
+ */
+object LogSecrets {
+    // Shorter values would replace ordinary words.
+    private const val MIN_LENGTH = 6
+
+    @Volatile
+    private var secrets: List<String> = emptyList()
+
+    /** Remembers [secret] as a value to keep out of the log; blank and very short ones are ignored. */
+    fun note(secret: String) {
+        val value = secret.trim()
+        if (value.length < MIN_LENGTH || value in secrets) return
+        // Also as an address spells it ("+" and "%2B" for a blank and a plus sign).
+        val encoded = java.net.URLEncoder.encode(value, "UTF-8")
+        val forms = listOf(value, encoded, encoded.replace("+", "%20")).distinct()
+        synchronized(this) { if (value !in secrets) secrets = secrets + forms.filter { it !in secrets } }
+    }
+
+    /** [text] without the noted secrets and without the value of any key parameter. */
+    fun scrub(text: String): String {
+        var out = text
+        for (secret in secrets) if (out.contains(secret)) out = out.replace(secret, "[key]")
+        return redactKeys(out)
+    }
+
+    /** Forgets every secret; for tests. */
+    internal fun clear() {
+        secrets = emptyList()
+    }
+}
 
 /** Writes a journey request to the log under the tag "Routing" (see [loggableRequest]); verbose recording only. */
 fun logJourneyRequest(provider: String, url: String) {

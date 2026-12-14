@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv79: die Termin-Kachel, während der Weg gesucht wird, und wenn keiner gefunden wurde. -->
+    <string name="rv79_leave_searching">Suche …</string>
+    <string name="rv79_leave_open">Verbindungen ansehen</string>
+    <string name="rv79_leave_open_spoken">Keine Verbindung rechtzeitig gefunden. Verbindungen ansehen</string>
+</resources>

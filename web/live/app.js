@@ -24,6 +24,7 @@ const {
   ageText, freshness, freshnessText, clock, delayText, delayLevel, readLinkFragment, pickLanguage, linkLanguage,
   LIVE_GRID, gridPosition, linkClock, linkTimes, linkStops, readLinkStops, readLinkDestination, linkTrim, linkText,
   linkItem, linkString, LINK_PROVIDERS, LINK_PROVIDER_CODES,
+  findableRide, departuresUrl, matchDeparture, confirmsRide,
   counterText, progressSegments, sheetRest, sheetClamp, sheetDragMode, appIntentUrl, PLAY_URL,
 } = core;
 
@@ -77,6 +78,8 @@ function parseFragment(hash) {
  */
 async function readFragment(hash) {
   const link = await readLinkFragment(hash);
+  // v4 is a format of route links only.
+  if (link.version > 3) throw new Error('version');
   let raw;
   try {
     raw = JSON.parse(link.text);
@@ -537,10 +540,50 @@ function tripState(legs, now) {
   return Object.assign(base, { phase: 'wait', leg: last, pos: last.from.pos });
 }
 
+/**
+ * Whether the page can ask for live data of [leg]: a ride with a trip, or (rv96) one without a
+ * trip that it can look for at the BVG by its stop, minute and line (findableRide, as the route page).
+ */
+function askable(leg) {
+  return !leg.walk && (!!(leg.trip && leg.provider) || findableRide(leg));
+}
+
+/**
+ * rv96: the live data of [leg], asked with [get] (an address to its parsed JSON; throws on an
+ * error). A ride without a trip is first looked for among the departures of its stop
+ * (matchDeparture) and kept only once its trip runs from there to where the ride is left
+ * (confirmsRide); otherwise it is marked unfindable and not asked again. Null without data.
+ */
+async function fetchRideData(leg, get) {
+  if (!leg.trip) {
+    if (!findableRide(leg)) return null;
+    const trip = matchDeparture(await get(departuresUrl(leg)), leg);
+    if (!trip) {
+      leg.unfindable = true;
+      return null;
+    }
+    leg.trip = trip;
+    leg.provider = 'bvg';
+    leg.found = true;
+  }
+  const json = await get(tripUrl(leg));
+  const data = leg.provider === 'tr' ? parseTransitousTrip(json) : parseBvgTrip(json);
+  if (leg.found && !leg.confirmed) {
+    if (!confirmsRide(data, leg)) {
+      leg.trip = null;
+      leg.provider = null;
+      leg.unfindable = true;
+      return null;
+    }
+    leg.confirmed = true;
+  }
+  return data;
+}
+
 /** Which legs to ask for live data at [now]: rides not over yet that start within the look-ahead. */
 function legsToPoll(journey, legs, now) {
   return legs
-    .filter((l) => !l.walk && journey.legs[l.index].trip && journey.legs[l.index].provider)
+    .filter((l) => !l.walk && askable(journey.legs[l.index]))
     .filter((l) => l.arr > now - 2 * 60000 && l.dep < now + LOOKAHEAD_MS)
     .map((l) => l.index);
 }
@@ -973,7 +1016,7 @@ const TEXTS = {
     barNow: (t) => 'jetzt ' + t,
     barEnd: 'Ziel',
     openApp: 'In Next Stop öffnen',
-    getApp: 'Bald bei Google Play',
+    getApp: 'Bei Google Play laden',
     appLine: 'Next Stop: Fahrten planen, live verfolgen und teilen. Open Source, ohne Tracking.',
     nextStopBox: (s) => 'Nächster Halt: ' + s,
     linkExpired: 'Link abgelaufen',
@@ -1062,7 +1105,7 @@ const TEXTS = {
     barNow: (t) => 'now ' + t,
     barEnd: 'End',
     openApp: 'Open in Next Stop',
-    getApp: 'Coming soon to Google Play',
+    getApp: 'Get it on Google Play',
     appLine: 'Next Stop: plan, follow and share trips. Open source, no tracking.',
     nextStopBox: (s) => 'Next stop: ' + s,
     linkExpired: 'Link expired',
@@ -1091,7 +1134,7 @@ if (typeof module !== 'undefined' && module.exports) {
     freshnessText, pollDelay, timelineModel, lineColor, inkOn, guessProduct, distance, EXPIRY_MS, POLL_MS,
     textNumber, rollsUp, lineLength, snakeFeatures, easeOutCubic, confettiPieces, confettiAt, CONFETTI_SECONDS,
     CONFETTI_COUNT, ROUTE_DRAW_MS, heroModel, arrivalHero, nowLine, nextStepLine, heroShowsClock, HERO_CLOCK_FROM_MINUTES, platformLabel, progressSegments, counterText, sheetRest, sheetClamp,
-    sheetDragMode, appIntentUrl, PLAY_URL,
+    sheetDragMode, appIntentUrl, PLAY_URL, askable, fetchRideData, findableRide, departuresUrl, matchDeparture, confirmsRide,
   };
 }
 
@@ -1118,6 +1161,7 @@ if (typeof document !== 'undefined') {
     $('grabber').setAttribute('aria-label', T.expand);
     $('app-line').textContent = T.appLine;
     $('get-app-label').textContent = T.getApp;
+    $('get-app').href = PLAY_URL;
     if (/Android/i.test(navigator.userAgent)) {
       // The app opens if it is installed; otherwise the store page.
       const open = $('open-app');
@@ -1160,7 +1204,7 @@ if (typeof document !== 'undefined') {
       const failures = {};
       const open = new Map(); // leg index -> opened (true) or closed (false) by the user
       const showAll = new Set(); // legs whose stops are all shown
-      const pollable = journey.legs.some((l) => !l.walk && l.trip && l.provider);
+      const pollable = journey.legs.some(askable);
       let lastOk = null;
       let lastFail = null;
       let legs = computeLegs(journey, live);
@@ -1777,11 +1821,16 @@ if (typeof document !== 'undefined') {
             headers: { Accept: 'application/json' },
             referrerPolicy: 'strict-origin-when-cross-origin',
           };
-          const response = await (demo ? demo.fetch(tripUrl(leg), options) : fetch(tripUrl(leg), options));
-          if (response.status === 429) throw new Error('rate');
-          if (!response.ok) throw new Error('http ' + response.status);
-          const json = await response.json();
-          live[index] = leg.provider === 'tr' ? parseTransitousTrip(json) : parseBvgTrip(json);
+          const get = async (url) => {
+            const response = await (demo ? demo.fetch(url, options) : fetch(url, options));
+            if (response.status === 429) throw new Error('rate');
+            if (!response.ok) throw new Error('http ' + response.status);
+            return response.json();
+          };
+          // rv96: a ride without a trip is looked for at the BVG first (fetchRideData).
+          const data = await fetchRideData(leg, get);
+          if (!data) return false;
+          live[index] = data;
           failures[index] = 0;
           lastOk = nowMs();
           return true;
@@ -1804,7 +1853,7 @@ if (typeof document !== 'undefined') {
           if (state.phase !== 'expired') {
             // At the first load every ride is asked for once, for its way on the map.
             const due = firstPoll
-              ? journey.legs.map((l, i) => i).filter((i) => !journey.legs[i].walk && journey.legs[i].trip && journey.legs[i].provider)
+              ? journey.legs.map((l, i) => i).filter((i) => askable(journey.legs[i]))
               : legsToPoll(journey, legs, now).filter((i) => !(nextPoll[i] > now));
             for (const i of due) await fetchLeg(i); // one after another, gently
           }

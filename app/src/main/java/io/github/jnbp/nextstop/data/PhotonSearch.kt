@@ -67,7 +67,8 @@ class PhotonSearch(private val baseUrl: String = DEFAULT_URL) {
             connection.connectTimeout = 8_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", USER_AGENT)
+            // The app's own User-Agent (name, version, project page as contact) towards the public server.
+            connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             if (code !in 200..299) throw HttpStatusException(code)
             return connection.inputStream.bufferedReader().use { it.readText() }
@@ -78,7 +79,6 @@ class PhotonSearch(private val baseUrl: String = DEFAULT_URL) {
 
     companion object {
         const val DEFAULT_URL = "https://photon.komoot.io"
-        const val USER_AGENT = "NextStop/1.0"
 
         /** Texts shorter than this are not sent to Photon. */
         const val MIN_QUERY = 3
@@ -98,6 +98,9 @@ fun isOsmPlace(place: Stop): Boolean = place.id.startsWith(OSM_ID_PREFIX)
 private val SKIPPED_KEYS = setOf("public_transport", "railway", "boundary", "landuse", "natural", "waterway", "route")
 private val AREA_KEYS = setOf("place", "highway")
 
+// Kinds of highway objects that are stops (see SKIPPED_KEYS): the providers know them better.
+private val SKIPPED_HIGHWAYS = setOf("bus_stop", "platform")
+
 /**
  * The places of a Photon answer (GeoJSON, positions longitude first). A named object that
  * is not a road or an area is a point of interest, with its kind in front of its address
@@ -116,6 +119,9 @@ internal fun parsePhoton(body: String, german: Boolean): List<Stop> {
         val key = p.text("osm_key")
         val value = p.text("osm_value")
         if (key in SKIPPED_KEYS) return@mapNotNull null
+        // r62: a bus stop or platform sign (highway=bus_stop, "S Adlershof" once per direction) is
+        // a stop the providers know better, not an address: it showed as the place "S Adlershof", twice.
+        if (key == "highway" && value in SKIPPED_HIGHWAYS) return@mapNotNull null
         val name = p.text("name")
         val street = p.text("street")
         val number = p.text("housenumber")

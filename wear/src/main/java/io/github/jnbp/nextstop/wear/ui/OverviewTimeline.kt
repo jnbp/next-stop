@@ -1,6 +1,10 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import io.github.jnbp.nextstop.wear.data.ChangeMap
 import io.github.jnbp.nextstop.wear.data.PlanRide
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /*
  * "Time travel" on the overview of the live trip: the list of the whole connection is also a
@@ -76,3 +80,57 @@ fun timelineAt(rows: List<TimelineRow>, centre: Int): TimelineRow? = rows.getOrN
  * list), with a plan to travel through, and not in ambient mode.
  */
 fun timeTravelShown(option: Boolean, hasPlan: Boolean, ambient: Boolean): Boolean = option && hasPlan && !ambient
+
+/**
+ * The row of [rows] where the traveller is now ("You are here", r31wear): the ride [current]
+ * of the plan of [planSize] rides, or the connector before it while [atConnector] (at the stop
+ * or on the way there); from [planSize] on the way to the end, else the arrival. -1 for none.
+ */
+fun hereRow(rows: List<TimelineRow>, current: Int, atConnector: Boolean, planSize: Int): Int {
+    if (rows.isEmpty() || current < 0) return -1
+    if (current >= planSize) {
+        val end = rows.indexOfFirst { it.kind == TimelineKind.EndWalk }
+        return if (end >= 0) end else rows.indexOfFirst { it.kind == TimelineKind.Arrival }
+    }
+    if (atConnector) {
+        val connector = rows.indexOfFirst { it.kind == TimelineKind.Connector && it.ride == current }
+        if (connector >= 0) return connector
+    }
+    return rows.indexOfFirst { it.kind == TimelineKind.Ride && it.ride == current }
+}
+
+/** The list item of the overview that shows [row] of its time line, after the header and [leadItems]; -1 for none (see timelineAt). */
+fun overviewItemOf(row: Int, leadItems: Int): Int = if (row < 0) -1 else row + 1 + leadItems
+
+/**
+ * The chip of the walk of a change on the time line (r43wwalk), as the first and the last walk
+ * have one: [minutes] on foot (or by bike, [cycling]), else [meters] of its way where only that
+ * is known; [map] where the way is known, so a tap opens its map.
+ */
+data class ChangeWalkChip(val minutes: Int, val cycling: Boolean, val map: Boolean, val meters: Int? = null)
+
+/**
+ * The chip of a change with a walk of [walkMinutes] and the way [map] (null where none is
+ * known), as the change card of the live trip counts it: the longer of the minutes and those
+ * of the way drawn. No chip where neither minutes nor a way are known (a change across the
+ * platform, or nothing sent).
+ */
+fun changeWalkChip(walkMinutes: Int, map: ChangeMap?, cycling: Boolean): ChangeWalkChip? {
+    val minutes = maxOf(walkMinutes, map?.minutes ?: 0).coerceAtLeast(0)
+    if (minutes == 0 && map == null) return null
+    val meters = map?.let { it.meters ?: straightMeters(it) }
+    return ChangeWalkChip(minutes, cycling, map != null, meters)
+}
+
+/** The chip of the change to [ride] as the plan says (see changeWalkChip): the phone's minutes of the change where sent. */
+fun planChangeWalkChip(ride: PlanRide): ChangeWalkChip? =
+    changeWalkChip(ride.changeWalk ?: ride.walkBefore, ride.mapBefore, ride.bikeBefore)
+
+// The straight line between the ends of [map] in metres.
+private fun straightMeters(map: ChangeMap): Int {
+    val east = (map.toLongitude - map.fromLongitude) * CHIP_METRES_PER_DEGREE * cos(Math.toRadians((map.fromLatitude + map.toLatitude) / 2))
+    val north = (map.toLatitude - map.fromLatitude) * CHIP_METRES_PER_DEGREE
+    return sqrt(east * east + north * north).roundToInt()
+}
+
+private const val CHIP_METRES_PER_DEGREE = 111_320.0

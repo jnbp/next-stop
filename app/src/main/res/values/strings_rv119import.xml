@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv119: a trip shared by another app (text, calendar entry, ticket PDF), see ui/TripImportFlow.kt. -->
+    <string name="trip_import_title">Import trip</string>
+    <string name="trip_import_reading">Reading the trip…</string>
+    <string name="trip_import_searching">Looking for the connection…</string>
+    <string name="trip_import_from_text">From a text</string>
+    <string name="trip_import_from_calendar">From a calendar entry</string>
+    <string name="trip_import_from_pdf">From a PDF</string>
+    <string name="trip_import_dep">dep %1$s</string>
+    <string name="trip_import_arr">arr %1$s</string>
+    <string name="trip_import_next_day">+%1$d day</string>
+    <string name="trip_import_trains">Trains: %1$s</string>
+    <string name="trip_import_changes">Change at %1$s</string>
+    <string name="trip_import_no_time">No time found: connections from now on</string>
+    <string name="trip_import_match_same">The same train as shared</string>
+    <string name="trip_import_match_same_many">The same trains as shared</string>
+    <string name="trip_import_match_some">Some of the same trains</string>
+    <string name="trip_import_match_closest">The closest matching connection</string>
+    <string name="trip_import_duration">%1$d:%2$02d h</string>
+    <plurals name="trip_import_change_count">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+    <string name="trip_import_direct">direct</string>
+    <string name="trip_import_take">Import</string>
+    <string name="trip_import_live">Start live trip</string>
+    <string name="trip_import_other">Choose another connection</string>
+    <string name="trip_import_manual">Search yourself</string>
+    <string name="trip_import_close">Close</string>
+    <string name="trip_import_nothing_title">No trip recognised</string>
+    <string name="trip_import_nothing_text">Next Stop could not read a connection from it.</string>
+    <string name="trip_import_found">Found: %1$s</string>
+    <string name="trip_import_pdf_encrypted">This PDF is encrypted and cannot be read.</string>
+    <string name="trip_import_pdf_no_text">This PDF has no readable text, perhaps it is a scan.</string>
+    <string name="trip_import_unreadable">The file could not be opened.</string>
+    <string name="trip_import_place_missing">“%1$s” was not found.</string>
+    <string name="trip_import_no_connection">No connection was found for that time.</string>
+    <string name="trip_import_search_failed">The search did not work just now. Try again in a moment.</string>
+    <string name="trip_import_private">What was shared stays on this phone; only the usual connection search goes out.</string>
+    <string name="trip_import_tip">Share text, a calendar entry or a ticket PDF to Next Stop. Also from the search or under “My routes”.</string>
+    <string name="trip_import_tip_close">Got it</string>
+    <string name="trip_import_tip_open">Try it</string>
+    <string name="trip_import_page_text">A ticket PDF or a calendar entry from your files, or the text of a trip pasted below.</string>
+    <string name="trip_import_pick_file">Choose file</string>
+    <string name="trip_import_paste_label">Or paste a text</string>
+    <string name="trip_import_paste_hint">For example: dep 08:15 Berlin Hbf, arr 12:20 Leipzig Hbf, ICE 1001</string>
+    <string name="trip_import_paste">Paste</string>
+    <string name="trip_import_read">Read</string>
+    <!-- rv155: what stands in the way of taking the found connection, and the way on. -->
+    <string name="trip_import_over">This connection already arrived (%1$s at %2$s).</string>
+    <string name="trip_import_later">Find a later connection</string>
+    <string name="trip_import_already_planned">This trip is planned already.</string>
+    <string name="trip_import_open_planned">Open planned trip</string>
+    <string name="trip_import_overlaps">It overlaps your trip on %1$s at %2$s to %3$s.</string>
+    <string name="trip_import_replace">Plan this instead</string>
+    <string name="trip_import_take_too">Plan both</string>
+    <string name="rv169_tip_new">New:</string>
+    <string name="rv169_tip_line">take over trips from other apps</string>
+    <string name="rv169_tip_more">More</string>
+    <string name="rv169_tip_less">Less</string>
+    <string name="rv169_preview_until">to</string>
+</resources>

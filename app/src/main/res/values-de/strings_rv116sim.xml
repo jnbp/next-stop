@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv116: die simulierte Live-Fahrt der Entwickleroptionen (siehe ui/TripSimulationDriver.kt). -->
+<resources>
+    <string name="rv116_sim_title">Simulierte Live-Fahrt</string>
+    <string name="rv116_sim_text">Eine erfundene Fahrt mit Verspätungen nach Drehbuch, um die Live-Fahrt jederzeit zu testen. Nichts geht an einen Anbieter.</string>
+    <string name="rv116_sim_running">Läuft: %1$s</string>
+    <string name="rv116_sim_banner">Simulation</string>
+    <string name="rv116_sim_start">Starten</string>
+    <string name="rv116_sim_end">Beenden</string>
+    <string name="rv116_sim_pause">Anhalten</string>
+    <string name="rv116_sim_resume">Weiter</string>
+    <string name="rv116_sim_next_short">Nächstes</string>
+    <string name="rv116_sim_next">Nächstes Ereignis</string>
+    <string name="rv116_sim_speed">Tempo</string>
+    <string name="rv116_sim_clock">Szenario-Zeit %1$s</string>
+    <string name="rv116_sim_last">Zuletzt: %1$s</string>
+    <string name="rv116_sim_refused">Erst die laufende Fahrt beenden.</string>
+    <string name="rv116_sim_note">Läuft nur, solange die App vorne ist. Die Zeiten stehen auf der Uhr des Telefons.</string>
+    <string name="rv116_sc_berlin">Berlin: Umstieg in Ostkreuz</string>
+    <string name="rv116_sc_berlin_text">S5 ab Alexanderplatz drei Minuten später, der Umstieg in die S9 wird knapp; die S9 ohne Live-Daten.</string>
+    <string name="rv116_sc_punctual">Pünktlich mit Umstieg</string>
+    <string name="rv116_sc_punctual_text">S3 bis Alexanderplatz, weiter mit der U5; die U5 kommt eine Minute früher an.</string>
+    <string name="rv116_sc_wobbly">Verspätung, Umstieg wackelt</string>
+    <string name="rv116_sc_wobbly_text">Die S3 wird später, der Umstieg wird knapp; die U5 wartet zwei Minuten.</string>
+    <string name="rv116_sc_missed">Umstieg verpasst, Plan B</string>
+    <string name="rv116_sc_missed_text">Die S3 fällt neun Minuten zurück, der Umstieg reißt; dann fällt die nächste U5 aus.</string>
+    <string name="rv116_sc_no_live">Keine Live-Daten, GPS-Schätzung</string>
+    <string name="rv116_sc_no_live_text">Nur Fahrplan, während die S3 später fährt; eine unplausible Prognose; die Zeit des Anbieters läuft an Bord ab.</string>
+    <string name="rv116_sc_long">Fernzug mit Zugtyp-Abfrage</string>
+    <string name="rv116_sc_long_text">ICE mit Wagenreihung, Gleiswechsel und zwei Minuten später; weiter mit der S5 nach Ostkreuz.</string>
+    <string name="rv116_sc_night">Nacht, letzte Fahrt</string>
+    <string name="rv116_sc_night_text">Die letzte S3 und U5: der Umstieg reißt, danach fährt nichts mehr.</string>
+    <string name="rv116_ev_delay">Verspätung</string>
+    <string name="rv116_ev_live_missing">Live-Daten weg</string>
+    <string name="rv116_ev_passed">Anbieterzeit vorbei</string>
+    <string name="rv116_ev_implausible">Unplausible Prognose</string>
+    <string name="rv116_ev_change_broken">Umstieg gerissen</string>
+    <string name="rv116_ev_cancelled">Ausfall</string>
+    <string name="rv116_ev_platform">Gleiswechsel</string>
+    <string name="rv116_ev_early">Frühere Ankunft</string>
+</resources>

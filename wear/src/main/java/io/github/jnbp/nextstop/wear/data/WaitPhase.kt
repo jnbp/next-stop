@@ -27,3 +27,33 @@ fun waitPhaseOf(trip: TripSnapshot, now: Long): Pair<WatchWaitPhase, Long> {
     val late = (-seconds).coerceAtLeast(0) / 60
     return if (late >= WATCH_OVERDUE_MINUTES) WatchWaitPhase.Overdue to late else WatchWaitPhase.AnyMoment to 0L
 }
+
+/**
+ * What the big line of the depart page shows (r30wear: a small label above one big value):
+ * the minutes, the seconds of the last minute, the clock time when far, "now / Board" at the
+ * moment of boarding, "now / Leave" when a walk to the first ride starts, "any moment" and
+ * "overdue" while waited for at the stop.
+ */
+enum class DepartShow { Minutes, Seconds, Clock, BoardNow, LeaveNow, AnyMoment, Overdue }
+
+/**
+ * The [DepartShow] for [left] milliseconds to the departure in wait [phase]: [seconds] whether
+ * the last minute counts seconds (not in ambient), [clockShown] whether the time is far enough
+ * for the clock (see watchShowsClock), [leave] whether the countdown runs to leaving for a walk.
+ */
+fun departShow(left: Long, phase: WatchWaitPhase, seconds: Boolean, clockShown: Boolean, leave: Boolean): DepartShow = when (phase) {
+    WatchWaitPhase.AnyMoment -> DepartShow.AnyMoment
+    WatchWaitPhase.Overdue -> DepartShow.Overdue
+    WatchWaitPhase.Coming -> when {
+        left <= 0 || (left < 60_000 && !seconds) -> if (leave) DepartShow.LeaveNow else DepartShow.BoardNow
+        left < 60_000 -> DepartShow.Seconds
+        clockShown -> DepartShow.Clock
+        else -> DepartShow.Minutes
+    }
+}
+
+/**
+ * Whether the page fills with the colour of the line (r30wear): only at the moment of boarding,
+ * never in ambient (white on black there).
+ */
+fun boardingMoment(show: DepartShow, ambient: Boolean): Boolean = show == DepartShow.BoardNow && !ambient

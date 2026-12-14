@@ -52,7 +52,7 @@ private object PillCache {
 
 /** The colour of the pin of a stop position with [lines] (the first of them), else [fallback]. */
 internal fun pinColor(lines: List<OsmLine>, at: Pair<Double, Double>?, fallback: Int): Int =
-    lines.firstOrNull()?.let { lineColor(it.name, it.product, at).toArgb() } ?: fallback
+    mapOsmLines(lines).firstOrNull()?.let { lineColor(it.name, it.product, at).toArgb() } ?: fallback
 
 /**
  * What lies under the way of a walk with [details]: its other stop positions, small pale dots
@@ -137,8 +137,9 @@ internal fun drawPositionPin(canvas: AndroidCanvas, x: Float, y: Float, pin: Pos
     val ground = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = pin.color }
     canvas.drawCircle(x, y, 7.5f * density, fill)
     canvas.drawCircle(x, y, 5.5f * density, ground)
-    if (pin.pos == null && pin.lines.isEmpty()) return
-    val pill = PillCache.pill(pin.pos, pin.lines, density, pin.point)
+    val lines = mapOsmLines(pin.lines)
+    if (pin.pos == null && lines.isEmpty()) return
+    val pill = PillCache.pill(pin.pos, lines, density, pin.point)
     val gap = 9f * density
     val maxLeft = (canvas.width - pill.width).toFloat().coerceAtLeast(0f)
     val left = (x - pill.width / 2f).coerceIn(0f, maxLeft)

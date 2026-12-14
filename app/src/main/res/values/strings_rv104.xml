@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv104: a chart column with an earlier start folded into it, first of two short lines: the level word of that start as in the level bar, e.g. "Relaxed:". -->
+    <string name="rv104_level_colon">%1$s:</string>
+    <!-- rv104: second line under it: when to leave for that start (its first walk included), e.g. "leave 14:26". -->
+    <string name="rv104_leave_short">leave %1$s</string>
+    <!-- rv104: the same in the list and read out: level word, then the time to leave. -->
+    <string name="rv104_level_if_leave">%1$s if you leave at %2$s</string>
+    <!-- rv104: details, under the first change: level word, line, departure of the earlier run, minutes to change then. -->
+    <string name="rv104_level_offer">%1$s: take the %2$s at %3$s already · %4$d min to change</string>
+    <!-- rv104: what is live in a region, said positively next to its level word. The modes: long-distance trains, regional trains, local traffic; each with yes / partly (r53_mark_yes / r53_mark_partly / r53_mark_no). -->
+    <string name="rv104_rt_modes">Live times: long-distance %1$s · regional %2$s · local %3$s</string>
+    <!-- rv104: all three modes live (Berlin, Brandenburg). -->
+    <string name="rv104_rt_modes_all">Live times: long-distance, regional and local</string>
+    <!-- rv104: short form for a row: long-distance live, regional and local partly. -->
+    <string name="rv104_rt_modes_short">Live: long-distance, partly regional and local</string>
+    <!-- rv104: short form: long-distance live, regional and local not. -->
+    <string name="rv104_rt_modes_long_only">Live: long-distance trains</string>
+    <!-- rv104: the operators with live times, e.g. "Live times: Adelaide Metro, Transport Canberra and more". -->
+    <string name="rv104_rt_names">Live times: %1$s</string>
+    <string name="rv104_rt_names_more">Live times: %1$s and more</string>
+    <!-- rv104: e.g. "Live times in 205 of 459 data sets". -->
+    <string name="rv104_rt_datasets">Live times in %1$d of %2$d data sets</string>
+    <string name="rv104_rt_everywhere">Live times from every data source</string>
+    <string name="rv104_rt_some">Live times for some operators</string>
+    <string name="rv104_rt_timetable">Every connection by the timetable</string>
+</resources>

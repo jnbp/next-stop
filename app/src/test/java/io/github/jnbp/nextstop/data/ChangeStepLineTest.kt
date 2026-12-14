@@ -24,6 +24,19 @@ class ChangeStepLineTest {
     }
 
     @Test
+    fun aPlatformThatNamesItsLinesGetsNoLineAgain() {
+        // r45fb: "1 (U7) → 2 (U1/U3) (U3)" read the U3 twice.
+        assertEquals("1 (U7) → 2 (U1/U3)", changeStepLine("1 (U7)", "2 (U1/U3)", "U3"))
+        assertEquals("1 (U7) → 2 (U3)", changeStepLine("1 (U7)", "2 (U3)", "U3"))
+        assertEquals("Pos. 1 (285)", changeStepLine(null, "Pos. 1 (285)", "Bus 285"))
+        // Other lines in brackets, or a word, are no reason to leave it out.
+        assertEquals("1 (U7) → 2 (U1) (U3)", changeStepLine("1 (U7)", "2 (U1)", "U3"))
+        assertEquals("3 (Ost) (M10)", changeStepLine(null, "3 (Ost)", "M10"))
+        // Only the side the next ride leaves from counts: the arriving line in brackets is another.
+        assertEquals("1 (U3) → Gleis 2 (U3)", changeStepLine("1 (U3)", "Gleis 2", "U3"))
+    }
+
+    @Test
     fun theLineAloneOrNothing() {
         assertEquals("Tram M10", changeStepLine(null, null, "Tram M10"))
         assertEquals("Tram M10", changeStepLine(" ", "", "Tram M10"))

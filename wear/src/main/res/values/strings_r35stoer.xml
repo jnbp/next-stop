@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r35stoer: the tile "Störungen" (disruptions on the user's own ways, as the phone found them) -->
+    <string name="r35stoer_tile_label">Disruptions</string>
+    <string name="r35stoer_tile_description">Disruptions on your own ways only: favourites, saved places and routes with the bell, as your phone found them.</string>
+    <string name="r35stoer_on_your_ways">on your ways</string>
+    <string name="r35stoer_on_your_ways_more">+%1$d more on your ways</string>
+    <string name="r35stoer_all_clear">All running</string>
+    <string name="r35stoer_unknown">No current state from the phone</string>
+    <string name="r35stoer_unknown_hint">Turn on the bell of your ways on the phone, or open the app there.</string>
+    <string name="r35stoer_details">Details</string>
+</resources>

@@ -52,6 +52,18 @@ class JourneySelectionTest {
     }
 
     @Test
+    fun theRelaxedBufferHidesMoreRelaxedJourneysArrivingTooLongAfterTheBestKnappOne() {
+        // A relaxed journey with a change arriving 10:40; it leaves after all the others, so none beats it.
+        val lateRelaxed = Journey(listOf(ride(a, hub, 6, 16), ride(hub, b, 30, 40)))
+        val withLate = all + lateRelaxed
+        // The best knapp journey arrives at 10:32: with 1 minute the relaxed one of 10:40 goes; the
+        // direct one (10:34) and the one staying on board (10:35) are never hidden.
+        assertEquals(listOf(relaxed, normal, risky, direct, stayOnBoard), journeySelection(withLate, TransferComfort.Risky, relaxedBufferMinutes = 1).shown)
+        assertEquals(withLate - veryRisky, journeySelection(withLate, TransferComfort.Risky, keep = setOf(lateRelaxed.id), relaxedBufferMinutes = 1).shown)
+        assertEquals(journeySelection(withLate, TransferComfort.Risky).shown, journeySelection(withLate, TransferComfort.Risky, relaxedBufferMinutes = 0).shown)
+    }
+
+    @Test
     fun everyThresholdIsAdditive() {
         assertEquals(listOf(relaxed, direct, stayOnBoard), journeySelection(all, TransferComfort.Relaxed).shown)
         assertEquals(listOf(relaxed, normal, risky, direct, stayOnBoard), journeySelection(all, TransferComfort.Risky).shown)
@@ -70,11 +82,12 @@ class JourneySelectionTest {
     }
 
     @Test
-    fun aKnappTwinWithTheSameArrivalIsLeftOut() {
-        // #130: the same lines and arrival as the relaxed journey, leaving later with no time to spare.
+    fun aKnappTwinWithTheSameArrivalLeavingLaterIsAChoiceOfItsOwn() {
+        // #130 took it out (withoutTightTwins); r44 removed that step (spec 2.2): leaving 7 minutes
+        // later onto the same second ride is a choice, decided by the final pass like any other.
         val late = Journey(listOf(ride(a, hub, 7, 17), ride(hub, b, 20, 30)), foundLevel = TransferComfort.Risky)
         val selection = journeySelection(listOf(relaxed, late), TransferComfort.VeryRisky)
-        assertEquals(listOf(relaxed), selection.shown)
+        assertEquals(listOf(relaxed, late), selection.shown)
         assertEquals(emptyList<Journey>(), selection.filtered)
     }
 

@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.Context
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
@@ -332,6 +334,19 @@ fun <T> WatchSwap(
         label = "watchSwap",
     ) { shown -> content(shown) }
 }
+
+/**
+ * Fades to [alpha] softly when it changes (a row of a trip becoming past, a board going stale;
+ * r32wear); at once in [ambient] mode or with animations off.
+ */
+fun Modifier.watchAlpha(alpha: Float, ambient: Boolean = false): Modifier = composed {
+    val animate = !ambient && rememberWatchAnimationsOn()
+    val shown by animateFloatAsState(alpha, if (animate) tween(WATCH_ALPHA_MILLIS) else snap(), label = "watchAlpha")
+    graphicsLayer { this.alpha = shown }
+}
+
+// How long a change of opacity takes (see watchAlpha).
+private const val WATCH_ALPHA_MILLIS = 300
 
 /** Lets an element take its new size softly when what it holds changes; at once in ambient mode or with animations off. */
 fun Modifier.watchSoftSize(ambient: Boolean = false): Modifier = composed {

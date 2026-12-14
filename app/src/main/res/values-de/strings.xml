@@ -14,7 +14,7 @@
     <string name="loading">Wird geladen…</string>
     <string name="searching_connections">Verbindungen werden gesucht…</string>
     <string name="no_connections">Keine Verbindungen gefunden. Liegt der Ort abseits von Haltestellen, versuche eine Haltestelle in der Nähe.</string>
-    <string name="location_fallback">Keine aktive Datenquelle deckt deinen Standort ab, zeige Alexanderplatz.</string>
+    <string name="location_fallback">Dein Standort liegt außerhalb der Gebiete deiner Datenquellen – wir zeigen stattdessen den Alexanderplatz in Berlin.</string>
     <string name="location_searching">Standort wird gesucht…</string>
     <string name="location_unavailable">Das Gerät hat keinen Standort gefunden, zeige Alexanderplatz.</string>
     <string name="location_no_permission">Standortzugriff ist nicht erlaubt, zeige Alexanderplatz.</string>
@@ -99,9 +99,9 @@
     <string name="comfort_choice_text">Zeigt eine Auswahl, wie knapp Umstiege sein dürfen; sonst gilt Normal.</string>
     <string name="comfort_more">Mehr erfahren</string>
     <string name="comfort_less">Weniger anzeigen</string>
-    <string name="tightness_comfortable">relaxed</string>
-    <string name="tightness_tight">normal</string>
-    <string name="tightness_risky">knapp</string>
+    <string name="tightness_comfortable">Relaxed</string>
+    <string name="tightness_tight">Normal</string>
+    <string name="tightness_risky">Knapp</string>
     <string name="tightness_very_risky">Sprint</string>
     <string name="tone_long_wait">lange Wartezeit</string>
     <string name="tone_with_long_wait">%1$s, lange Wartezeit</string>
@@ -143,6 +143,8 @@
     <string name="time_arrive_by">Ankunft bis %1$s</string>
     <string name="date_and_clock">%1$s, %2$s</string>
     <string name="time_chip">Zeit: %1$s</string>
+    <string name="time_chip_departure">Abfahrtszeit ändern, %1$s</string>
+    <string name="time_chip_arrival">Ankunftszeit ändern, %1$s</string>
     <string name="time_departure">Abfahrt</string>
     <string name="time_arrival">Ankunft</string>
     <string name="time_plus_quarter">+15′</string>
@@ -439,9 +441,9 @@
     </plurals>
     <string name="level_included">inbegriffen</string>
     <string name="transfer_filter_question">Umstiegszeiten</string>
-    <string name="level_tag_relaxed">relaxed</string>
-    <string name="level_tag_normal">normal</string>
-    <string name="level_tag_risky">knapp</string>
+    <string name="level_tag_relaxed">Relaxed</string>
+    <string name="level_tag_normal">Normal</string>
+    <string name="level_tag_risky">Knapp</string>
     <string name="level_tag_very_risky">Sprint</string>
     <string name="action_route_save">Route merken</string>
     <string name="action_route_saved">Route gemerkt</string>
@@ -461,8 +463,8 @@
     <string name="trip_share_live">Fahrt live teilen</string>
     <string name="live_link_share">Live-Link teilen</string>
     <string name="live_link_not_set">Die Adresse der Web-Seiten in den Einstellungen ist ungültig</string>
-    <string name="live_link_text">Verfolge meine Fahrt live: %1$s</string>
-    <string name="route_link_text">So kommst du nach %1$s – Schritt für Schritt mit Echtzeit: %2$s</string>
+    <string name="live_link_text">Meine Fahrt live verfolgen:</string>
+    <string name="route_link_text">So kommst du nach %1$s, mit Echtzeit:</string>
     <string name="settings_live_link">Live-Link</string>
     <string name="live_base_url_title">Adresse der Web-Seiten</string>
     <string name="live_base_url_text">Wo die Web-Seiten der App liegen (der web-Ordner des Repositorys, z. B. auf Cloudflare Pages oder GitHub Pages). Geteilte Live-Links führen zu …/live/, geteilte Verbindungen zu …/route/ und zeigen sie mit Echtzeit im Browser. Leer: die Projekt-Website (nextstop.bapo.me).</string>
@@ -506,7 +508,7 @@
     <string name="widget_appointment_name">Nächster Termin</string>
     <string name="widget_appointment_description">Dein nächster Termin mit Ort und wann du losgehen musst</string>
     <string name="widget_auto_name">Automatisch</string>
-    <string name="widget_auto_description">Zeigt, was gerade zählt: deine Fahrt, deinen nächsten Termin, den Weg zur Arbeit oder nach Hause oder die Abfahrten in der Nähe</string>
+    <string name="widget_auto_description">Zeigt, was gerade zählt: deine Fahrt, deinen nächsten Termin, deinen üblichen Weg um diese Zeit, die Haltestelle, an der du bist, den Weg zur Arbeit oder nach Hause oder die Abfahrten in der Nähe</string>
     <string name="widget_nearest_stop">Nächste Haltestelle</string>
     <string name="widget_no_departures">Gerade keine Abfahrten</string>
     <string name="widget_loading">Wird geladen …</string>
@@ -547,7 +549,7 @@
     <string name="widget_config_products">Verkehrsmittel</string>
     <string name="widget_config_favorite">Lieblingsort</string>
     <string name="widget_config_content">Inhalt</string>
-    <string name="widget_config_automatic">Dieses Widget findet seinen Inhalt selbst: aus deiner Fahrt, deinem Kalender und deinen Lieblingsorten.</string>
+    <string name="widget_config_automatic">Dieses Widget findet seinen Inhalt selbst: aus deiner Fahrt, deinem Kalender, deinen Lieblingsorten und den Wegen, die du um diese Tageszeit meistens nimmst.</string>
     <string name="widget_config_colors">Farben</string>
     <string name="widget_config_done">Fertig</string>
     <string name="widget_colors_global">Wie alle</string>
@@ -627,7 +629,7 @@
     <string name="hint_very_risky_title">Sprint-Umstiege</string>
     <string name="hint_very_risky_text">Bei diesen Umstiegen reicht die Zeit nach den Echtzeiten nicht einmal bei zügigem Gehen. Sie klappen nur, wenn du rennst oder die Anschlussfahrt später fährt. Nutzung auf eigenes Risiko.</string>
     <string name="hint_every_minute_title">Jede Minute zählt</string>
-    <string name="hint_every_minute_text">Nur für diese Fahrt: Die Umstiegszeit springt auf Sprint und der Abkürzungs-Alarm geht an. Die App sucht laufend ab dem nächsten erreichbaren Halt, auch mit knappen und Sprint-Umstiegen, und meldet sich mit Ton ab 1 Minute schneller. Sie wechselt nie von selbst: Du entscheidest.</string>
+    <string name="hint_every_minute_text">Nur für diese Fahrt: Die Umstiegszeit springt auf Sprint und der Abkürzungs-Alarm geht an. Die App sucht laufend ab dem nächsten erreichbaren Halt, auch mit Knapp- und Sprint-Umstiegen, und meldet sich mit Ton ab 1 Minute schneller. Sie wechselt nie von selbst: Du entscheidest.</string>
     <string name="hint_understood">Verstanden</string>
     <string name="developer_options">Entwickleroptionen</string>
     <string name="developer_unlocked">Entwickleroptionen freigeschaltet</string>
@@ -809,13 +811,6 @@
     <string name="cancelled_ride_tag">Fällt aus</string>
     <string name="chart_change_stops_title">Umstiegshaltestellen im Diagramm zeigen</string>
     <string name="chart_change_stops_text">Nennt bei jedem Umstieg zwischen zwei Fahrten die Haltestelle. Aus, zeigt das Diagramm nur die Minuten; die Haltestellen stehen im Detail.</string>
-    <string name="chart_total_time_title">Gesamtreisezeit im Diagramm</string>
-    <string name="chart_total_time_text">Zeigt, wie lange jede Verbindung von Tür zu Tür dauert, Fußwege am Anfang und Ende eingeschlossen: über oder unter ihrer Spalte oder in einer Zeile am oberen oder unteren Rand des Diagramms fixiert, zum Vergleichen.</string>
-    <string name="chart_total_time_off">Aus</string>
-    <string name="chart_total_time_above">Über</string>
-    <string name="chart_total_time_below">Unter</string>
-    <string name="chart_total_time_pinned_top">Oben fixiert</string>
-    <string name="chart_total_time_pinned_bottom">Unten fixiert</string>
     <string name="chart_short_legs_title">Kurze Abschnitte in der Grafik</string>
     <string name="chart_short_legs_text">Jeder Abschnitt steht dort, wo seine Zeiten es sagen. Einzeln: Kurze Abschnitte werden kleiner, ohne Umstiegsminuten, ohne Namen, zuletzt als schmaler Strich. Zusammenfassen: Mehrere kurze Abschnitte hintereinander werden ein Block mit den Farben und Namen ihrer Linien.</string>
     <string name="chart_short_legs_separate">Einzeln (Standard)</string>
@@ -892,7 +887,7 @@
     <string name="rating_level_risky">weniger, aber zügig gehend klappt es (der Weg in %1$d %% der Zeit, ohne Puffer) und der Umstieg hat mindestens %2$d′</string>
     <string name="rating_level_sprint">sonst: nur rennend oder mit Glück</string>
     <string name="rating_extra_title">Weitere Regeln</string>
-    <string name="rating_extra_live">Wo die Ankunft nur geschätzt ist (die Prognose der Auskunft passt nicht), ist ein Umstieg höchstens normal, und knapp mit weniger als %1$d′ Luft.</string>
+    <string name="rating_extra_live">Wo die Ankunft nur geschätzt ist (die Prognose der Auskunft passt nicht), ist ein Umstieg höchstens Normal, und Knapp mit weniger als %1$d′ Luft.</string>
     <string name="rating_extra_same">Es zählt nur der Umstieg selbst, nicht welche Suche die Fahrt gefunden hat: Derselbe Umstieg hat in jeder Fahrt dieselben Echtzeiten und dieselbe Stufe.</string>
     <string name="rating_tuning_title">Anpassen</string>
     <string name="rating_tuning_show">Puffer anpassen</string>
@@ -970,7 +965,7 @@
     <string name="wake_alarm_screen_title">Alarm über dem Sperrbildschirm erlauben</string>
     <string name="wake_alarm_screen_text">Ohne das kommt der Aufwach-Alarm als aufklappende Benachrichtigung.</string>
     <string name="platform_alerts_title">Gleiswechsel melden</string>
-    <string name="platform_alerts_text">Wenn sich das Gleis einer Fahrt deiner Reise ändert – mit dem neuen Gleis markiert in der Live-Fahrt.</string>
+    <string name="platform_alerts_text">Wenn sich das Gleis ändert, an dem du in eine Fahrt deiner Reise einsteigst – mit dem neuen Gleis markiert in der Live-Fahrt.</string>
     <string name="planned_lead_title">Erinnerung bei geplanten Fahrten</string>
     <string name="planned_lead_text">Wie lange vor dem Losgehen „Bald losgehen“ kommt; die Live-Fahrt startet von selbst, wenn es Zeit ist.</string>
     <string name="settings_group_trip_alarms">Alarme unterwegs</string>
@@ -983,7 +978,6 @@
     <string name="wake_alarm_trip_text">Klingelt %1$d′, bevor du aus einer langen Fahrt aussteigst, bis du „Ich bin wach“ tippst.</string>
     <string name="trip_get_off_clock">um %1$s</string>
     <string name="trip_get_off_in_long">In %1$s aussteigen · um %2$s</string>
-    <string name="plan_trip">Fahrt planen</string>
     <string name="plan_trip_cancel">Planung aufheben</string>
     <string name="planned_toast">Geplant: Erinnerung um %1$s, Live-Fahrt startet um %2$s</string>
     <string name="planned_card_title">Geplante Fahrt</string>
@@ -1001,4 +995,49 @@
     <string name="fresh_stale_minutes">Stand vor %1$d′</string>
     <string name="fresh_updating">Live · aktualisiert…</string>
     <string name="fresh_refresh">Aktualisieren</string>
+    <!-- rv131: the arrival above the departure of a stop with a long stop in a course -->
+    <string name="rv131_course_arrival">an %1$s</string>
+    <!-- rv131 review: the folded Plan B row that knows only part of its ways (searched on opening, see planBHeadPartial) -->
+    <string name="rv131_planb_partial">Wege beim Öffnen</string>
+    <string name="r146_open_in_google_maps">In Google Maps öffnen</string>
+    <string name="rv149_notice_hide_action">Ausblenden</string>
+    <string name="rv149_barrier_title">Hinweise zu Aufzügen und Barrieren</string>
+    <string name="rv149_barrier_text">Kaputte Aufzüge und Rolltreppen bei Fahrten und Störungen. Benachrichtigt wird dazu nur bei stufenfreier Suche.</string>
+    <string name="rv149_barrier_always">Bei stufenfreier Suche immer an.</string>
+    <!-- rv148: "Plan B anzeigen als" -->
+    <string name="rv148_plan_b_view_title">Plan B anzeigen als</string>
+    <string name="rv148_plan_b_view_text">Wie Plan B die anderen Wege an einem Umstieg zeigt.</string>
+    <string name="rv148_plan_b_view_as">Wie Übersicht</string>
+    <string name="rv148_plan_b_view_list_text">Jeder Weg als Zeile wie in der Verbindungsliste, dein Plan gestrichelt oben.</string>
+    <string name="rv148_plan_b_view_chart_text">Die Wege als kleine Grafik mit Zeitachse, wie in der Grafik der Verbindungen.</string>
+    <string name="rv148_plan_b_view_as_text">Folgt der Ansicht, die in der Verbindungsübersicht eingestellt ist: Liste oder Grafik.</string>
+    <!-- rv153: mehrere geplante Fahrten -->
+    <string name="rv153_planned_head">Geplant</string>
+    <string name="rv153_day_today">Heute</string>
+    <string name="rv153_day_tomorrow">Morgen</string>
+    <string name="rv153_day_pattern">EEEE, dd.MM.</string>
+    <string name="rv153_from_to">%1$s → %2$s</string>
+    <string name="rv153_arrive">an %1$s</string>
+    <string name="rv153_more_planned_open">In Meine Wege zeigen</string>
+    <plurals name="rv153_more_planned">
+        <item quantity="one">%d weitere geplante Fahrt</item>
+        <item quantity="other">%d weitere geplante Fahrten</item>
+    </plurals>
+    <!-- rv154: das Ende der Verbindungsliste -->
+    <string name="rv154_list_later">Spätere Verbindungen</string>
+    <string name="rv154_list_later_failed">Nicht geladen · Nochmal versuchen</string>
+    <string name="rv154_list_later_end">Keine weiteren Verbindungen</string>
+    <!-- rv156: Plan B's compact rows: departure to arrival, and the changes beside the lines. -->
+    <string name="rv156_way_span">%1$s → %2$s</string>
+    <string name="rv156_direct">direkt</string>
+    <plurals name="rv156_changes">
+        <item quantity="one">%d Umstieg</item>
+        <item quantity="other">%d Umstiege</item>
+    </plurals>
+    <string name="rv156_col_dep">Ab</string>
+    <string name="rv156_col_arr">An</string>
+    <string name="rv156_col_lines">Linien</string>
+    <string name="rv156_col_gain">Gewinn</string>
+    <string name="rv156_row_test_title">Plan-B-Liste (nur Testversion)</string>
+    <string name="rv156_row_test_text">Vier kompakte Formen zum Vergleich am Gerät. Die fertige App nutzt immer B.</string>
 </resources>

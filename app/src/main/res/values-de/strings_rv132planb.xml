@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv132: a long press on the head of Plan B reloads it now; also its TalkBack action. -->
+    <string name="rv132_planb_reload">Neu laden</string>
+    <!-- rv132: "Anschluss unterwegs wählen": the default, Plan B always starts folded. -->
+    <string name="rv132_fold_always">Immer eingeklappt</string>
+</resources>

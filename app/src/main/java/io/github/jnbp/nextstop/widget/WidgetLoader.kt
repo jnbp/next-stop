@@ -7,14 +7,20 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
-import java.time.DayOfWeek
-import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 import io.github.jnbp.nextstop.data.ownServerUrl
 import io.github.jnbp.nextstop.data.AppPrefs
+import io.github.jnbp.nextstop.data.AutoAppointment
+import io.github.jnbp.nextstop.data.AutoInputs
+import io.github.jnbp.nextstop.data.AutoKind
+import io.github.jnbp.nextstop.data.AutoPoint
+import io.github.jnbp.nextstop.data.AutoPosition
+import io.github.jnbp.nextstop.data.AutoStop
+import io.github.jnbp.nextstop.data.PlaceKind
+import io.github.jnbp.nextstop.data.decideAuto
 import io.github.jnbp.nextstop.data.FavoritePlace
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.PlaceIcon
@@ -50,11 +56,9 @@ object WidgetJourneys {
     private const val MAX_KNOWN = 24
 }
 
-// The automatic widget shows an appointment that starts within this many minutes.
-private const val AUTO_APPOINTMENT_MINUTES = 120L
-
-// The automatic widget counts a favourite place as "here" within this many metres.
-private const val HERE_METERS = 500f
+// The automatic widget looks at an appointment that starts within this many minutes: one
+// whose leave time is within two hours (see decideAuto) starts at most this late.
+private const val AUTO_APPOINTMENT_LOOKAHEAD_MINUTES = 240L
 
 // The places the locations of appointments resolved to, while the process lives.
 private val resolvedPlaces = ConcurrentHashMap<String, Stop>()
@@ -225,7 +229,8 @@ internal class WidgetLoader(private val context: Context) {
         journey?.let { WidgetJourneys.put(it) }
         return WidgetSnapshot(
             appointment = WidgetAppointment(
-                title = appointment.title,
+                // No emoji from the calendar in the widget (see widgetEventTitle).
+                title = widgetEventTitle(appointment.title),
                 begin = appointment.begin.toInstant().toEpochMilli(),
                 location = appointment.location,
                 connection = if (journey != null && place != null && from != null) {
@@ -240,53 +245,92 @@ internal class WidgetLoader(private val context: Context) {
     }
 
     /**
-     * The automatic widget: a followed trip first (drawn from the trip itself, with the
-     * departures nearby below it in case it ends), then an appointment within the next two
-     * hours, then on weekday mornings and evenings the way between home and work, else the
-     * departures nearby.
+     * The automatic widget. A followed trip is drawn from the trip itself, with the departures
+     * nearby below it in case it ends. Else what is known now (the next appointment with its
+     * way, home and work, the position Android or the app last had, the nearest stop, the
+     * ways the user took and saved) goes into [decideAuto], and its pick is loaded; a pick whose
+     * content cannot be loaded (no connection) gives way to the next one.
      */
     private suspend fun auto(config: WidgetConfig): WidgetSnapshot {
+        val nearby = config.copy(stop = null)
         if (TripState.journey.value != null) {
-            return attempt { board(config.copy(stop = null), results = 8) }.copy(reason = AutoReason.Trip)
+            return attempt { board(nearby, results = 8) }.copy(reason = AutoReason.Trip)
         }
-        if (hasCalendarPermission(context)) {
-            val soon = attempt { appointment(onlyWithinMinutes = AUTO_APPOINTMENT_MINUTES, reason = AutoReason.Appointment) }
-            if (soon.appointment != null) return soon
+        val here = position()
+        val places = prefs.loadFavoritePlaces()
+        val home = places.firstOrNull { it.icon == PlaceIcon.Home && it.place != null }
+        val work = places.firstOrNull { it.icon == PlaceIcon.Work && it.place != null }
+        // The next appointment with its way, while it could still be the one to leave for.
+        val appointment = if (hasCalendarPermission(context)) {
+            attempt { appointment(onlyWithinMinutes = AUTO_APPOINTMENT_LOOKAHEAD_MINUTES, reason = AutoReason.Appointment) }
+                .takeIf { it.appointment != null }
+        } else {
+            null
         }
-        commute()?.let { (favorite, reason) ->
-            val way = attempt { favorite(favorite, reason) }
-            if (way.connection != null) return way
+        val nearest = if (here == null) null else attemptOrNull { nearestStop() }
+        val uses = RouteUseLog.load(context)
+        val patterns = prefs.loadPatterns()
+        val inputs = AutoInputs(
+            now = System.currentTimeMillis(),
+            zone = ZoneId.systemDefault(),
+            appointment = appointment?.appointment?.let { AutoAppointment(it.begin, it.connection?.departure) },
+            home = home?.place?.position?.let { AutoPoint(it.first, it.second) },
+            work = work?.place?.position?.let { AutoPoint(it.first, it.second) },
+            position = here?.let { AutoPosition(AutoPoint(it.latitude, it.longitude), it.at, it.accuracy) },
+            nearestStop = nearest?.let { stop -> AutoStop(stop.name, stop.position?.let { AutoPoint(it.first, it.second) }, stop.distanceMeters) },
+            uses = uses.mapNotNull { it.toAuto() },
+            saved = patterns.map { it.toAuto() },
+        )
+        val skip = mutableSetOf<AutoKind>()
+        while (true) {
+            val decision = decideAuto(inputs, skip)
+            val shown: WidgetSnapshot? = when (decision.kind) {
+                AutoKind.Nearby -> return board(nearby, results = 8).copy(reason = AutoReason.Nearby)
+                AutoKind.Trip -> null
+                AutoKind.Appointment -> appointment
+                AutoKind.Habit -> decision.routeKey?.let { key -> attempt { habit(key, uses, patterns) } }
+                AutoKind.AtStop -> if (nearest == null) null else attempt { board(nearby, results = 8) }.copy(reason = AutoReason.AtStop)
+                AutoKind.ToWork -> work?.let { attempt { favorite(it, AutoReason.ToWork) } }
+                AutoKind.ToHome -> home?.let { attempt { favorite(it, AutoReason.ToHome) } }
+                AutoKind.NearHome -> attempt { board(nearby, results = 8) }.copy(reason = AutoReason.NearHome)
+            }
+            if (shown != null && shown.problem == null) return shown
+            skip += decision.kind
         }
-        return board(config.copy(stop = null), results = 8).copy(reason = AutoReason.Nearby)
     }
 
     /**
-     * On weekdays, mornings to work and evenings home, when both are saved; from one of them
-     * always to the other one.
+     * A habit (see decideAuto): the next journey of the way [key] as the user last took it,
+     * on its lines where known, from its start where that is a stop, else from the nearest one.
      */
-    private suspend fun commute(): Pair<FavoritePlace, AutoReason>? {
-        val places = prefs.loadFavoritePlaces()
-        val home = places.firstOrNull { it.icon == PlaceIcon.Home && it.place != null } ?: return null
-        val work = places.firstOrNull { it.icon == PlaceIcon.Work && it.place != null } ?: return null
-        val now = Instant.now().atZone(ZoneId.systemDefault())
-        if (now.dayOfWeek == DayOfWeek.SATURDAY || now.dayOfWeek == DayOfWeek.SUNDAY) return null
-        val morning = now.hour in MORNING_HOURS
-        val evening = now.hour in EVENING_HOURS
-        if (!morning && !evening) return null
-        val position = position()?.pair
-        return when {
-            position != null && near(position, home.place) -> work to AutoReason.ToWork
-            position != null && near(position, work.place) -> home to AutoReason.ToHome
-            morning -> work to AutoReason.ToWork
-            else -> home to AutoReason.ToHome
-        }
+    private suspend fun habit(key: String, uses: List<RouteUse>, patterns: List<SavedPattern>): WidgetSnapshot {
+        val mine = uses.filter { routeUseKey(it.to) == key }
+        val last = mine.maxByOrNull { it.at } ?: return WidgetSnapshot(problem = WidgetProblem.NoConnection)
+        val pattern = patterns.firstOrNull { routeUseKey(it.to) == key }
+        val lines = mine.filter { it.lines.isNotEmpty() }.maxByOrNull { it.at }?.lines ?: pattern?.lines.orEmpty()
+        val from = last.from.takeIf { it.kind == PlaceKind.Stop && it.id != CURRENT_LOCATION_ID }
+            ?: nearestStop()
+            ?: return WidgetSnapshot(problem = WidgetProblem.NoLocation)
+        val now = OffsetDateTime.now().minusMinutes(1)
+        val journeys = source.journeys(from = from, to = last.to, options = prefs.searchOptionsInUse, results = 6).journeys
+        val journey = lines.takeIf { it.isNotEmpty() }?.let { nextOfPattern(journeys, it, now) }
+            ?: journeys.firstOrNull { !it.cancelled && !it.departure.isBefore(now) }
+            ?: return WidgetSnapshot(problem = WidgetProblem.NoConnection)
+        WidgetJourneys.put(journey)
+        return WidgetSnapshot(
+            connection = widgetConnection(from, last.to, journey),
+            label = pattern?.name?.takeIf { it.isNotBlank() } ?: last.to.name.shortStopName(),
+            icon = PlaceIcon.Star,
+            reason = AutoReason.Habit,
+        )
     }
 
-    private fun near(position: Pair<Double, Double>, place: Stop?): Boolean {
-        val target = place?.position ?: return false
-        val result = FloatArray(1)
-        Location.distanceBetween(position.first, position.second, target.first, target.second, result)
-        return result[0] <= HERE_METERS
+    private suspend fun <T> attemptOrNull(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** A part of the automatic widget that fails is left out, not the whole widget. */
@@ -301,8 +345,6 @@ internal class WidgetLoader(private val context: Context) {
 
     private companion object {
         const val MAX_DEPARTURES = 10
-        val MORNING_HOURS = 5..10
-        val EVENING_HOURS = 15..20
     }
 }
 

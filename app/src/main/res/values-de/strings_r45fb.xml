@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r45fb: a notice of a railway in a language other than German or English; %1$s the language ("Ungarisch") -->
+    <string name="r45fb_foreign_notice">Hinweis der Bahn (auf %1$s)</string>
+    <string name="r45fb_show_original">Original anzeigen</string>
+    <string name="r45fb_hide_original">Original ausblenden</string>
+    <!-- r45fb: the stops between of a ride, folded into one row that unfolds them -->
+    <plurals name="r45fb_intermediate_stops">
+        <item quantity="one">%d Zwischenhalt</item>
+        <item quantity="other">%d Zwischenhalte</item>
+    </plurals>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv78: a change that can no longer be made, as the change card of the phone says it. -->
+    <string name="r78_change_late">zu spät</string>
+</resources>

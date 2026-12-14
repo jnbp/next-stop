@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r37wear: where to board in short, under the train sketch where the full wording does not fit -->
+    <string name="r37wear_board_rear_short">Hinten</string>
+    <string name="r37wear_board_middle_short">Mitte</string>
+    <string name="r37wear_board_front_short">Vorne</string>
+    <string name="r37wear_board_rear_estimated_short">Eher hinten</string>
+    <string name="r37wear_board_middle_estimated_short">Eher Mitte</string>
+    <string name="r37wear_board_front_estimated_short">Eher vorne</string>
+</resources>

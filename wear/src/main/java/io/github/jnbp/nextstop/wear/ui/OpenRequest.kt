@@ -28,6 +28,21 @@ sealed interface OpenRequest {
     /** The route search, to type or say a destination (the quick start complication). */
     data object Search : OpenRequest
 
+    /** r34tiles: the journey a tile showed to [destination] starts at once (TileJourneys); else its connections open. */
+    data class StartJourney(val destination: Place) : OpenRequest
+
+    /** r34tiles: the page to choose the destination of the tile "Nach Hause". */
+    data object HomeTileTarget : OpenRequest
+
+    /** r35stoer: the notices on the user's own ways in full (the tile "Störungen"). */
+    data object WayNotices : OpenRequest
+
+    /**
+     * r48tile: the start page itself, with nothing on top of it ("Mehr" of the tile "In der Nähe").
+     * Unlike a start without a request this also leaves the page the running app is on.
+     */
+    data object StartPage : OpenRequest
+
     companion object {
         /** The request of the last intent, taken (set to null) by [WearApp] once it navigated. */
         val pending = MutableStateFlow<OpenRequest?>(null)
@@ -43,6 +58,10 @@ sealed interface OpenRequest {
             is Departures -> mapOf(EXTRA_OPEN to "departures", EXTRA_PLACE to placeJson(request.stop).toString())
             Nearby -> mapOf(EXTRA_OPEN to "nearby")
             Search -> mapOf(EXTRA_OPEN to "search")
+            is StartJourney -> mapOf(EXTRA_OPEN to "start", EXTRA_PLACE to placeJson(request.destination).toString())
+            HomeTileTarget -> mapOf(EXTRA_OPEN to "home-tile-target")
+            WayNotices -> mapOf(EXTRA_OPEN to "way-notices")
+            StartPage -> mapOf(EXTRA_OPEN to "start-page")
         }
 
         /** An intent of [MainActivity] that opens [request]. */
@@ -65,6 +84,12 @@ sealed interface OpenRequest {
                     ?.let { Departures(it) }
                 "nearby" -> Nearby
                 "search" -> Search
+                "start" -> intent.getStringExtra(EXTRA_PLACE)
+                    ?.let { runCatching { parsePlaceJson(JSONObject(it)) }.getOrNull() }
+                    ?.let { StartJourney(it) }
+                "home-tile-target" -> HomeTileTarget
+                "way-notices" -> WayNotices
+                "start-page" -> StartPage
                 else -> null
             } ?: return
             pending.value = request

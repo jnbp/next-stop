@@ -71,6 +71,7 @@ import kotlinx.coroutines.sync.withLock
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.OsmLine
 import io.github.jnbp.nextstop.data.WalkDetails
+import io.github.jnbp.nextstop.data.WalkSegmentKind
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import io.github.jnbp.nextstop.ui.theme.Appearance
 import org.maplibre.android.camera.CameraPosition
@@ -160,6 +161,8 @@ private object MiniMapCache {
  * map; the station details along the way are those of [details] (see WalkMarks).
  * Where the walk ends at the destination of the trip ([destination]), that end is the round
  * badge of the big map (#181b), smaller (see MINI_BADGE_RADIUS_DP), instead of its own mark.
+ * [segments]: for a way through a station, what each segment of [path] is (see
+ * WalkSegmentKind): its underpasses and passages are drawn dashed, its steps as close ticks.
  */
 @Composable
 fun WalkMiniMap(
@@ -178,18 +181,19 @@ fun WalkMiniMap(
     brokenLifts: List<Pair<Double, Double>> = emptyList(),
     targetIsPosition: Boolean = false,
     destination: Boolean = false,
+    segments: List<WalkSegmentKind> = emptyList(),
 ) {
     val points = if (target != null && path.lastOrNull() != target) path + target else path
     if (points.size < 2) return
     val context = LocalContext.current
     val animate = rememberAnimationsOn()
     val density = LocalDensity.current.density
-    val styleUrl = mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark)
+    val styleUrl = mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark)
     val walkColor = AppColors.Ink.toArgb()
     // A stop position without a colour given: the colour of its first line, as on the big map.
     val accent = targetColor
         ?: if (targetIsPosition) pinColor(targetLines, points.last(), AppColors.Blue.toArgb()) else AppColors.Blue.toArgb()
-    val marks = StartMark(startLabel, startColor, startLines)
+    val marks = StartMark(startLabel, startColor, mapOsmLines(startLines))
     // The destination: the badge in the colours of the big map's, as the map looks now.
     val flag = if (destination) {
         val look = rememberFlagLook()
@@ -197,7 +201,7 @@ fun WalkMiniMap(
     } else {
         null
     }
-    val ends = EndMarks(targetLabel, accent, targetLines, targetIsPosition && flag == null, flag)
+    val ends = EndMarks(targetLabel, accent, mapOsmLines(targetLines), targetIsPosition && flag == null, flag)
     // Opened larger in place by a tap (#61): a taller picture of its own, the small one meanwhile.
     val inPlace = LocalMiniMapInPlace.current
     var tall by remember { mutableStateOf(false) }
@@ -223,8 +227,9 @@ fun WalkMiniMap(
     }
     val pictureWidth = if (opened) (widthDp * TALL_SPAN).roundToInt() else widthDp
     val pictureHeight = if (opened) (heightDp * TALL_SPAN).roundToInt() else heightDp
-    val key = remember(points, styleUrl, walkColor, marks, ends, details, brokenLifts, pictureWidth, pictureHeight, frame) {
+    val key = remember(points, styleUrl, walkColor, marks, ends, details, brokenLifts, pictureWidth, pictureHeight, frame, segments) {
         points.joinToString(";") { String.format(Locale.ROOT, "%.5f,%.5f", it.first, it.second) } +
+            "|" + segments.joinToString("") { it.code.toString() } +
             "|" + styleUrl + "|" + walkColor + "|" + marks + "|" + ends +
             "|" + details.hashCode() + "|" + brokenLifts.hashCode() + "|" + pictureWidth + "x" + pictureHeight + "|" + frame
     }
@@ -238,7 +243,7 @@ fun WalkMiniMap(
     var failed by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key) {
         if (fresh) return@LaunchedEffect
-        val made = snapshotWalk(context, styleUrl, points, density, walkColor, marks, ends, details, brokenLifts, frame, pictureWidth, pictureHeight)
+        val made = snapshotWalk(context, styleUrl, points, density, walkColor, marks, ends, details, brokenLifts, frame, pictureWidth, pictureHeight, segments)
         if (made != null) {
             cache.put(key, made)
             picture = made
@@ -278,7 +283,7 @@ fun WalkMiniMap(
         val ask = miniSharpRequest(frame, pictureWidth, pictureHeight, view, viewSize[0], viewSize[1], density, SHARP_MAX_ZOOM)
             ?: return@LaunchedEffect
         if (sharp?.first == ask) return@LaunchedEffect
-        val made = snapshotWalk(context, styleUrl, points, density, walkColor, marks, ends, details, brokenLifts, ask.frame, ask.widthDp, ask.heightDp)
+        val made = snapshotWalk(context, styleUrl, points, density, walkColor, marks, ends, details, brokenLifts, ask.frame, ask.widthDp, ask.heightDp, segments)
         if (made != null) sharp = ask to made
     }
     // A walk keeps its box when the picture fails: it still opens the walk on the full map.
@@ -412,6 +417,7 @@ private suspend fun snapshotWalk(
     frame: MiniFrame,
     widthDp: Int,
     heightDp: Int,
+    segments: List<WalkSegmentKind> = emptyList(),
 ): Bitmap? {
     // The camera is worked out before (see miniMapFrame), so every point can be put on the picture by the same sums.
     val center = LatLng(miniLatitudeOf(frame.centerY), miniLongitudeOf(frame.centerX))
@@ -421,7 +427,7 @@ private suspend fun snapshotWalk(
         .withPixelRatio(density)
         .withLogo(false)
     return takeSnapshot(context, options, SNAPSHOT_TIMEOUT_MILLIS) { base ->
-        drawWalk(base, points, frame, widthDp, heightDp, density, walkColor, start, end, details, brokenLifts)
+        drawWalk(base, points, frame, widthDp, heightDp, density, walkColor, start, end, details, brokenLifts, segments)
     }
 }
 
@@ -438,6 +444,7 @@ private fun drawWalk(
     end: EndMarks,
     details: WalkDetails = WalkDetails.EMPTY,
     brokenLifts: List<Pair<Double, Double>> = emptyList(),
+    segments: List<WalkSegmentKind> = emptyList(),
 ): Bitmap {
     val bitmap = base.copy(Bitmap.Config.ARGB_8888, true)
     val canvas = AndroidCanvas(bitmap)
@@ -478,7 +485,19 @@ private fun drawWalk(
     // The other stop positions of the stops at the ends, faint: where the walk does not lead.
     drawWalkUnder(canvas, details, density, skip = pins.map { it.point }) { pixel(it) }
     canvas.drawPath(way, casing)
-    canvas.drawPath(way, dots)
+    if (segments.isEmpty()) {
+        canvas.drawPath(way, dots)
+    } else {
+        // A way through a station: each run of one kind in its own look (see segmentLook).
+        for (run in segmentRuns(segments, points.size)) {
+            val part = AndroidPath()
+            for (index in run.from..run.to) {
+                val (x, y) = pixel(points[index])
+                if (index == run.from) part.moveTo(x, y) else part.lineTo(x, y)
+            }
+            canvas.drawPath(part, segmentPaint(run.kind, walkColor, density) ?: dots)
+        }
+    }
     // The entrances, lifts and escalators the way passes, on it; the pins of its stop positions.
     // Where the walk ends at the destination's badge, the signs near it give way (#181c).
     drawWalkOver(canvas, details, brokenLifts, density, pins, badge = end.flag?.let { points.last() }, badgeRadiusDp = MINI_BADGE_RADIUS_DP) { pixel(it) }
@@ -490,30 +509,8 @@ private fun drawWalk(
         strokeWidth = 3f * density
         color = walkColor
     }
-    // A pill in [groundColor] with [label] at a point, or a dot where there is no label.
-    fun mark(x: Float, y: Float, label: String?, groundColor: Int) {
-        val ground = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = groundColor }
-        if (label == null) {
-            canvas.drawCircle(x, y, 9f * density, fill)
-            canvas.drawCircle(x, y, 7f * density, ground)
-            return
-        }
-        val ink = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-            color = if (lightGround(groundColor)) 0xFF16130A.toInt() else android.graphics.Color.WHITE
-            textSize = 12f * density
-            typeface = Typeface.DEFAULT_BOLD
-            textAlign = AndroidPaint.Align.CENTER
-        }
-        val textWidth = ink.measureText(label)
-        val halfWidth = max(textWidth / 2f + 7f * density, 11f * density)
-        val halfHeight = 11f * density
-        val box = RectF(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
-        val outline = RectF(box.left - 2f * density, box.top - 2f * density, box.right + 2f * density, box.bottom + 2f * density)
-        canvas.drawRoundRect(outline, halfHeight + 2f * density, halfHeight + 2f * density, fill)
-        canvas.drawRoundRect(box, halfHeight, halfHeight, ground)
-        val baseline = y - (ink.descent() + ink.ascent()) / 2f
-        canvas.drawText(label, x, baseline, ink)
-    }
+    // A pill in [groundColor] with [label] at a point, or a dot where there is no label (see drawEndMark).
+    fun mark(x: Float, y: Float, label: String?, groundColor: Int) = drawEndMark(canvas, x, y, label, groundColor, density)
     // Where the walk starts, unless at a stop position (its pin): a white dot with a ring, or
     // the exit it leaves by with its letter.
     if (start.color == null) {
@@ -534,6 +531,24 @@ private fun drawWalk(
         mark(endX, endY, end.label?.takeIf { it.isNotBlank() }, end.color)
     }
     return bitmap
+}
+
+/**
+ * The paint of a part of a way through a station of [kind]; null for the dots of a way in the
+ * open air. Underpasses and passages dashed and a little lighter, steps as close ticks,
+ * escalators, lifts, ramps and bridges as a solid line.
+ */
+private fun segmentPaint(kind: WalkSegmentKind, walkColor: Int, density: Float): AndroidPaint? {
+    val look = segmentLook(kind) ?: return null
+    return AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        style = AndroidPaint.Style.STROKE
+        strokeWidth = look.widthDp * density
+        strokeCap = if (look == SegmentLook.Ticks) AndroidPaint.Cap.BUTT else AndroidPaint.Cap.ROUND
+        strokeJoin = AndroidPaint.Join.ROUND
+        color = walkColor
+        if (look == SegmentLook.Dashed) alpha = 170
+        look.dashDp?.let { (on, off) -> pathEffect = DashPathEffect(floatArrayOf(on * density, off * density), 0f) }
+    }
 }
 
 /**
@@ -577,6 +592,36 @@ private fun drawMiniFlag(canvas: AndroidCanvas, x: Float, y: Float, density: Flo
     canvas.drawPath(glyph, AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = flag.glyph })
 }
 
+/**
+ * The mark of an end of a walk that is no stop position at [x], [y]: a pill in [groundColor]
+ * with [label] ("Gl. 5", the letter of an entrance), or a dot where there is no label. Drawn
+ * the same on the small map and on the big map (see WalkDetailsOverlay).
+ */
+internal fun drawEndMark(canvas: AndroidCanvas, x: Float, y: Float, label: String?, groundColor: Int, density: Float) {
+    val fill = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+    val ground = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply { color = groundColor }
+    if (label == null) {
+        canvas.drawCircle(x, y, 9f * density, fill)
+        canvas.drawCircle(x, y, 7f * density, ground)
+        return
+    }
+    val ink = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = if (lightGround(groundColor)) 0xFF16130A.toInt() else android.graphics.Color.WHITE
+        textSize = 12f * density
+        typeface = Typeface.DEFAULT_BOLD
+        textAlign = AndroidPaint.Align.CENTER
+    }
+    val textWidth = ink.measureText(label)
+    val halfWidth = max(textWidth / 2f + 7f * density, 11f * density)
+    val halfHeight = 11f * density
+    val box = RectF(x - halfWidth, y - halfHeight, x + halfWidth, y + halfHeight)
+    val outline = RectF(box.left - 2f * density, box.top - 2f * density, box.right + 2f * density, box.bottom + 2f * density)
+    canvas.drawRoundRect(outline, halfHeight + 2f * density, halfHeight + 2f * density, fill)
+    canvas.drawRoundRect(box, halfHeight, halfHeight, ground)
+    val baseline = y - (ink.descent() + ink.ascent()) / 2f
+    canvas.drawText(label, x, baseline, ink)
+}
+
 /** True for a light colour (ARGB), which takes dark ink. */
 private fun lightGround(color: Int): Boolean {
     val r = (color shr 16 and 0xFF) / 255.0
@@ -599,10 +644,14 @@ internal suspend fun takeSnapshot(
     timeoutMillis: Long,
     draw: (Bitmap) -> Bitmap?,
 ): Bitmap? {
+    // Every still map of the phone carries "© OpenStreetMap" in its corner (see MapCredit.kt).
+    val credit = context.getString(R.string.r36legal_map_credit)
+    val density = context.resources.displayMetrics.density
+    val credited: (Bitmap) -> Bitmap? = { base -> draw(base)?.let { withMapCredit(it, credit, density) } }
     repeat(2) { attempt ->
         if (attempt > 0) delay(SNAPSHOT_RETRY_MILLIS)
         // One picture at a time in the app (see SnapshotGate); the wait does not count against the time limit.
-        SnapshotGate.lock.withLock { snapshotOnce(context, options, timeoutMillis, draw) }?.let { return it }
+        SnapshotGate.lock.withLock { snapshotOnce(context, options, timeoutMillis, credited) }?.let { return it }
     }
     return null
 }
@@ -685,7 +734,7 @@ private fun SpotsMiniMapOf(
     val context = LocalContext.current
     val animate = rememberAnimationsOn()
     val density = LocalDensity.current.density
-    val styleUrl = mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark)
+    val styleUrl = mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark)
     val accent = AppColors.Warning.toArgb()
     val key = remember(spots, styleUrl, accent) {
         "spots|" + spots.joinToString(";") { String.format(Locale.ROOT, "%.5f,%.5f", it.first, it.second) } +

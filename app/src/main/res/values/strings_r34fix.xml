@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sheet of the mark "Jede Minute zählt" in the Live-Fahrt: what the mode does, in full. -->
+    <string name="r34f_every_minute_sheet_text">This trip only. The transfer level jumps to Sprint, so very tight changes count too. The shortcut alert is on and alerts you with sound from 1 minute earlier arrival. The search runs again and again from the next stop where you can still change. While the trip runs, its live times are fetched twice as often (at most every 15 seconds). Nothing switches by itself: you decide.</string>
+    <!-- Setup: the tag of a setting that has nothing to do with trips (the disruption check runs on its own times). -->
+    <string name="r34f_setup_tag_always">Setting, always applies</string>
+    <!-- Setup: the tag of the card "Jede Minute zählt", which is switched on for one trip. -->
+    <string name="r34f_setup_tag_one_trip">For one trip only</string>
+</resources>

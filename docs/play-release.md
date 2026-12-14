@@ -126,17 +126,36 @@ the same `applicationId`, which is what links the Wear OS listing to the phone a
 reviews ([wear docs](https://developer.android.com/distribute/googleplay/wear)).
 
 1. Phone: *Build > Generate Signed App Bundle / APK…* > *Android App Bundle*, module **app**,
-   the upload keystore, build variant **release** > *Create*.
-   Output: `app/release/app-release.aab`.
+   the upload keystore, build variant **playRelease** (rv145: the phone app has the flavours
+   `play` and `github`, see [github-release.md](github-release.md); Play gets only `play`) > *Create*.
+   Output: `app-play-release.aab` (the wizard links the folder when it is done).
 2. Watch: the same wizard with module **wear**, the **same** keystore and alias.
    Output: `wear/release/wear-release.aab`.
 3. Command line alternative (needs a signing config or a later signing step, not set up in the repo):
-   `./gradlew :app:bundleRelease :wear:bundleRelease`; sign unsigned bundles with
-   `jarsigner` and the upload key.
+   `./gradlew :app:bundlePlayRelease :wear:bundleRelease`; sign unsigned bundles with
+   `jarsigner` and the upload key. From 0.4 the workflow `.github/workflows/release.yml` builds the
+   phone and watch bundles on every version tag, signs them with the upload key and uploads them
+   as **drafts** (phone: `production`, watch: `wear:production`); you send them for review in the
+   Console. Setup and secrets: [play-upload.md](play-upload.md). The first bundle still goes up by hand.
 4. Check size and contents: the phone bundle carries about 46 MB of station assets; Play's limit
    for the base module is far above that (*verify* the current limit in the upload dialog).
 5. Install a release build once on a real phone and a real watch before uploading, and make sure
    the release build (optimisation on) still starts, searches, and shows the notification.
+
+### Tag every Play release
+
+Every bundle uploaded to Play (any track) is built from one commit, and that commit gets the tag
+`vX.Y.Z` (the `versionName` of the build) right after the upload, so the source of every published
+binary can be found again (GPL-3.0 § 6: the corresponding source must stay available; the ODbL
+station packs of that release too):
+
+```sh
+git tag -a v0.3.0 <commit-built> -m "Next Stop 0.3.0 (versionCode N), Play"
+git push origin v0.3.0
+```
+
+Build from a clean tree (`git status` empty) so the tag matches the binary. A rebuilt bundle with a
+new `versionCode` but the same `versionName` gets the next patch number, never a moved tag.
 
 ## 5. Internal test (first milestone)
 
@@ -145,7 +164,7 @@ they are the fast way to test the whole path.
 
 1. *Test and release > Testing > Internal testing > Testers*: create a list with the tester e-mail
    addresses (Google accounts, up to 100) and save.
-2. *Create new release*: upload `app-release.aab`. Release name: `1 (0.1.0)`. Paste the
+2. *Create new release*: upload `app-play-release.aab`. Release name: `1 (0.1.0)`. Paste the
    release notes from `fastlane/metadata/android/de-DE/changelogs/1.txt` between
    `<de-DE>…</de-DE>` and the English text between `<en-US>…</en-US>` tags (limit 500 characters
    per language).
@@ -225,3 +244,9 @@ The `fastlane/metadata/android/` layout is also read by F-Droid and by Triple-T/
 Screenshots then go to `<locale>/images/phoneScreenshots/` and `<locale>/images/wearScreenshots/`.
 F-Droid builds from source, so the Play-specific parts (Play services Wearable dependency) may need a
 separate check later.
+
+From 0.4 every release also has an APK on GitHub, built from the flavour `github` (no In-App
+Updates of Play, its own once-a-day update check, its own signing key): see
+[github-release.md](github-release.md). The flavour still contains Play services Wearable (the
+watch bridge lives in `main`); moving that bridge behind the flavour would be the next step
+towards an F-Droid build.

@@ -16,6 +16,19 @@ public-transport-enabler
   Used through JitPack (com.github.schildbach:public-transport-enabler), pinned to
   a commit in gradle/libs.versions.toml.
 
+Libraries of the Android and Wear OS apps
+  MapLibre Native for Android 11.8.0 (BSD-2-Clause; contains third-party components
+  under BSD, MIT, ISC, Boost and other permissive licences, all listed in its licence
+  text), MapLibre Android Gestures (BSD-2-Clause), MapLibre Java GeoJSON/Turf (Apache-2.0),
+  OkHttp, Okio, Gson, Timber, Kotlin, kotlinx.coroutines, AndroidX/Jetpack (Compose,
+  Glance, WorkManager, Wear, Tiles, ProtoLayout, ...), Guava ListenableFuture
+  (Apache-2.0), SLF4J API (MIT, with public-transport-enabler), Google Play services
+  Wearable (Android SDK License).
+  The full list with makers and licences is app/src/main/java/io/github/jnbp/nextstop/
+  data/ThirdPartyNotices.kt, shown in the app under Settings > About Next Stop >
+  Open-source licenses. The licence texts that must accompany the binaries are bundled
+  in app/src/main/assets/licenses/ and shown in full there (License texts).
+
 MapLibre GL JS 5.24.1 (map library of the web pages, bundled in web/shared/vendor)
   Copyright MapLibre contributors; contains code of mapbox-gl-js v1.13 and earlier,
   Copyright Mapbox
@@ -23,8 +36,9 @@ MapLibre GL JS 5.24.1 (map library of the web pages, bundled in web/shared/vendo
   Source: https://github.com/maplibre/maplibre-gl-js
 
 Google Sans Flex (font, bundled in app/src/main/res/font and web/shared/fonts)
-  Copyright 2015 Google LLC
-  License: SIL Open Font License 1.1, see docs/licenses/GoogleSansFlex-OFL.txt
+  Copyright 2015 Google LLC (the Google Sans Flex Project Authors)
+  License: SIL Open Font License 1.1, see docs/licenses/GoogleSansFlex-OFL.txt (also
+  web/shared/fonts/OFL.txt and, in the app, assets/licenses/OFL-1.1-GoogleSansFlex.txt)
 
 Data
 ----
@@ -32,5 +46,60 @@ Data
 Timetable data comes from the sources chosen in the settings (VBB, BVG REST,
 public-transport-enabler, Transitous); their attributions are shown in the app.
 Transitous lists its data sources at https://transitous.org/sources/.
-Change positions: vbb-change-positions, ODbL. Map and station data: © OpenStreetMap
-contributors, ODbL (https://www.openstreetmap.org/copyright); map tiles: OpenFreeMap.
+Change positions: vbb-change-positions by Julius Tens and contributors, ODbL 1.0. Map and
+station data: © OpenStreetMap contributors, ODbL (https://www.openstreetmap.org/copyright);
+map tiles: OpenFreeMap, © OpenMapTiles (schema, CC BY 4.0), © OpenStreetMap contributors.
+Walking and cycling paths: OSRM on routing.openstreetmap.de (FOSSGIS e.V.); place search:
+Photon (komoot); both on OpenStreetMap data. Map errors can be reported at
+https://www.openstreetmap.org/fixthemap.
+Lift status: accessibility.cloud and DB FaSta. Cloud cover for the sunny side hint:
+weather data by Open-Meteo.com (https://open-meteo.com), CC BY 4.0.
+
+Realtime overlays (on top of Transitous, each can be switched off in the app):
+- VBB GTFS-RT (production.gtfsrt.vbb.de): VBB Verkehrsverbund Berlin-Brandenburg
+  GmbH, CC BY 4.0.
+- VBN GTFS-RT (gtfsr.vbn.de): Verkehrsverbund Bremen/Niedersachsen (VBN), connect,
+  CC BY-SA 4.0.
+- KVV SIRI-ET (cdn.k118.de, offered through Mobilithek): Karlsruher
+  Verkehrsverbund (KVV), CC BY 4.0.
+- gtfs.de ServiceAlerts (realtime.gtfs.de, optional, off by default): gtfs.de
+  (beta, without warranty), CC BY-SA 4.0.
+- Public timetable servers (EFA) of KVV, VVS, DING, VRN, NVBW/bwegt, VGN, MVV,
+  VVM, Bayern (BEG/DEFAS), VRR, VVO, GVH, BSVG and VMV, asked through
+  public-transport-enabler (optional, off by default): unofficial, with no open licence; they may change or
+  be blocked at any time. The hosts are listed in README.md (Realtime overlays).
+
+Train formation ("Wagenreihung", optional, off by default): asked by the phone
+from bahn.de (Deutsche Bahn), the JSON behind its formation pages. This is an
+unofficial source, not a public interface, and comes with no open licence. The
+format was understood with the help of KDE KPublicTransport
+(https://invent.kde.org/libraries/kpublictransport) and
+Travel::Status::DE::DBWagenreihung
+(https://metacpan.org/pod/Travel::Status::DE::DBWagenreihung); no code of either
+project is included in Next Stop.
+
+Bundled data (ODbL)
+-------------------
+
+The data files in app/src/main/assets are not covered by the GPL. They are databases under
+the Open Database License 1.0 (https://opendatacommons.org/licenses/odbl/1-0/):
+
+- osm-berlin.json, transfer-paths-berlin.json, transfer-walks-berlin.json,
+  osm-change-positions.ndjson, rail-tunnels-germany.json and osm-regions/: Derivative
+  Databases of OpenStreetMap, built by the scripts in tools/. Contains information from
+  OpenStreetMap, © OpenStreetMap contributors, made available under the ODbL 1.0. The
+  station identifiers in them are VBB's (VBB open data, CC BY 4.0).
+- vbb-change-positions.ndjson: vbb-change-positions by Julius Tens and contributors
+  (https://github.com/derhuerst/vbb-change-positions), ODbL 1.0.
+
+As the ODbL asks, these Derivative Databases are offered under the ODbL 1.0: in this
+repository, and inside the app, which carries the same notice in
+assets/licenses/ODbL-data-notice.txt.
+
+Bundled data (public domain)
+----------------------------
+
+coverage-map.txt in app/src/main/assets, the outlines of the coverage map of the regions, is
+derived from Natural Earth (https://www.naturalearthdata.com), which is in the public domain:
+countries at 1:50m, the states of Germany and the voivodeships of Poland at 1:10m, clipped
+and simplified by tools/build_coverage_map.py. Made with Natural Earth.

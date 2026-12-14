@@ -81,14 +81,58 @@ fun plausibleStops(stops: List<Stopover>): List<Stopover> {
     var shownDelay = 0L
     var floor = 0L
     var previousEstimated = false
+    // The time of the stop before as shown where it has no prognosis (its timetable time).
+    var plainBefore: OffsetDateTime? = null
+    // rv111: the names of the call before and of the stop before without a prognosis (see EstimateBasis).
+    var previousName = ""
+    var plainName = ""
     stops.forEachIndexed { index, stop ->
         val call = callOf(stop)
         val before = previous
         val leftAt = shownDeparture
+        val plain = plainBefore
+        val fromName = previousName
+        plainBefore = null
+        previousName = stop.name
         if (call == null) {
             previous = null
             shownDeparture = null
             previousEstimated = false
+            plainBefore = stop.departure ?: stop.arrival
+            plainName = stop.name
+            return@forEachIndexed
+        }
+        // The first call with a prognosis right after one without: it cannot be reached at the
+        // time the stop before is left (or earlier) where the timetable has a run between them
+        // ("10:07" then "10:07 −2"). Estimated: at least the share of the run a vehicle needs.
+        val plainRun = if (plain == null) -1L else seconds(plain, call.plannedArrival)
+        if (before == null && plain != null && plainRun >= JUDGED_RUN_SECONDS && seconds(plain, call.arrival) < MIN_RUN_SECONDS) {
+            val arrival = maxOf(call.arrival, plain.plusSeconds(maxOf(MIN_RUN_SECONDS, (plainRun * (1 - MAX_CATCH_UP_SHARE)).toLong())))
+            val arrivalDelay = seconds(call.plannedArrival, arrival)
+            val dwell = seconds(call.plannedArrival, call.plannedDeparture).coerceAtLeast(0)
+            val departure = maxOf(call.plannedDeparture.plusSeconds(arrivalDelay - dwell), arrival, call.departure)
+            val departureDelay = seconds(call.plannedDeparture, departure)
+            val list = result ?: stops.toMutableList().also { result = it }
+            list[index] = stop.copy(
+                arrival = if (stop.arrival != null) arrival else null,
+                departure = if (stop.departure != null) departure else null,
+                delaySeconds = (if (stop.departure != null) departureDelay else arrivalDelay).toInt(),
+                plannedArrival = stop.plannedArrival ?: call.plannedArrival.takeIf { stop.arrival != null },
+                plannedDeparture = stop.plannedDeparture ?: call.plannedDeparture.takeIf { stop.departure != null },
+                estimated = true,
+                basis = EstimateBasis.AfterTimetableStop(
+                    fromStop = plainName,
+                    runSeconds = plainRun,
+                    providerDelaySeconds = seconds(call.plannedArrival, call.arrival),
+                    keptDelaySeconds = arrivalDelay,
+                    planned = call.plannedArrival,
+                ),
+            )
+            previous = call
+            shownDeparture = departure
+            shownDelay = departureDelay
+            floor = departureDelay
+            previousEstimated = true
             return@forEachIndexed
         }
         val arrivalDelay = seconds(call.plannedArrival, call.arrival)
@@ -131,6 +175,16 @@ fun plausibleStops(stops: List<Stopover>): List<Stopover> {
             plannedArrival = stop.plannedArrival ?: call.plannedArrival.takeIf { stop.arrival != null },
             plannedDeparture = stop.plannedDeparture ?: call.plannedDeparture.takeIf { stop.departure != null },
             estimated = true,
+            basis = EstimateBasis.Implausible(
+                fromStop = fromName,
+                fromDelaySeconds = shownDelay,
+                providerDelaySeconds = arrivalDelay,
+                keptDelaySeconds = seconds(call.plannedArrival, arrival),
+                runSeconds = run,
+                planned = call.plannedArrival,
+                tooSoon = !tooFast,
+                fromEstimated = previousEstimated,
+            ),
         )
         previous = call
         shownDeparture = departure
@@ -165,6 +219,7 @@ fun Leg.plausible(): Leg {
         // The planned time stays as it was, so a journey keeps its [Journey.id].
         plannedArrival = if (later) plannedArrival ?: arrival else plannedArrival,
         arrivalEstimated = arrivalEstimated || later,
+        arrivalBasis = if (later) last.basis else arrivalBasis,
     )
 }
 
@@ -174,16 +229,20 @@ fun Leg.plausible(): Leg {
  * walks after it, up to the next ride; the departures of rides keep the provider's times.
  * Legs stay in their order and number; itself when nothing changed.
  */
-fun Journey.plausible(): Journey {
+fun Journey.plausible(): Journey = plausibleRides().withLeadWalkOnTime()
+
+private fun Journey.plausibleRides(): Journey {
     var changed = false
     var reached: OffsetDateTime? = null
     var estimated = false
+    var line: String? = null
     val shown = legs.map { leg ->
         if (!leg.walking) {
             val ride = leg.plausible()
             if (ride !== leg) changed = true
             reached = ride.arrival.takeIf { ride.arrivalEstimated }
             estimated = ride.arrivalEstimated
+            line = ride.line
             ride
         } else {
             val from = reached
@@ -197,6 +256,7 @@ fun Journey.plausible(): Journey {
                     plannedDeparture = leg.plannedDeparture ?: leg.departure,
                     plannedArrival = leg.plannedArrival ?: leg.arrival,
                     arrivalEstimated = estimated,
+                    arrivalBasis = if (estimated) EstimateBasis.WalkAfterRide(line) else null,
                 )
                 reached = walk.arrival
                 walk
@@ -207,4 +267,50 @@ fun Journey.plausible(): Journey {
         }
     }
     return if (changed) copy(legs = shown) else this
+}
+
+/**
+ * The journey with the walks before its first ride moved by that ride's live delay: the time to
+ * set off, and with it the start of the journey ([Journey.departure]), follow the departure as
+ * it will be (a train 42 minutes late: "Losgehen" 42 minutes later, not at the timetable's
+ * time). Every provider sends those walks by the timetable unless it moved them itself; each
+ * walk keeps its planned times (or gets its times as planned ones), so the walk's own delay
+ * shows and the journey keeps its [Journey.id]. Measured from the planned times, so applying it
+ * again changes nothing and a changed delay moves the walk again. Nothing moves for a
+ * cancelled ride, a ride without a planned time or a walk that does not end by the ride's
+ * planned departure. Itself when nothing changes.
+ */
+fun Journey.withLeadWalkOnTime(): Journey {
+    val first = legs.indexOfFirst { !it.walking }
+    if (first <= 0) return this
+    val ride = legs[first]
+    if (ride.cancelled) return this
+    val planned = ride.plannedDeparture ?: return this
+    val delay = Duration.between(planned, ride.departure)
+    val walks = legs.subList(0, first)
+    val lastEnd = walks.last().let { it.plannedArrival ?: it.arrival }
+    if (lastEnd.isAfter(planned)) return this
+    var changed = false
+    val moved = walks.map { walk ->
+        val plannedFrom = walk.plannedDeparture ?: walk.departure
+        val plannedTo = walk.plannedArrival ?: walk.arrival
+        val from = plannedFrom.plus(delay)
+        val to = plannedTo.plus(delay)
+        // A walk the provider moved itself moved by the same delay: it stays as it came.
+        if (walk.departure == from && walk.arrival == to) {
+            walk
+        } else {
+            changed = true
+            walk.copy(
+                departure = from,
+                arrival = to,
+                plannedDeparture = plannedFrom,
+                plannedArrival = plannedTo,
+                // A live time now, as the ride's it follows: shown with its delay.
+                realtime = walk.realtime || ride.realtime,
+            )
+        }
+    }
+    if (!changed) return this
+    return copy(legs = moved + legs.subList(first, legs.size))
 }

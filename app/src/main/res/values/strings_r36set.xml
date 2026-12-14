@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › relaxed buffer: back to the default minutes. -->
+    <string name="r36set_relaxed_default">Default (%1$d min)</string>
+    <!-- Settings › bottom: reset every setting (never favourites, places, routes or history). -->
+    <string name="r36set_reset_group">Reset</string>
+    <string name="r36set_reset_title">Reset all settings</string>
+    <string name="r36set_reset_text">Back to the defaults; favourites, places, routes and history stay.</string>
+    <string name="r36set_reset_confirm">Reset all settings to their defaults? Favourites, places, routes and history stay.</string>
+    <string name="r36set_reset_yes">Reset</string>
+</resources>

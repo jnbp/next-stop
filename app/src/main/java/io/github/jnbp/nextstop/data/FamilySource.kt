@@ -24,6 +24,9 @@ class FamilySource(
     private val backends: () -> List<Pair<Backend, TransitSource>>,
     private val chain: SourceChain = SourceChain(),
     private val standIn: () -> Boolean = { false },
+    /** The cap of a backend asked alone (see [at]); a further page of journeys gets [pageCapMillis]. */
+    private val soleCapMillis: Long = SourcePolicy.SOLE_SOURCE_CAP_MILLIS,
+    private val pageCapMillis: Long = SourcePolicy.JOURNEY_CAP_MILLIS,
 ) : TransitSource {
 
     private fun list(): List<Pair<Backend, TransitSource>> = backends()
@@ -44,11 +47,17 @@ class FamilySource(
         }
     }
 
-    // A request about something one backend made goes to that backend alone.
-    private suspend fun <T> at(value: String, block: suspend (TransitSource, String) -> T): T {
+    // A request about something one backend made goes to that backend alone. rv82: within
+    // SourcePolicy.SOLE_SOURCE_CAP_MILLIS (before, a stalled read kept a ride, a refresh round or a
+    // further page waiting for its connection's own timeouts, 30 s and more). rv82 review: a
+    // further page is a journey search and gets the cap of one ([pageCapMillis]), as at Transitous
+    // (see CappedSource): the cap of 15 s cut it before its read timeout of 25 s.
+    private suspend fun <T> at(value: String, capMillis: Long = soleCapMillis, block: suspend (TransitSource, String) -> T): T {
         val backend = backendOf(family, value)
         val client = clientOf(backend)
-        return chain.first(family, listOf(backend), record = false) { block(client, value.removePrefix(backend.tag)) }
+        return chain.first(family, listOf(backend), capMillis, record = false, cutLast = true) {
+            block(client, value.removePrefix(backend.tag))
+        }
     }
 
     override suspend fun nearbyStops(latitude: Double, longitude: Double, results: Int): List<Stop> =
@@ -144,7 +153,7 @@ class FamilySource(
         results: Int,
     ): JourneyPage {
         val backend = backendOf(family, earlierRef)
-        return at(earlierRef) { client, ref ->
+        return at(earlierRef, pageCapMillis) { client, ref ->
             tagged(backend, client.earlierJourneys(placeFor(backend, from), placeFor(backend, to), optionsFor(backend, options), ref, results))
         }
     }
@@ -157,7 +166,7 @@ class FamilySource(
         results: Int,
     ): JourneyPage {
         val backend = backendOf(family, laterRef)
-        return at(laterRef) { client, ref ->
+        return at(laterRef, pageCapMillis) { client, ref ->
             tagged(backend, client.laterJourneys(placeFor(backend, from), placeFor(backend, to), optionsFor(backend, options), ref, results))
         }
     }

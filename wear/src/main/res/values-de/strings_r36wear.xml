@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r36wear: the start of a route search, chosen on the page "Where to?" -->
+    <string name="r36wear_from_chip">Von: %s ›</string>
+    <string name="r36wear_from_here">Hier</string>
+    <string name="r36wear_where_from">Von wo?</string>
+    <string name="r36wear_choose_start">Start wählen</string>
+    <!-- r36wear: the platform of the next step on the Live-Fahrt tile -->
+    <string name="r36wear_tile_track">Gleis %s</string>
+    <string name="r36wear_tile_bay">Pos. %s</string>
+</resources>

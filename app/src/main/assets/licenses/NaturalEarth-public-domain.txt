@@ -1,0 +1,14 @@
+Natural Earth
+
+The outlines of the coverage map of the regions (the file coverage-map.txt in the app) are
+derived from Natural Earth: "Admin 0 - Countries" at 1:110m (the world) and 1:50m (Europe),
+and "Admin 1 - States, Provinces" at 1:10m (the states of Germany and the voivodeships of
+Poland), simplified by tools/build_coverage_map.py of Next Stop.
+
+Natural Earth map data is in the public domain: it may be used, changed and passed on in any
+way, without permission and without a fee (see its terms of use below).
+
+Made with Natural Earth. Free vector and raster map data @ naturalearthdata.com.
+https://www.naturalearthdata.com/about/terms-of-use/
+
+The borders are simplified and schematic. They say nothing about any territorial claim.

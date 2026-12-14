@@ -114,9 +114,23 @@ object DepartureCache {
         if (departure.additional) put("additional", true)
         departure.replaces?.let { put("replaces", it) }
         departure.color?.let { put("color", it) }
+        departure.plannedPlatform?.let { put("plannedPlatform", it) }
+        // The run's handle and its exact place of departure (r33wear), for its course and position.
+        putDepartureRun(this, departure)
+        // The disruption notices too (r32wear), so a kept board still shows them in full.
+        if (departure.notices.isNotEmpty()) {
+            put("notices", JSONArray().apply { departure.notices.forEach { put(JSONObject().put("title", it.title).put("body", it.body)) } })
+        } else if (departure.warnings.isNotEmpty()) {
+            put("notices", JSONArray().apply { departure.warnings.forEach { put(JSONObject().put("title", it).put("body", "")) } })
+        }
     }
 
-    private fun parse(item: JSONObject): Departure = Departure(
+    private fun parse(item: JSONObject): Departure {
+        val notices = parseNoticeTable(item.optJSONArray("notices")).filterNotNull()
+        return parse(item, notices)
+    }
+
+    private fun parse(item: JSONObject, notices: List<RunNotice>): Departure = Departure(
         // A board cached before line names were completed may still have "1" for an S1.
         line = rapidLineName(item.optString("line", "?"), item.optString("product", "")) ?: "?",
         product = item.optString("product", ""),
@@ -124,11 +138,16 @@ object DepartureCache {
         time = if (item.isNull("time")) null else item.optLong("time"),
         delayMinutes = if (item.isNull("delay")) null else item.optInt("delay"),
         platform = if (item.isNull("platform")) null else item.optString("platform"),
+        plannedPlatform = if (item.has("plannedPlatform") && !item.isNull("plannedPlatform")) item.optString("plannedPlatform") else null,
         cancelled = item.optBoolean("cancelled", false),
         plannedTime = if (item.isNull("planned")) null else item.optLong("planned"),
         additional = item.optBoolean("additional", false),
         replaces = if (item.isNull("replaces")) null else item.optString("replaces"),
         color = lineColorOf(item),
+        warnings = notices.map { it.headline },
+        notices = notices,
+        tripId = departureTripOf(item),
+        spot = departureSpotOf(item),
     )
 
     private const val KEY_STOPS = "stops"

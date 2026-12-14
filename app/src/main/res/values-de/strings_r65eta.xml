@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r65_eta_by_gps">laut GPS ca. %1$s</string>
+    <string name="r65_eta_timetable">Fahrplan %1$s</string>
+    <string name="r65_eta_live_lags">Echtzeit %1$s hängt hinterher</string>
+    <string name="r65_eta_live_off">Echtzeit %1$s passt nicht zur Position</string>
+    <string name="r65_eta_diversion">Umleitung – Zeit unsicher</string>
+    <string name="r65_eta_live">Echtzeit %1$s</string>
+    <string name="r65_replan_gps">Anschluss neu berechnen (ab ca. %1$s laut GPS)</string>
+    <string name="r65_replan_gps_text">Sucht Wege ab %1$s zum Ziel. Es ändert sich nichts, bis du einen wählst.</string>
+    <string name="r65_replan_auto_title">Anschluss automatisch nach GPS-Ankunft prüfen</string>
+    <string name="r65_replan_auto_text">Kommst du laut GPS mindestens 2 Minuten später am Umstieg an als angezeigt, sucht die Live-Fahrt einmal Anschlüsse ab dort und bietet sie leise an. Sie wechselt nie von selbst.</string>
+    <string name="r65_replan_gps_checked">Anschlüsse ab ca. %1$s (laut GPS) geprüft</string>
+</resources>

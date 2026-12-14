@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r35wa_connection">Anschluss</string>
+    <string name="r35wa_ways">Andere Wege</string>
+    <string name="r35wa_ways_short">Wege</string>
+    <string name="r35wa_from_change">Ab %1$s · an %2$s</string>
+    <string name="r35wa_take">Nehmen</string>
+    <string name="r35wa_chosen">Gewählt</string>
+    <string name="r35wa_no_connections">Keine weiteren Abfahrten gefunden</string>
+    <string name="r35wa_no_ways">Keine anderen Wege gefunden</string>
+    <string name="r35wa_arrive">an %s</string>
+    <string name="r35wa_earlier">%d′ früher</string>
+    <string name="r35wa_later">%d′ später</string>
+    <plurals name="r35wa_fewer_changes">
+        <item quantity="one">%d Umstieg weniger</item>
+        <item quantity="other">%d Umstiege weniger</item>
+    </plurals>
+    <plurals name="r35wa_more_changes">
+        <item quantity="one">%d Umstieg mehr</item>
+        <item quantity="other">%d Umstiege mehr</item>
+    </plurals>
+</resources>

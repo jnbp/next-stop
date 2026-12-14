@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The platform number at an end of a walk through a station, on its small map. -->
+    <string name="r30w_track">Pl. %1$s</string>
+    <!-- The parts of a walk through a station, in its summary line. -->
+    <string name="r30w_tunnel">Underpass</string>
+    <string name="r30w_corridor">Passage</string>
+    <string name="r30w_bridge">Footbridge</string>
+    <string name="r30w_ramp">Ramp</string>
+</resources>

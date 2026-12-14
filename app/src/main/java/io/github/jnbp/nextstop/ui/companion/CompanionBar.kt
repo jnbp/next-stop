@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,7 +83,8 @@ internal class CompanionBarActions(
 /** The bottom bar (#116), on glass. */
 @Composable
 internal fun CompanionBottomBar(actions: CompanionBarActions, modifier: Modifier = Modifier) {
-    GlassSurface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
+    // rv132: tagged, so the walkthrough can bring what it shows clear above the bar.
+    GlassSurface(modifier = modifier.testTag(io.github.jnbp.nextstop.ui.UiTags.COMPANION_BAR).fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
         Box {
             Row(
                 modifier = Modifier.padding(6.dp),
@@ -124,7 +126,7 @@ internal fun CompanionBottomBar(actions: CompanionBarActions, modifier: Modifier
                         add(BarSheetEntry(Glyph.Flag, stringResource(R.string.retarget_change), stringResource(R.string.r7p_retarget_text), onClick = retarget))
                     }
                     actions.onOtherConnection?.let { other ->
-                        add(BarSheetEntry(Glyph.Swap, stringResource(R.string.r6c_other_connection), stringResource(R.string.r7p_other_connection_text), onClick = other))
+                        add(BarSheetEntry(Glyph.Swap, stringResource(R.string.rv76_bar_entry), stringResource(R.string.rv76_bar_entry_text), onClick = other))
                     }
                     actions.onOtherWays?.let { ways ->
                         add(BarSheetEntry(Glyph.Route, stringResource(R.string.r6c_other_ways_change), stringResource(R.string.r7p_other_ways_text), onClick = ways))
@@ -151,7 +153,8 @@ internal fun CompanionBottomBar(actions: CompanionBarActions, modifier: Modifier
 /** The words of [item], naming the ride by its [kind] (#212): "Bus verpasst", "Meine Tram ist zu spät / fällt aus". */
 private fun planBLabel(item: PlanB, kind: RideKind): Int = when (item) {
     PlanB.MissedTrain -> missedRideRes(kind)
-    PlanB.MissedChange -> R.string.r6c_missed_change
+    // rv76: Plan B at the change ahead, the same block as under the change.
+    PlanB.MissedChange -> R.string.rv76_bar_entry
     PlanB.Late -> lateRideRes(kind)
     PlanB.WrongTrain -> wrongRideRes(kind)
 }
@@ -159,7 +162,7 @@ private fun planBLabel(item: PlanB, kind: RideKind): Int = when (item) {
 /** The line under an entry of Plan B (#217): what it does. */
 private fun planBText(item: PlanB): Int = when (item) {
     PlanB.MissedTrain -> R.string.r7p_missed_text
-    PlanB.MissedChange -> R.string.r7p_other_connection_text
+    PlanB.MissedChange -> R.string.rv76_bar_entry_text
     PlanB.Late -> R.string.replan_here_hint
     PlanB.WrongTrain -> R.string.r7p_wrong_text
 }
@@ -210,15 +213,27 @@ private fun BarSheetButton(
 @Composable
 private fun BarMoreButton(actions: CompanionBarActions) {
     var open by remember { mutableStateOf(false) }
+    // rv81: "Wo bin ich?", its own sheet (see TripProgressSheet).
+    var progress by remember { mutableStateOf(false) }
     io.github.jnbp.nextstop.ui.RoundButton(
         glyph = Glyph.More,
         description = stringResource(R.string.companion_more),
         onClick = { open = true },
         solid = true,
         size = 44.dp,
+        modifier = Modifier.testTag(io.github.jnbp.nextstop.ui.UiTags.TRIP_PROGRESS_MENU),
     )
+    if (progress) TripProgressSheet(onDismiss = { progress = false })
     if (!open) return
     val entries = buildList {
+        add(
+            BarSheetEntry(
+                Glyph.Pin,
+                stringResource(R.string.rv81_where_am_i),
+                stringResource(if (pinnedFor(io.github.jnbp.nextstop.ui.TripState.journey.value)) R.string.rv81_pinned else R.string.rv81_where_am_i_text),
+                tag = io.github.jnbp.nextstop.ui.UiTags.TRIP_PROGRESS_ENTRY,
+            ) { progress = true },
+        )
         actions.onShortcutAlert?.let { switch ->
             add(
                 BarSheetEntry(

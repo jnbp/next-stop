@@ -162,7 +162,8 @@ object DiagCapture {
             append("Time: ").append(java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", java.util.Locale.ROOT).format(java.util.Date()))
             append("\nApp: ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(") ").append(BuildConfig.BUILD_TYPE)
             append("\nThread: ").append(thread.name)
-            append("\n\n").append(error.stackTraceToString())
+            // No access key in the crash text either (it is shown in the developer options as written).
+            append("\n\n").append(io.github.jnbp.nextstop.data.LogSecrets.scrub(error.stackTraceToString()))
             append("\nLast log lines:\n")
             for (line in DiagLog.lines().takeLast(CRASH_LOG_LINES)) append(line).append('\n')
         }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The search of the settings page: its field, its hits and the jump to a row. -->
+    <string name="r60_search_hint">Einstellungen durchsuchen</string>
+    <plurals name="r60_results">
+        <item quantity="one">%1$d Treffer</item>
+        <item quantity="other">%1$d Treffer</item>
+    </plurals>
+    <string name="r60_none">Nichts gefunden.</string>
+    <string name="r60_none_hint">Versuch ein anderes Wort, zum Beispiel „Akku“, „Karte“ oder „Uhr“.</string>
+    <string name="r60_under">unter „%1$s“</string>
+    <string name="r60_jump_action">Zu dieser Einstellung</string>
+    <string name="r60_jumped">Jetzt bei: %1$s</string>
+    <string name="r60_watch_status">Verbindung zur Uhr</string>
+    <string name="r60_language">Sprache</string>
+</resources>

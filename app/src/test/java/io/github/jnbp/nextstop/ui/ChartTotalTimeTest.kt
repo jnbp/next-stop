@@ -59,7 +59,8 @@ class ChartTotalTimeTest {
     fun keepsRoomOnlyWhereTheTotalStands() {
         assertEquals(0.dp, chartRoomOf(ChartTotalTime.Off, top = true))
         assertEquals(0.dp, chartRoomOf(ChartTotalTime.Off, top = false))
-        assertEquals(chartRoomOf(ChartTotalTime.Above, top = true), chartRoomOf(ChartTotalTime.Below, top = false))
+        // Above the column the word of the column takes a line of its own; below it, it has its room already.
+        assertEquals(chartRoomOf(ChartTotalTime.Below, top = false) + LEVEL_WORD_HEIGHT, chartRoomOf(ChartTotalTime.Above, top = true))
         assertEquals(0.dp, chartRoomOf(ChartTotalTime.Above, top = false))
         assertEquals(0.dp, chartRoomOf(ChartTotalTime.Below, top = true))
         assert(chartRoomOf(ChartTotalTime.Above, top = true) > 0.dp)

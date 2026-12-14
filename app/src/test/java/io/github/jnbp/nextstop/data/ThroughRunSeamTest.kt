@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * One ride over the seam of a journey put together from two: the S25 from S Lichterfelde Ost
+ * One ride over the seam of a journey put together from two: the S25 from S Priesterweg
  * at 22:12 to S Südkreuz at 22:21 (Gleis 2) as the end of the first part, and the same S25 from
  * S Südkreuz at 22:21 (Gleis 2) to S Ostkreuz at 22:24 as the start of the second, then the
  * U7. The app showed "0 min · Sprint", "Umstiege: 2", the S25 twice in the chart and a picker
@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class ThroughRunSeamTest {
     private fun at(clock: String): OffsetDateTime = OffsetDateTime.parse("2026-11-16T$clock:00+01:00")
-    private val lichterfelde = Stop("900068201", "S Lichterfelde Ost", 52.4297, 13.3283, null)
+    private val priesterweg = Stop("900058102", "S Priesterweg", 52.4599, 13.3563, null)
     private val suedkreuz = Stop("900058101", "S Südkreuz", 52.4757, 13.3654, null)
     private val ostkreuz = Stop("900120003", "S Ostkreuz", 52.5031, 13.4693, null)
     private val end = Stop("900078101", "U Ziel", 52.48, 13.42, null)
@@ -43,7 +43,7 @@ class ThroughRunSeamTest {
         path = listOf((from.latitude!! to from.longitude!!), (to.latitude!! to to.longitude!!)),
     )
 
-    private val s25a = ride("S25", "suburban", lichterfelde, suedkreuz, "22:12", "22:21", "s25-1", "1", "2")
+    private val s25a = ride("S25", "suburban", priesterweg, suedkreuz, "22:12", "22:21", "s25-1", "1", "2")
     private val s25b = ride("S25", "suburban", suedkreuz, ostkreuz, "22:21", "22:24", "s25-1", "2", "1")
     private val u7 = ride("U7", "subway", ostkreuz, end, "22:29", "22:37", "u7-1")
 
@@ -55,13 +55,13 @@ class ThroughRunSeamTest {
         assertEquals(2, joined.legs.size)
         assertEquals(1, joined.transfers)
         val s25 = joined.legs[0]
-        assertEquals(lichterfelde.name, s25.from)
+        assertEquals(priesterweg.name, s25.from)
         assertEquals(ostkreuz.name, s25.to)
         assertEquals(at("22:12"), s25.departure)
         assertEquals(at("22:24"), s25.arrival)
         assertEquals("1", s25.departurePlatform)
         assertEquals("1", s25.arrivalPlatform)
-        assertEquals(listOf(lichterfelde.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
+        assertEquals(listOf(priesterweg.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
         assertEquals(3, s25.path.size)
         assertTrue(s25.realtime)
         // The seam lies inside the joined ride; the place on the way stays after it.
@@ -115,7 +115,7 @@ class ThroughRunSeamTest {
         assertEquals(listOf("S25", "U7"), again.legs.map { it.line })
         val s25 = again.legs[0]
         // The S25 once: no stop twice, the fresh arrival of the second part.
-        assertEquals(listOf(lichterfelde.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
+        assertEquals(listOf(priesterweg.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
         assertEquals(at("22:25"), s25.arrival)
         assertEquals(listOf("s25-1"), s25.tripIds)
         assertTrue(again.split!!.tailJoined)
@@ -153,8 +153,8 @@ class ThroughRunSeamTest {
         // The live second part, the S25 as one ride: no stop twice, no change at Südkreuz.
         assertEquals(listOf("S25", "U7"), again.legs.map { it.line })
         val s25 = again.legs[0]
-        assertEquals(lichterfelde.name, s25.from)
-        assertEquals(listOf(lichterfelde.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
+        assertEquals(priesterweg.name, s25.from)
+        assertEquals(listOf(priesterweg.name, suedkreuz.name, ostkreuz.name), s25.stopovers.map { it.name })
         assertEquals(at("22:25"), s25.arrival)
         assertEquals(at("22:39"), again.legs[1].arrival)
         assertTrue(again.split!!.tailJoined)

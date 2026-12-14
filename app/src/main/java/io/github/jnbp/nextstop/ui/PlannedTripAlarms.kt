@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.jnbp.nextstop.MainActivity
 import io.github.jnbp.nextstop.R
+import io.github.jnbp.nextstop.data.plannedNewsNotificationId
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.Journey
@@ -53,8 +54,8 @@ object PlannedTripAlarms {
     private const val TAG = "PlannedTrips"
 
     /** Plans [journey] and sets the alarms; returns the planned trip. */
-    fun plan(context: Context, journey: Journey, fromName: String, toName: String): PlannedTrip {
-        val trip = PlannedTrips.add(context, journey, fromName, toName, AppPrefs(context).plannedLeadMinutes)
+    fun plan(context: Context, journey: Journey, fromName: String, toName: String, repeatId: String? = null, repeatDay: java.time.LocalDate? = null): PlannedTrip {
+        val trip = PlannedTrips.add(context, journey, fromName, toName, AppPrefs(context).plannedLeadMinutes, repeatId, repeatDay)
         DiagLog.i(TAG) { "planned for ${trip.leaveAt}" }
         schedule(context)
         return trip
@@ -63,7 +64,7 @@ object PlannedTripAlarms {
     /** Cancels the planned trip [id] with its notification. */
     fun cancel(context: Context, id: String) {
         PlannedTrips.remove(context, id)
-        notifications(context)?.cancel(plannedTag(id), notificationId(id))
+        cancelNotices(context, id)
         schedule(context)
     }
 
@@ -74,13 +75,23 @@ object PlannedTripAlarms {
         schedule(context)
     }
 
-    /** Sets the one alarm for what comes next of all planned trips, or takes it back. */
-    fun schedule(context: Context) {
+    /**
+     * Sets the one alarm for what comes next of all planned trips, or takes it back; with [watch]
+     * also the background checks (see PlannedTripWatch; a check itself passes false).
+     */
+    fun schedule(context: Context, watch: Boolean = true) {
         val app = context.applicationContext
         PlannedTrips.prune(app)
         sweepNotices(app)
         val next = plannedWakeUp(PlannedTrips.load(app), OffsetDateTime.now())
         if (next == null) cancelWakeUpAlarm(app, tickIntent(app)) else setWakeUpAlarm(app, next.toInstant().toEpochMilli(), tickIntent(app))
+        // rv88plan: the countdown of the next planned trip on the widgets and the watch.
+        if (io.github.jnbp.nextstop.widget.WidgetUpdates.plannedChanged(app)) io.github.jnbp.nextstop.wear.PhoneBridge.schedulePlaces(app)
+        if (watch) {
+            PlannedTripWatch.schedule(app)
+            // rv88plan: the jobs of the recurring trips (the evening before each), with the checks.
+            RepeatPlanner.scheduleJobs(app)
+        }
     }
 
     /** Does what is due: reminds, starts; then sets the alarm for what comes next. */
@@ -111,7 +122,7 @@ object PlannedTripAlarms {
         if (TripState.journey.value != null) {
             DiagLog.i(TAG) { "start skipped: a trip runs" }
             PlannedTrips.remove(app, trip.id)
-            notifications(app)?.cancel(plannedTag(trip.id), notificationId(trip.id))
+            cancelNotices(app, trip.id)
             return
         }
         TripState.shortcutAlert.value = AppPrefs(app).shortcutAlert
@@ -119,7 +130,7 @@ object PlannedTripAlarms {
         if (startTripService(app)) {
             DiagLog.i(TAG) { "companion started" }
             PlannedTrips.remove(app, trip.id)
-            notifications(app)?.cancel(plannedTag(trip.id), notificationId(trip.id))
+            cancelNotices(app, trip.id)
             return
         }
         DiagLog.w(TAG) { "start refused in the background: offered" }
@@ -130,10 +141,17 @@ object PlannedTripAlarms {
 
     private fun notifications(context: Context): NotificationManager? = context.getSystemService(NotificationManager::class.java)
 
-    private fun notificationId(id: String): Int = PLANNED_NOTIFICATION_BASE + (id.hashCode() and 0x3ff)
+    // The reminder of the planned trip [id] and its news (rv78: a number of their own, see plannedNewsNotificationId).
+    private fun cancelNotices(context: Context, id: String) {
+        val manager = notifications(context) ?: return
+        manager.cancel(plannedTag(id), notificationId(id))
+        manager.cancel(plannedTag(id), plannedNewsNotificationId(notificationId(id)))
+    }
+
+    internal fun notificationId(id: String): Int = PLANNED_NOTIFICATION_BASE + (id.hashCode() and 0x3ff)
 
     // The tag of the reminder of the planned trip [id], so a stale one is found again (see sweepNotices).
-    private fun plannedTag(id: String): String = PLANNED_NOTICE_PREFIX + id
+    internal fun plannedTag(id: String): String = PLANNED_NOTICE_PREFIX + id
 
     /**
      * Takes back reminders of planned trips that no longer apply (#172): started, cancelled or
@@ -221,7 +239,9 @@ object PlannedTripTap {
         activity.lifecycleScope.launch {
             val trip = withContext(Dispatchers.IO) { PlannedTrips.find(app, id) }
             if (trip != null) {
-                PlannedTripActions.open(trip)
+                // rv74: "Ansehen" of a Plan B opens that way.
+                val planB = trip.planB?.takeIf { intent.getBooleanExtra(EXTRA_PLANNED_B, false) }
+                if (planB != null) PlannedTripActions.toOpen = planB else PlannedTripActions.open(trip)
             } else if (TripState.journey.value != null) {
                 TripState.openRequested.value = true
             }
@@ -244,6 +264,8 @@ class PlannedTripReceiver : BroadcastReceiver() {
                 PlannedTripAlarms.schedule(context)
             }
             ACTION_PLANNED_CANCEL -> if (id != null) PlannedTripAlarms.cancel(context, id)
+            // rv74: "Übernehmen" of a Plan B in the notification of a planned trip.
+            ACTION_PLANNED_TAKE_B -> if (id != null) PlannedTripWatch.takePlanB(context, id)
             ACTION_PLANNED_TICK -> PlannedTripAlarms.tick(context)
             // Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED: alarms are gone after these.
             else -> {

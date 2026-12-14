@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -170,3 +172,33 @@ private fun BlueActionChip(glyph: Glyph, text: String, onClick: () -> Unit, line
 // The height of the buttons (as the button of the small map) and the gap between two.
 private val BLUE_ACTION_HEIGHT = 40.dp
 private val BLUE_ACTION_GAP = 8.dp
+
+/**
+ * "Umstiegskarte" 1A (the owner 20.11.): the small round button in the top right corner of an open
+ * small map of a change: a white circle with the expand icon, showing the walk on the big map
+ * (what "Karte öffnen" did); read out as "Karte im Vollbild".
+ */
+@Composable
+internal fun MapFullScreenButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val description = stringResource(R.string.r33_map_full_screen)
+    Box(
+        modifier = modifier
+            .size(MAP_CORNER_BUTTON)
+            .shadow(2.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color.White)
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+            }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Dark on white in both themes: the circle is white on the map in light and dark alike.
+        GlyphIcon(Glyph.OpenFull, color = MAP_CORNER_INK, size = 16.dp)
+    }
+}
+
+// The round full-screen button on the small map, and its ink on the white circle.
+private val MAP_CORNER_BUTTON = 36.dp
+private val MAP_CORNER_INK = Color(0xFF1B1B1F)

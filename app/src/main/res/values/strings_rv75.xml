@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_sound_title">Alarm sound</string>
+    <string name="wake_sound_text">The wake-up alarm first vibrates, after 15 seconds it rings with this sound, quiet at first and then louder, on the alarm volume.</string>
+    <string name="wake_sound_pick">Choose</string>
+    <string name="wake_sound_device">Alarm sound of the device</string>
+    <string name="wake_sound_vibrate_only">Vibration only</string>
+    <string name="search_none">No results. Try another spelling or a nearby place.</string>
+</resources>

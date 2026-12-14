@@ -8,25 +8,26 @@ import org.junit.Test
 
 /**
  * A change between a train and a bus counts from the platform to the stop position. The case
- * of S Lichterfelde Ost: S25 on platform 1/2, the bus 184 at its stop in the street, 5 minutes
- * to change. Positions from the asset osm-berlin.json (© OpenStreetMap contributors).
+ * of a made-up S Beispielweg: S25 on platform 1/2, the bus 170 at its stop in the street, 5 minutes
+ * to change. Positions shaped like a station of the asset osm-berlin.json (© OpenStreetMap
+ * contributors), moved elsewhere.
  */
 class PlatformStopNeedTest {
     private val start: OffsetDateTime = OffsetDateTime.parse("2026-01-01T10:00:00+01:00")
     private fun at(minutes: Long) = start.plusMinutes(minutes)
 
-    private val station = Stop("900064301", "S Lichterfelde Ost", 52.42975, 13.328452, null, setOf("suburban", "regional", "bus"))
+    private val station = Stop("900000301", "S Beispielweg", 52.45975, 13.356452, null, setOf("suburban", "regional", "bus"))
     private val elsewhere = Stop("900000001", "Somewhere", 52.5, 13.4, null)
-    private val platform = OsmPlatform(52.429445 to 13.327536, 52.430902 to 13.329573, "1;2", "1", listOf("S25", "S26"))
-    private val busStop = WalkTarget(WalkTargetKind.StopPosition, null, 52.428718, 13.328268)
+    private val platform = OsmPlatform(52.459445 to 13.355536, 52.460902 to 13.357573, "1;2", "1", listOf("S25", "S26"))
+    private val busStop = WalkTarget(WalkTargetKind.StopPosition, null, 52.458718, 13.356268)
 
     private val s25 = Leg(
         "S25", "suburban", false, elsewhere.name, station.name, at(0), at(0), at(10), at(10), null, "1", null, false,
         fromPlace = elsewhere, toPlace = station, tripId = "s25",
     )
     private val bus = Leg(
-        "184", "bus", false, station.name, elsewhere.name, at(15), at(15), at(30), at(30), null, null, null, false,
-        fromPlace = station, toPlace = elsewhere, tripId = "184", boardingSpot = busStop,
+        "170", "bus", false, station.name, elsewhere.name, at(15), at(15), at(30), at(30), null, null, null, false,
+        fromPlace = station, toPlace = elsewhere, tripId = "170", boardingSpot = busStop,
     )
 
     // The provider's walk between the two: the whole wait, from the middle of the station to the stop.

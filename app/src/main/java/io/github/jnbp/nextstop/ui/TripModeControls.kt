@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
@@ -65,17 +66,21 @@ fun ShortcutModeControl(mode: ShortcutMode, minutes: Int, onMode: (ShortcutMode)
                 Text(text = stringResource(R.string.shortcut_mode_title), color = AppColors.Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Text(text = stringResource(R.string.shortcut_mode_text), color = AppColors.Muted, fontSize = 13.sp, lineHeight = 17.sp)
             }
-            Text(
-                text = "ⓘ",
-                color = if (details) AppColors.Blue else AppColors.Muted,
-                fontSize = 18.sp,
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(onClickLabel = infoLabel) { details = !details }
                     .semantics { contentDescription = infoLabel }
                     .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
                     .padding(8.dp),
-            )
+                contentAlignment = Alignment.Center,
+            ) {
+                // The ⓘ drawn (see InfoIcon), as large as the letter it was, so it grows with the font size.
+                InfoIcon(
+                    color = if (details) AppColors.Blue else AppColors.Muted,
+                    size = with(LocalDensity.current) { 18.sp.toDp() },
+                )
+            }
         }
         SettingReveal(visible = details) {
             Text(
@@ -149,6 +154,9 @@ fun WakeAlarmTile(journey: Journey, now: OffsetDateTime, size: Dp, modifier: Mod
 @Composable
 fun CompanionOverflowTile(onEnd: () -> Unit, height: Dp, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
+    // rv81: "Wo bin ich?" (see TripProgressSheet).
+    var progress by remember { mutableStateOf(false) }
+    if (progress) io.github.jnbp.nextstop.ui.companion.TripProgressSheet(onDismiss = { progress = false })
     val label = stringResource(R.string.more_actions)
     val interactions = remember { MutableInteractionSource() }
     Box(modifier = modifier) {
@@ -167,6 +175,14 @@ fun CompanionOverflowTile(onEnd: () -> Unit, height: Dp, modifier: Modifier = Mo
             GlyphIcon(Glyph.More, color = AppColors.Ink, size = 20.dp)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.rv81_where_am_i)) },
+                leadingIcon = { GlyphIcon(glyph = Glyph.Pin, size = 20.dp) },
+                onClick = {
+                    open = false
+                    progress = true
+                },
+            )
             DropdownMenuItem(
                 text = { Text(text = stringResource(R.string.trip_end_action)) },
                 leadingIcon = { GlyphIcon(glyph = Glyph.Close, size = 20.dp) },

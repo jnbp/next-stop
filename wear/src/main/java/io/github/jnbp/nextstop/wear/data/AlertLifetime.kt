@@ -18,3 +18,18 @@ fun alertOutlived(shownKey: String?, trip: TripSnapshot): Boolean {
 
 /** The alert goes by itself at the latest this long after it came, should no trip state follow (ms). */
 const val ALERT_TIMEOUT_MILLIS = 15 * 60_000L
+
+/**
+ * The text under the title of the alert before getting off (r30wear): the stop and, for a
+ * change, the next ride and its platform ("München Hbf · S8 ab Gl. 2", [changeFrom] with the
+ * line and platform), else the arrival ("Flughafen München · an 15:15", [arrival]). Just the stop
+ * where neither is known.
+ */
+fun alertDetail(place: String, change: Boolean, arrival: String?, nextLine: String?, nextPlatform: String?, changeFrom: (String, String) -> String): String {
+    val extra = if (change) {
+        if (nextLine != null && nextPlatform != null) changeFrom(nextLine, nextPlatform) else nextLine
+    } else {
+        arrival
+    }
+    return listOfNotNull(place.takeIf { it.isNotBlank() }, extra?.takeIf { it.isNotBlank() }).joinToString(" · ")
+}

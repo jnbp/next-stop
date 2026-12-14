@@ -54,7 +54,7 @@ fun withoutTrainNumberZeros(line: String?): String? {
  * long-distance train never wins.
  */
 fun hafasNameWins(ours: String?, theirs: String?): Boolean {
-    val number = longDistanceNumber(ours) ?: return false
+    val number = kindCheckNumber(ours) ?: return false
     if (theirs == null || longDistanceNumber(theirs) != number) return false
     return compactName(ours!!) != compactName(theirs)
 }
@@ -62,12 +62,68 @@ fun hafasNameWins(ours: String?, theirs: String?): Boolean {
 private fun compactName(line: String): String = line.filter { !it.isWhitespace() }.uppercase()
 
 /**
+ * rv108: the number a HAFAS board is asked for: that of a long-distance train ([longDistanceNumber]),
+ * or a train named by its bare number ("9552": a long-distance train whose source named no kind,
+ * see composeLineName), so HAFAS may give it its kind. Null for any other line.
+ */
+internal fun kindCheckNumber(line: String?): String? =
+    longDistanceNumber(line) ?: line?.trim()?.takeIf { it.length in 2..6 && it.all { char -> char.isDigit() } }
+        ?.trimStart('0')?.ifEmpty { null }
+
+/*
+ * rv108: no category jump while HAFAS is asked. A long-distance train of Transitous whose run is
+ * being looked up at HAFAS (#271) shows its train number alone ("172", a neutral long-distance
+ * badge with a train icon and the grey of the product) instead of the timetable's kind, which
+ * may be the wrong one ("ICE 172" for the Railjet "RJ 172"). The answer refines it in place:
+ * HAFAS's name where it differs ("RJ 172"), else the timetable's name again ("ICE 172"); a
+ * failed lookup gives the timetable's name back too. The timetable's name waits in
+ * [Leg.timetableLine], so the journey keeps its id.
+ */
+
+/** True when [leg] shows its train number alone while its kind is asked for (see [withPendingKinds]). */
+fun isPendingKindLeg(leg: Leg): Boolean {
+    val timetable = leg.timetableLine ?: return false
+    return !leg.walking && leg.line != null && leg.line == longDistanceNumber(timetable)
+}
+
+/**
+ * [journey] with its long-distance trains whose run is being looked up ([pending], by handle)
+ * named by their train number alone; the same journey where none is.
+ */
+fun withPendingKinds(journey: Journey, pending: (String) -> Boolean): Journey {
+    var changed = false
+    val legs = journey.legs.map { leg ->
+        val tripId = leg.tripId
+        if (leg.walking || tripId == null || leg.timetableLine != null || !pending(tripId)) return@map leg
+        val number = longDistanceNumber(leg.line) ?: return@map leg
+        changed = true
+        leg.copy(line = number, timetableLine = leg.line)
+    }
+    return if (changed) journey.copy(legs = legs) else journey
+}
+
+/**
+ * [journey] with the timetable's name back on every train that showed its number alone
+ * (see [withPendingKinds]) and whose lookup is over ([pending] false) without a fix; the same
+ * journey where none is. A fix found meanwhile has replaced the number already (see withKindFix).
+ */
+fun withSettledKinds(journey: Journey, pending: (String) -> Boolean): Journey {
+    var changed = false
+    val legs = journey.legs.map { leg ->
+        if (!isPendingKindLeg(leg) || leg.tripId?.let(pending) == true) return@map leg
+        changed = true
+        leg.copy(line = leg.timetableLine, timetableLine = null)
+    }
+    return if (changed) journey.copy(legs = legs) else journey
+}
+
+/**
  * The run among [theirs] (departures of a HAFAS board) that is the long-distance train [ours]
  * leaving at [planned]: the same train number, planned within [KIND_MATCH_MINUTES]; the one
  * nearest in time where several are. Null where none is.
  */
 fun matchingRun(ours: String?, planned: OffsetDateTime?, theirs: List<Departure>): Departure? {
-    val number = longDistanceNumber(ours) ?: return null
+    val number = kindCheckNumber(ours) ?: return null
     val at = planned?.toEpochSecond() ?: return null
     return theirs.asSequence()
         .filter { !it.additional && longDistanceNumber(it.line) == number }
@@ -95,7 +151,8 @@ fun Leg.withKindFix(fix: RideKindFix): Leg {
         product = fix.product,
         providerColor = fix.color,
         providerTextColor = fix.textColor,
-        timetableLine = timetableLine ?: line,
+        // rv162: a ride that had no name keeps the mark of the unnamed in the journey's id.
+        timetableLine = timetableLine ?: line ?: UNNAMED_TIMETABLE_LINE,
     )
 }
 
@@ -144,7 +201,7 @@ fun withVehicleKindFixes(vehicles: List<Vehicle>, fixOf: (String) -> RideKindFix
  * same run (handle) and the fresh name is still the timetable's one it was fixed from.
  */
 fun keptKinds(fresh: Journey, known: Journey): Journey {
-    val fixed = known.legs.filter { !it.walking && it.tripId != null && it.timetableLine != null }
+    val fixed = known.legs.filter { !it.walking && it.tripId != null && it.timetableLine != null && !isPendingKindLeg(it) }
         .associateBy { it.tripId!! }
     if (fixed.isEmpty()) return fresh
     return withKindFixes(fresh) { tripId ->
@@ -161,7 +218,9 @@ fun keptKinds(fresh: Journey, known: Journey): Journey {
  * a handle (see [longDistanceNumber]).
  */
 fun wantsKindCheck(leg: Leg): Boolean =
-    !leg.walking && leg.tripId != null && longDistanceNumber(leg.line) != null
+    !leg.walking && leg.tripId != null &&
+        (longDistanceNumber(leg.line) != null || (leg.product == "express" && kindCheckNumber(leg.line) != null) ||
+            wantsUnnamedLookup(leg))
 
 /**
  * The places where a HAFAS board may be asked for the run of [leg], best first: where it is
@@ -206,6 +265,9 @@ object RideKindFixes {
     private val fixes = ConcurrentHashMap<String, Pair<RideKindFix, Long>>()
     private val checked = ConcurrentHashMap<String, Long>()
     private val pending = ConcurrentHashMap.newKeySet<String>()
+
+    // The runs whose lookup ended once, by when (see isPending).
+    private val tried = ConcurrentHashMap<String, Long>()
     private val counter = MutableStateFlow(0)
 
     // The run of HAFAS each ride was found as (its trip handle there), and what HAFAS knows
@@ -220,6 +282,11 @@ object RideKindFixes {
 
     /** Counts up with every fix and every live answer found. */
     val version: StateFlow<Int> get() = counter
+
+    /** Counts up for an answer of a realtime overlay (see RealtimeOverlays): the rides shown take it in. */
+    fun touch() {
+        counter.update { it + 1 }
+    }
 
     /** The fix for the run [tripId]; null where none is known. */
     fun get(tripId: String, nowMillis: Long = System.currentTimeMillis()): RideKindFix? {
@@ -236,8 +303,19 @@ object RideKindFixes {
     fun claim(tripId: String): Boolean = pending.add(tripId)
 
     fun release(tripId: String) {
-        pending.remove(tripId)
+        if (tried.size >= MAX_ENTRIES) dropOlderHalf(tried) { it }
+        tried[tripId] = System.currentTimeMillis()
+        // rv108: what showed the train number alone while it was asked for takes its name now.
+        if (pending.remove(tripId)) counter.update { it + 1 }
     }
+
+    /**
+     * True while the run [tripId] is looked up for the first time (see withPendingKinds). A run
+     * asked again (its lookup failed, or the half hour of an answer without a fix is over: a
+     * followed trip refreshed every few seconds) keeps the name it showed: its number alone
+     * again would make the name flicker on every refresh (rv108 review).
+     */
+    fun isPending(tripId: String): Boolean = tripId in pending && !tried.containsKey(tripId)
 
     fun put(tripId: String, fix: RideKindFix, nowMillis: Long = System.currentTimeMillis()) {
         if (fixes.size >= MAX_ENTRIES) dropOlderHalf(fixes) { it.second }
@@ -293,6 +371,7 @@ object RideKindFixes {
         fixes.clear()
         checked.clear()
         pending.clear()
+        tried.clear()
         links.clear()
         lives.clear()
         livePending.clear()
@@ -302,3 +381,30 @@ object RideKindFixes {
         map.entries.sortedBy { timeOf(it.value) }.take(map.size / 2).forEach { map.remove(it.key) }
     }
 }
+
+/**
+ * rv147: [journey] as the sheet of an imported trip shows it: with the names known by now
+ * ([known], see withKnownKinds), and a train still shown by its number alone while its kind is
+ * looked up (see withPendingKinds) named as the timetable has it where the shared text
+ * ([sharedLines], "ICE 1009") names it just so: the traveller's own ticket confirms the kind,
+ * so it cannot jump. Before, the sheet kept the numbers alone in grey ("1009") while the
+ * same trains showed as "ICE 1009" in red once opened.
+ */
+fun importShownJourney(journey: Journey, sharedLines: List<String>, known: (Journey) -> Journey = { withKnownKinds(it) }): Journey {
+    val shown = known(journey)
+    if (sharedLines.isEmpty()) return shown
+    val shared = sharedLines.map { normalLineName(it) }.toSet()
+    var changed = false
+    val legs = shown.legs.map { leg ->
+        if (!isPendingKindLeg(leg)) return@map leg
+        val timetable = leg.timetableLine ?: return@map leg
+        if (normalLineName(timetable) !in shared) return@map leg
+        changed = true
+        leg.copy(line = timetable, timetableLine = null)
+    }
+    return if (changed) shown.copy(legs = legs) else shown
+}
+
+// "ICE 1009", "ice1009", "ICE  01009" alike: upper case, no spaces, no leading zeros of the number.
+private fun normalLineName(name: String): String =
+    name.uppercase().replace(" ", "").replace(Regex("(?<=[A-Z])0+(?=[1-9])"), "")

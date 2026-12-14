@@ -36,6 +36,8 @@ class RideKindCheck(
                 .distinctBy { it.tripId }
                 .take(MAX_RIDES)
                 .forEach { leg -> if (RideKindFixes.claim(leg.tripId!!)) launchRide(leg) }
+            // rv108: while asked, a train shows its number alone, never a kind that may jump (see withPendingKinds).
+            return shown.map { journey -> withPendingKinds(journey) { RideKindFixes.isPending(it) } }
         }
         return shown
     }
@@ -117,6 +119,13 @@ class RideKindCheck(
                 for ((place, planned) in kindLookupPlaces(leg, ::inVbbArea)) {
                     val runs = runsAt(place, planned) ?: continue
                     answered = true
+                    if (wantsUnnamedLookup(leg)) {
+                        // rv162: a ride without any name, matched by time and heading (see UnnamedRideLookup).
+                        val run = matchingUnnamedRun(planned, leg.direction, runs) ?: continue
+                        run.tripId?.let { RideKindFixes.link(tripId, it) }
+                        RideKindFixes.put(tripId, unnamedFixOf(run))
+                        return@launch
+                    }
                     val run = matchingRun(leg.line, planned, runs) ?: continue
                     settle(tripId, leg.line, run, true, place)
                     return@launch

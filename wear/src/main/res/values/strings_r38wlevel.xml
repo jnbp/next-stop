@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r38wlevel: the picker of the transfer level on the results page -->
+    <!-- Under the level's name: the least minutes left for each change. -->
+    <string name="r38wlevel_hint_buffer">%1$d′ buffer per change</string>
+    <string name="r38wlevel_hint_tight">tight connections too</string>
+    <string name="r38wlevel_hint_sprint">every connection, running included</string>
+    <!-- TalkBack on the arc: the level chosen now. -->
+    <string name="r38wlevel_picker_spoken">Change level: %1$s. Turn the crown or tap the arc.</string>
+</resources>

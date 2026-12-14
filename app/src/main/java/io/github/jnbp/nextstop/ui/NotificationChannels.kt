@@ -6,8 +6,6 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.provider.Settings
 import io.github.jnbp.nextstop.R
 
@@ -24,6 +22,7 @@ enum class AppChannel(val kind: ChannelKind, val title: Int, val description: In
     Suggestions(ChannelKind.Suggestions, R.string.r6chan_suggestions, R.string.r6chan_suggestions_text),
     Alarm(ChannelKind.Alarm, R.string.r6chan_alarm, R.string.r6chan_alarm_text),
     Disruptions(ChannelKind.Disruptions, R.string.r6chan_disruptions, R.string.r6chan_disruptions_text),
+    PlannedCheck(ChannelKind.PlannedCheck, R.string.rv74_chan, R.string.rv74_chan_text),
     ;
 
     val id: String get() = kind.id
@@ -33,9 +32,6 @@ enum class AppChannel(val kind: ChannelKind, val title: Int, val description: In
         fun of(feature: NotifyFeature): AppChannel = channelKindOf(feature).let { kind -> entries.first { it.kind == kind } }
     }
 }
-
-/** The pattern of the wake-up alarm: three long pulses. */
-internal val WAKE_VIBRATION = longArrayOf(0, 800, 400, 800, 400, 800)
 
 /**
  * Removes the channels from before [ChannelKind] (see [RETIRED_CHANNEL_IDS]); nothing is
@@ -70,27 +66,27 @@ fun ensureChannel(context: Context, channel: AppChannel) {
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
-        // Shown in the list, but no sound, no vibration and no pop-up.
-        AppChannel.Suggestions -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_LOW).apply {
+        // The shortcut alert: something faster to take now, so it rings and pops up like the
+        // important ones; the user can still make it quieter in the system settings.
+        AppChannel.Suggestions -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        // Like an alarm clock: pops up and opens the page over the lock screen. Silent itself:
+        // the app vibrates first and then rings rising on the stream of alarms (see WakeSound),
+        // which a notification sound cannot (played once, may be lowered or left out).
+        AppChannel.Alarm -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null)
             enableVibration(false)
-        }
-        // Like an alarm clock: the sound of the alarm on the stream of alarms, long vibration.
-        AppChannel.Alarm -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_HIGH).apply {
-            val sound = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_ALARM)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            setSound(
-                sound,
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            enableVibration(true)
-            vibrationPattern = WAKE_VIBRATION
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         AppChannel.Disruptions -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_DEFAULT)
+        // rv74: news of planned trips, normal importance (no pop-up) and without vibration; what
+        // needs acting soon (a cancelled ride, a broken change) goes on Important.
+        AppChannel.PlannedCheck -> NotificationChannel(channel.id, name, NotificationManager.IMPORTANCE_DEFAULT).apply {
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
     }
     made.description = context.getString(channel.description)
     manager.createNotificationChannel(made)

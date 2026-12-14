@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r61: the card "Hier", the page "Regionen" by country with operators, the download manager. -->
+    <string name="r61_here">Here</string>
+    <string name="r61_here_title_position">You are here: %1$s</string>
+    <string name="r61_here_title_looked">%1$s: what works here</string>
+    <string name="r61_here_live">Departures and journeys with live times</string>
+    <string name="r61_here_partly">Departures and journeys; live times only in part</string>
+    <string name="r61_here_timetable">Departures and journeys by the timetable; no live times</string>
+    <string name="r61_here_unknown">Departures and journeys where a source answers</string>
+    <string name="r61_walks_measured">Walks inside stations are measured</string>
+    <string name="r61_walks_after">Walks inside stations only after loading</string>
+    <string name="r61_walks_stations">Stations with entrances and lifts, transfer walks by rules of thumb</string>
+    <string name="r61_walks_thumb">Walks inside stations by rules of thumb</string>
+    <string name="r61_here_sentence">%1$s. %2$s.</string>
+    <string name="r61_here_load">Load (%1$s MB)</string>
+    <string name="r61_here_ok">OK</string>
+    <string name="r61_here_all">All regions</string>
+    <string name="r61_here_nowhere">The app does not know the region right now. Search a journey or move the map there, and this says what works there.</string>
+    <string name="r61_job_queued">Queued</string>
+    <string name="r61_job_paused">Paused · %1$s of %2$s MB</string>
+    <string name="r61_job_wait_background">Continues when the app is open</string>
+    <string name="r61_job_wait_offline">Waiting for a connection</string>
+    <string name="r61_job_failed_storage">The file could not be saved.</string>
+    <string name="r61_pause">Pause</string>
+    <string name="r61_resume">Resume</string>
+    <string name="r61_retry">Try again</string>
+    <string name="r61_manager">Downloaded station data</string>
+    <string name="r61_manager_none">Nothing loaded yet</string>
+    <string name="r61_manager_one">1 region · %1$s MB on the phone</string>
+    <string name="r61_manager_many">%1$d regions · %2$s MB on the phone</string>
+    <string name="r61_update_all">Update all</string>
+    <string name="r61_delete_all">Delete all</string>
+    <string name="r61_delete_all_ask">Delete all downloaded station data? Berlin and the data inside the app stay.</string>
+    <string name="r61_countries">Countries</string>
+    <string name="r61_country_loaded">%1$s of %2$s MB on the phone</string>
+    <string name="r61_country_available">Station data to load · %1$s MB</string>
+    <string name="r61_country_regions">%1$d regions</string>
+    <string name="r61_operators">Operators and data sources</string>
+    <string name="r61_operators_more">… and %1$d more</string>
+    <string name="r61_operators_note">From the feed list of Transitous; the names are those of the data sets.</string>
+    <string name="r61_operators_none">The feed list of Transitous names none here.</string>
+    <string name="r61_op_alerts">Alerts</string>
+    <string name="r61_sources_own">In Berlin and Brandenburg the app asks directly: %1$s.</string>
+    <string name="r61_sources_vbb_on">The official VBB API is switched on.</string>
+    <string name="r61_sources_vbb_off">The official VBB API is not switched on.</string>
+    <string name="r61_sources_standin">When none of them answers, Transitous steps in; in the rest of Germany it is the source.</string>
+    <string name="r61_sources_link">Data sources under Advanced</string>
+    <string name="r61_regions_intro">Timetables are there almost everywhere. See what the app can do where, and load station data for the road.</string>
+    <string name="r61_no_host">This version cannot load further station data yet. What is inside the app works as always.</string>
+    <string name="r61_regions_summary">What the app can do where, and who provides the data</string>
+    <string name="r61_setup_regions">When you are out in another region, the app offers you the station data for it there.</string>
+    <string name="r61_source_hint_open">Open regions</string>
+    <string name="r61_folded">collapsed</string>
+    <string name="r61_unfolded">expanded</string>
+</resources>

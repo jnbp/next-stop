@@ -29,37 +29,20 @@ class TightTwinsTest {
         assertTrue(journeyComfort(roomy).ordinal < journeyComfort(tight).ordinal)
     }
 
+    // r44: withoutTightTwins is gone (it also took the later-leaving journey with fewer changes,
+    // spec 1.5). A twin is decided by the final pass like any journey: a later start onto the same
+    // second ride is a choice of its own at a level that shows it.
     @Test
-    fun theTightTwinGoes() {
-        assertEquals(listOf(roomy), withoutTightTwins(listOf(tight, roomy)))
-        assertEquals(listOf(roomy), withoutTightTwins(listOf(roomy, tight)))
+    fun theTightTwinIsDecidedByTheFinalPass() {
+        val pass = selectionPass(listOf(roomy, tight), TransferComfort.VeryRisky, SelectionRules(rule3 = false))
+        assertEquals(listOf(roomy, tight), pass.shown)
     }
 
     @Test
-    fun anEarlierArrivalStays() {
-        val earlier = Journey(listOf(ride(a, hub, 7, 17), ride(hub, b, 20, 29, line = "U2", trip = "y")))
-        val list = listOf(earlier, roomy)
-        assertEquals(list, withoutTightTwins(list))
-    }
-
-    @Test
-    fun otherLinesStay() {
-        val other = Journey(listOf(ride(a, hub, 7, 17, line = "U3"), ride(hub, b, 20, 30, line = "U2", trip = "x")))
-        val list = listOf(other, roomy)
-        assertEquals(list, withoutTightTwins(list))
-    }
-
-    @Test
-    fun aCancelledLooserOneDoesNotDecide() {
-        val cancelled = Journey(listOf(ride(a, hub, 0, 10, cancelled = true), ride(hub, b, 20, 30, line = "U2", trip = "x")))
-        val list = listOf(tight, cancelled)
-        assertEquals(list, withoutTightTwins(list))
-    }
-
-    @Test
-    fun aSwappedJourneyStays() {
-        val swapped = tight.copy(split = JourneySplit(headLegs = 1, headToken = null, tailToken = null))
-        val list = listOf(swapped, roomy)
-        assertEquals(list, withoutTightTwins(list))
+    fun aSwappedJourneyIsNeverHidden() {
+        val swapped = tight.copy(userSwap = true)
+        val later = Journey(listOf(ride(a, hub, 8, 18), ride(hub, b, 20, 29, line = "U2", trip = "y")))
+        val pass = selectionPass(listOf(swapped, later), TransferComfort.VeryRisky, SelectionRules(rule3 = true))
+        assertTrue(swapped in pass.shown)
     }
 }

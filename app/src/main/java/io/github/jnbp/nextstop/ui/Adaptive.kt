@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -185,8 +187,10 @@ fun CompactTripCard(
                 }
             }
         }
+        val spokenLabel = stepLabel(step, spoken = true)
         Text(
             text = stepLabel(step),
+            modifier = Modifier.semantics { contentDescription = spokenLabel },
             color = AppColors.OnBlue,
             fontWeight = FontWeight.ExtraBold,
             fontSize = 22.sp,
@@ -195,7 +199,7 @@ fun CompactTripCard(
             overflow = TextOverflow.Ellipsis,
         )
         if (boarding != null && boardingNext != null) {
-            CarriageHint(arriving = boarding, next = boardingNext, onBlue = true)
+            CarriageHint(arriving = boarding, next = boardingNext, onBlue = true, walkMinutes = walkBetween(journey, boarding))
         }
         if (gettingOff != null && gettingOffNext != null) {
             ChangeHint(arriving = gettingOff, next = gettingOffNext, walkMinutes = gettingOffWalk, onBlue = true)

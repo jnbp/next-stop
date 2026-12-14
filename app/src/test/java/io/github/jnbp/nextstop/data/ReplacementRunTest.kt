@@ -78,13 +78,95 @@ class ReplacementRunTest {
         listOf(
             departure("S1", additional = true, platform = "2"),
             departure("S1", minutes = 5, additional = true),
-            departure("S1", additional = true, direction = "S Oranienburg"),
             departure("S2", additional = true),
         ).forEach { extra ->
             val board = mergeReplacements(listOf(cancelled, extra))
             assertEquals(2, board.size)
             assertNull(board.first { it.additional }.replaces)
         }
+    }
+
+    private val here = Stop("900000001", "Example Mitte", 52.50, 13.40, null)
+    private val north = Stop("900000002", "Example Nord", 52.60, 13.40, null)
+    private val nearNorth = Stop("900000003", "Example Halbnord", 52.55, 13.41, null)
+    private val south = Stop("900000004", "Example Sued", 52.40, 13.40, null)
+
+    @Test
+    fun anAdditionalRunThatEndsEarlierStandsInAsWell() {
+        // "S1 Example Nord 13:06 fällt aus" and "S1 Example Halbnord 13:07 Zusatzfahrt", one platform.
+        val cancelled = departure("S1", cancelled = true, direction = "Example Nord").copy(stop = here, destination = north)
+        val extra = departure("S1", minutes = 1, additional = true, direction = "Example Halbnord").copy(stop = here, destination = nearNorth)
+        val board = mergeReplacements(listOf(cancelled, extra))
+        assertEquals(1, board.size)
+        assertEquals("S1", board[0].replaces)
+        assertEquals("Example Halbnord", board[0].direction)
+    }
+
+    @Test
+    fun theOtherWayIsNoReplacementWhereThePlacesTell() {
+        // Same line and minute, the cancelled run without a platform any more: the places decide.
+        val cancelled = departure("S1", cancelled = true, direction = "Example Nord", platform = null).copy(stop = here, destination = north)
+        val back = departure("S1", minutes = 1, additional = true, direction = "Example Sued", platform = "2").copy(stop = here, destination = south)
+        val board = mergeReplacements(listOf(cancelled, back))
+        assertEquals(2, board.size)
+        assertNull(board.first { it.additional }.replaces)
+        assertEquals(false, sameHeading(back, cancelled))
+        assertEquals(true, sameHeading(back.copy(destination = nearNorth), cancelled))
+        assertNull(sameHeading(back.copy(destination = null), cancelled))
+    }
+
+    @Test
+    fun platformsCountOnlyWhereBothAreKnown() {
+        val extra = departure("S1", minutes = 1, additional = true, platform = "Gleis 1")
+        // No platform on the cancelled run, or the same one written otherwise: one row.
+        listOf(null, "", "1", "Gl. 1").forEach { platform ->
+            val board = mergeReplacements(listOf(departure("S1", cancelled = true, platform = platform), extra))
+            assertEquals("platform $platform", 1, board.size)
+            assertEquals("S1", board[0].replaces)
+        }
+        assertEquals(2, mergeReplacements(listOf(departure("S1", cancelled = true, platform = "2"), extra)).size)
+    }
+
+    @Test
+    fun aCancelledRingTrainAndTheExtraRunToAStationOnTheRing() {
+        // "S41 Ring 22:15 fällt aus" and "S41 Example Halbnord 22:16 Zusatzfahrt, Gleis 11".
+        val ring = departure("S41", cancelled = true, direction = "Ring", platform = null)
+        val extra = departure("S41", minutes = 1, additional = true, direction = "Example Halbnord", platform = "11")
+        val next = departure("S41", minutes = 5, direction = "Ring", platform = "11")
+        val board = mergeReplacements(listOf(ring, extra, next))
+        assertEquals(listOf("Example Halbnord", "Ring"), board.map { it.direction })
+        assertEquals("S41", board[0].replaces)
+        assertNull(board[1].replaces)
+    }
+
+    @Test
+    fun onARingARunNotAnnouncedAsAdditionalStandsInToo() {
+        val ring = departure("S41", cancelled = true, direction = "Ringbahn S41", platform = "11")
+        val short = departure("S41", minutes = 2, direction = "Example Halbnord", platform = "11")
+        assertEquals(true, ringRun(ring))
+        assertEquals(false, ringRun(short))
+        val board = mergeReplacements(listOf(ring, short))
+        assertEquals(1, board.size)
+        assertEquals("S41", board[0].replaces)
+        // The other ring line, another platform or the next ring train are no stand-in.
+        assertEquals(2, mergeReplacements(listOf(ring, short.copy(line = "S42"))).size)
+        assertEquals(2, mergeReplacements(listOf(ring, short.copy(platform = "12"))).size)
+        assertEquals(2, mergeReplacements(listOf(ring, departure("S41", minutes = 2, direction = "Ring", platform = "11"))).size)
+        // Away from a ring a regular run to elsewhere is just another train.
+        val plain = departure("S1", cancelled = true, direction = "Example Nord")
+        assertEquals(2, mergeReplacements(listOf(plain, departure("S1", minutes = 2, direction = "Example Halbnord"))).size)
+        assertEquals(false, ringRun(departure("S1", direction = "Springfeld")))
+    }
+
+    @Test
+    fun ofTwoCancelledRunsTheNearerInTimeIsReplaced() {
+        val first = departure("S1", minutes = -2, cancelled = true)
+        val second = departure("S1", minutes = 1, cancelled = true)
+        val extra = departure("S1", minutes = 1, additional = true)
+        val board = mergeReplacements(listOf(first, second, extra))
+        assertEquals(2, board.size)
+        assertEquals(true, board[0].cancelled)
+        assertEquals(planned.plusMinutes(-2), board[0].plannedTime)
     }
 
     @Test

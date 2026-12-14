@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv116: the mark of the phone's simulated live trip, beside the clock and as the title of the trip tile. -->
+    <string name="rv116_sim_label">Simulation</string>
+</resources>

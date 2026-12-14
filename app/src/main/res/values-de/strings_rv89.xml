@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv89: the coverage map of the whole world (zoom, move, reset), a country without station data, the appointment card. -->
+    <string name="rv89_map_reset">Ansicht zurücksetzen</string>
+    <string name="rv89_map_hint">Tippe auf ein Gebiet für Daten und Größe. Mit zwei Fingern oder Doppeltippen zoomen, mit zwei Fingern verschieben.</string>
+    <string name="rv89_no_pack_means">Verbindungen und Abfahrten gehen hier mit den Fahrplandaten von Transitous; Gleise, Aufzüge und Umstiegswege fehlen.</string>
+    <string name="rv89_nearest_title">Nächste Regionen mit Stationsdaten</string>
+    <string name="rv89_nearest_line">%1$s · %2$d km</string>
+    <string name="appointment_no_thanks">Nein danke</string>
+    <string name="rv89_from_stand_in">Statt deines Standorts</string>
+    <string name="rv89_outside_area">Next Stop hat für diesen Ort keine Fahrplandaten: hier zeigt es keine Haltestellen und Verbindungen.</string>
+    <!-- rv89 review: one finger scrolls the page, two move the map; what the colours of the map mean. -->
+    <string name="rv89_map_two_fingers">Mit zwei Fingern verschieben</string>
+    <string name="rv89_map_colours">Die Farbe ist die Datenlage mit den Stationsdaten der Region; der dunkle Rand zeigt, was auf dem Gerät ist.</string>
+</resources>

@@ -41,8 +41,10 @@ class TighterCountTest {
         assertEquals(listOf(relaxed), atRisky.shown)
         assertEquals(TransferComfort.VeryRisky, atRisky.nextLevel)
         assertEquals(TIGHTER_EXTRA_CAP, atRisky.nextCount)
+        // r44 rule 4: the relaxed one goes beside the first sprint one (same changes, no less walking, later there).
+        assertEquals(1, atRisky.nextRemoved)
         val atSprint = journeySelection(all, TransferComfort.VeryRisky)
-        assertEquals(listOf(relaxed) + sprints.take(TIGHTER_EXTRA_CAP), atSprint.shown)
+        assertEquals(sprints.take(TIGHTER_EXTRA_CAP), atSprint.shown)
     }
 
     @Test

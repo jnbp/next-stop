@@ -67,7 +67,7 @@ internal fun CompanionPinnedStatus(
         )
         else -> about + spokenDuration(minutes)
     }
-    val spoken = listOfNotNull(leg?.let { shortLine(it.line) }, label, timeSpoken).joinToString(", ")
+    val spoken = listOfNotNull(leg?.let { shortLine(it.line) }, stepLabel(step, remember(journey) { railwayNamesOf(journey) }, spoken = true), timeSpoken).joinToString(", ")
     val clickLabel = stringResource(R.string.r7night_pin_show_step)
     val shape = RoundedCornerShape(PIN_HEIGHT / 2)
     GlassSurface(modifier = modifier.fillMaxWidth(), shape = shape) {

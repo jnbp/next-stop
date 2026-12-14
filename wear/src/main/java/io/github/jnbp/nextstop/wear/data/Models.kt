@@ -23,6 +23,21 @@ enum class TransferComfort(val minutes: Int) {
     }
 }
 
+/**
+ * The one colour of each transfer level on the watch (r42wear2), as ARGB: the phone's colours of
+ * the levels on its dark theme (tightnessColor there), Relaxed green, Normal grey, Knapp red,
+ * Sprint purple, each light enough to read on the black and dark grounds of the watch. The
+ * chip, the arc picker, the ratings of changes (timeline and trip pages), the cards of the
+ * results, the ring by the clock during a rated change (every level; green only for a change
+ * without a rating) and the tile all take theirs from here.
+ */
+fun levelArgb(level: TransferComfort): Long = when (level) {
+    TransferComfort.Relaxed -> 0xFF5BD68AL
+    TransferComfort.Normal -> 0xFFAAB0BEL
+    TransferComfort.Risky -> 0xFFFF6F66L
+    TransferComfort.VeryRisky -> 0xFFF07AC8L
+}
+
 /** A line that serves a stop, as the badge shows it. */
 data class StopLine(val name: String, val product: String)
 
@@ -68,7 +83,37 @@ data class Departure(
     val warnings: List<String> = emptyList(),
     /** The colour of the run's line as the phone works it out (ARGB, "color"); null where none came (see [lineArgb]). */
     val color: Long? = null,
+    /**
+     * The platform in the timetable where the provider sends one ("plannedPlatform" of BVG and
+     * the phone, "scheduledTrack" of Transitous); null where none came. Another one than
+     * [platform] is a change of platform, shown as "Gl. 2 statt Gl. 1" (see platformChange).
+     */
+    val plannedPlatform: String? = null,
+    /**
+     * The provider's warnings for this run in full: headline and text (r32wear; [warnings] holds
+     * only the headlines). Empty where none came, or from a phone app that does not send them.
+     */
+    val notices: List<RunNotice> = emptyList(),
+    /**
+     * The provider's handle of the run (r33wear: "tripId" of BVG, Transitous with "tr:" in front,
+     * "trip" of the phone), to load its course (see CourseLoader); null where none came.
+     */
+    val tripId: String? = null,
+    /**
+     * Where exactly it leaves (r33wear): the stop position "Pos. N" or platform the phone found in
+     * OpenStreetMap ("spotLat", "spotLon"), as latitude and longitude; null where none is known.
+     */
+    val spot: Pair<Double, Double>? = null,
 )
+
+/**
+ * A disruption notice of a run (r32wear): its [title] as the provider sends it ("Störung.",
+ * "Bauarbeiten") and its plain [body]; either may be empty, never both.
+ */
+data class RunNotice(val title: String, val body: String) {
+    /** What a single line shows: the title, else the start of the body. */
+    val headline: String get() = title.ifBlank { body }
+}
 
 /** One section of a journey: a ride on a line or a walk. Times as epoch milliseconds. */
 data class Leg(
@@ -132,10 +177,33 @@ data class Leg(
     val changeWalkMinutes: Int? = null,
     /** The provider sent live times for this ride ("realtime" from the phone), not only the timetable (#227b). */
     val realtime: Boolean = false,
+    /**
+     * The ids of [from] and [to] where the provider names them as stops ("fromId", "toId" from
+     * the phone; BVG and Transitous on the watch): a search from a change starts at the very stop
+     * (r35wanschluss). Null where none came; then the position stands in.
+     */
+    val fromId: String? = null,
+    val toId: String? = null,
 )
 
-/** A connection from A to B. [refreshToken] loads it again with live data, on the watch or the phone. */
-data class Journey(val legs: List<Leg>, val refreshToken: String?) {
+/**
+ * A connection from A to B. [refreshToken] loads it again with live data, on the watch or the phone.
+ * [tail] (r44, "tail" from the phone): the arrival (epoch ms) when a change of it does not work,
+ * as the phone's chart draws it below the column; null where the phone knows none.
+ */
+data class Journey(
+    val legs: List<Leg>,
+    val refreshToken: String?,
+    val tail: Long? = null,
+    /** r50: more changes than the journeys of its search around it need: its level is "Normal" at best (see journeyLevel, withChangeCaps). */
+    val moreChanges: Boolean = false,
+    /**
+     * r59 ("relaxed" from the phone, epoch ms): when the same journey leaves one run of its first
+     * line earlier, with a more relaxed change and the same arrival. At Normal the phone folds
+     * that start into this journey (one row instead of two); null where there is none.
+     */
+    val relaxedFrom: Long? = null,
+) {
     val departure: Long get() = legs.first().departure
     val arrival: Long get() = legs.last().arrival
     val rides: List<Leg> get() = legs.filter { !it.walking }

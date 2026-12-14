@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r30wear_accent_title">Akzentfarbe der Uhr</string>
+    <string name="r30wear_accent_text">Die Farbe der Hauptknöpfe und Hervorhebungen auf der Uhr.</string>
+    <string name="r30wear_accent_phone">Wie am Handy</string>
+    <string name="r30wear_accent_next_stop">Next-Stop-Blau</string>
+    <string name="r30wear_accent_custom">Eigene</string>
+</resources>

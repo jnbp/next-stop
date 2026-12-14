@@ -1,6 +1,8 @@
 package io.github.jnbp.nextstop.ui
 
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.semantics.Role
 import io.github.jnbp.nextstop.ui.theme.AppColors
@@ -34,7 +36,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
-import io.github.jnbp.nextstop.data.ChartTotalTime
 import io.github.jnbp.nextstop.data.ChartShortLegs
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.PRODUCT_KEYS
@@ -68,8 +69,9 @@ fun SearchOptionsSheet(
     onBike: (Boolean) -> Unit,
     onBikeCombo: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    totalTime: ChartTotalTime? = null,
-    onTotalTime: (ChartTotalTime) -> Unit = {},
+    chartOptions: Boolean = false,
+    listView: Boolean? = null,
+    onListView: (Boolean) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -145,8 +147,15 @@ fun SearchOptionsSheet(
                     checked = options.bikeCombo,
                     onChange = onBikeCombo,
                 )
+                // rv151/rv154: list or chart, the overview's view; not part of the search. The very row of
+                // the settings (see ConnectionsViewRow): the overview behind the sheet changes softly.
+                if (listView != null) {
+                    Box(modifier = Modifier.padding(top = 10.dp).testTag(UiTags.OVERVIEW_FORM_ENTRY)) {
+                        ConnectionsViewRow(shape = groupShape(0, 0), listView = listView, onListView = onListView)
+                    }
+                }
                 // How the chart looks: not part of the search, nothing is searched again.
-                if (totalTime != null) {
+                if (chartOptions) {
                     Column(
                         modifier = Modifier
                             .padding(top = 10.dp)
@@ -157,24 +166,6 @@ fun SearchOptionsSheet(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(text = stringResource(R.string.chart_total_time_title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                            Text(
-                                text = stringResource(R.string.chart_total_time_text),
-                                color = AppColors.Muted,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                            )
-                        }
-                        ChartTotalTimeToggle(selected = totalTime, onSelect = onTotalTime)
-                        // A tap on the preview shows the next place of the total time.
-                        PreviewExpander(
-                            key = "chart_total_time",
-                            onTap = {
-                                val all = io.github.jnbp.nextstop.data.ChartTotalTime.entries
-                                onTotalTime(all[cycleIndex(all.indexOf(totalTime), all.size)])
-                            },
-                        ) { ChartTotalTimePreview(totalTime) }
-                        Column(modifier = Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(text = stringResource(R.string.chart_short_legs_title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Text(
                                 text = stringResource(R.string.chart_short_legs_text),
@@ -194,29 +185,6 @@ fun SearchOptionsSheet(
                     }
                 }
             }
-        }
-    }
-}
-
-/** The choice where the chart shows the total time of each journey: off, above or below its column, or pinned to an edge (see ChartTotalTime). */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun ChartTotalTimeToggle(selected: ChartTotalTime, onSelect: (ChartTotalTime) -> Unit) {
-    // Five choices as chips that wrap onto a second line where the row is too narrow: a
-    // segmented toggle of five does not fit, and in a row that scrolls sideways it got no width.
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        ChartTotalTime.entries.forEach { setting ->
-            ChoiceChip(
-                text = stringResource(chartTotalTimeLabel(setting)),
-                active = setting == selected,
-                strong = true,
-                minHeight = 40.dp,
-                onClick = { onSelect(setting) },
-            )
         }
     }
 }
@@ -259,14 +227,6 @@ fun ChartShortLegsToggle() {
     )
 }
 
-/** The name of a place of the total time in the chart, for its choice. */
-fun chartTotalTimeLabel(setting: ChartTotalTime): Int = when (setting) {
-    ChartTotalTime.Off -> R.string.chart_total_time_off
-    ChartTotalTime.Above -> R.string.chart_total_time_above
-    ChartTotalTime.Below -> R.string.chart_total_time_below
-    ChartTotalTime.PinnedTop -> R.string.chart_total_time_pinned_top
-    ChartTotalTime.PinnedBottom -> R.string.chart_total_time_pinned_bottom
-}
 
 @Composable
 private fun SheetSwitchRow(

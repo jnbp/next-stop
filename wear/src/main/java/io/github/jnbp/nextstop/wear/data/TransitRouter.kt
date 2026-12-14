@@ -38,13 +38,16 @@ object TransitRouter {
      * Journeys from [from] (a stop, or a position as "address:lat,lon") to [to], leaving now;
      * without a cancelled way to a train another of them rides (#233, see withoutCancelledVariants).
      * Throws [RouteUnavailableException] when neither the phone nor the watch found any answer.
+     * r35wanschluss: leaving at [departure] (epoch ms) where given, for a search from a change
+     * ("dep" to the phone; an older phone app ignores it and searches from now).
      */
-    suspend fun journeys(context: Context, from: Place, to: Place, results: Int, comfort: TransferComfort): List<Journey> {
+    suspend fun journeys(context: Context, from: Place, to: Place, results: Int, comfort: TransferComfort, departure: Long? = null): List<Journey> {
         val body = JSONObject()
             .put("from", placeJson(from))
             .put("to", placeJson(to))
             .put("results", results)
             .put("comfort", comfort.name)
+        departure?.let { body.put("dep", it) }
         val answer = PhoneQuery.ask(context, PhoneQuery.KIND_JOURNEYS, body, PHONE_JOURNEYS_MILLIS)
         if (answer != null && answer.optBoolean("ok", false)) {
             // A current phone app sends only journeys within the level; an older one all of them.
@@ -56,11 +59,11 @@ object TransitRouter {
         val second = if (inVbb) Backend.Transitous else Backend.Bvg
         // A few more than shown: those with a change tighter than the level are left out (see journeysWithin).
         val asked = results + extraFor(comfort)
-        val tried = attempt(LOCAL_MILLIS) { localJourneys(first, from, to, asked, comfort) }
-        tried.getOrNull()?.let { return withoutCancelledVariants(journeysWithin(it, comfort)).sortedWith(searchOrder).take(results) }
+        val tried = attempt(LOCAL_MILLIS) { localJourneys(first, from, to, asked, comfort, departure) }
+        tried.getOrNull()?.let { return withoutCancelledVariants(journeysWithin(withChangeCaps(it), comfort)).sortedWith(searchOrder).take(results) }
         Log.d(LOG_TAG, "router: $first failed: ${tried.exceptionOrNull()}")
-        val backup = attempt(LOCAL_MILLIS) { localJourneys(second, from, to, asked, comfort) }
-        backup.getOrNull()?.let { return withoutCancelledVariants(journeysWithin(it, comfort)).sortedWith(searchOrder).take(results) }
+        val backup = attempt(LOCAL_MILLIS) { localJourneys(second, from, to, asked, comfort, departure) }
+        backup.getOrNull()?.let { return withoutCancelledVariants(journeysWithin(withChangeCaps(it), comfort)).sortedWith(searchOrder).take(results) }
         Log.d(LOG_TAG, "router: $second failed: ${backup.exceptionOrNull()}")
         // Both of the watch's own failed: down only where the first could not reach its service as well.
         val failure = failureAfter(answer, tried.exceptionOrNull(), backup.exceptionOrNull())
@@ -73,12 +76,13 @@ object TransitRouter {
         to: Place,
         results: Int,
         comfort: TransferComfort,
+        departure: Long?,
     ): List<Journey> {
         // As the phone's own searches: its walking pace, step-free ways and products.
         val options = WatchStore.places.value.phoneSearch
         return when (backend) {
-            Backend.Bvg -> bvg.journeys(from, to, results, comfort, options)
-            Backend.Transitous -> TransitousClient.journeys(from, to, results, comfort, options)
+            Backend.Bvg -> bvg.journeys(from, to, results, comfort, options, departure)
+            Backend.Transitous -> TransitousClient.journeys(from, to, results, comfort, options, departure)
         }
     }
 
@@ -87,9 +91,9 @@ object TransitRouter {
      * the failure of BVG, as before) or lists nothing to catch (#235, see boardNeedsPhone). Any other stop: the phone, else Transitous; throws
      * [RouteUnavailableException] when neither answers.
      */
-    suspend fun departures(context: Context, stop: Place, results: Int): List<Departure> {
+    suspend fun departures(context: Context, stop: Place, results: Int, minutes: Int = 60): List<Departure> {
         if (isVbbStop(stop)) {
-            val direct = attempt(LOCAL_MILLIS) { bvg.departures(stop.id, results) }
+            val direct = attempt(LOCAL_MILLIS) { bvg.departures(stop.id, results, minutes) }
             direct.getOrNull()?.let { board ->
                 val now = System.currentTimeMillis()
                 if (!boardNeedsPhone(board, now)) return board
@@ -97,13 +101,13 @@ object TransitRouter {
                 if (!phoneCheckDue(emptyPhoneAsks[stop.id], now)) return board
                 // #235: BVG listed nothing to catch; the phone's whole chain may well know the runs.
                 val checked = phoneDeparturesAnswer(context, stop, results)?.takeIf { it.optBoolean("ok", false) }
-                    ?.let { departureBoard(parseDeparturesJson(it.optJSONArray("departures"))) }
+                    ?.let { departureBoard(parseDeparturesJson(it.optJSONArray("departures"), it.optJSONArray("notices"))) }
                 val shown = boardWithPhone(board, checked, System.currentTimeMillis())
                 if (boardNeedsPhone(shown, System.currentTimeMillis())) emptyPhoneAsks[stop.id] = now else emptyPhoneAsks.remove(stop.id)
                 return shown
             }
             val answer = phoneDeparturesAnswer(context, stop, results)
-            if (answer != null && answer.optBoolean("ok", false)) return departureBoard(parseDeparturesJson(answer.optJSONArray("departures")))
+            if (answer != null && answer.optBoolean("ok", false)) return departureBoard(parseDeparturesJson(answer.optJSONArray("departures"), answer.optJSONArray("notices")))
             val failed = direct.exceptionOrNull() ?: BvgException(BvgFailure.Unreachable, "departures failed")
             // BVG and the phone could not reach any service: say so, not why BVG alone failed (#196).
             val failure = failureAfter(answer, failed)
@@ -111,7 +115,7 @@ object TransitRouter {
             throw failed
         }
         val answer = phoneDeparturesAnswer(context, stop, results)
-        if (answer != null && answer.optBoolean("ok", false)) return departureBoard(parseDeparturesJson(answer.optJSONArray("departures")))
+        if (answer != null && answer.optBoolean("ok", false)) return departureBoard(parseDeparturesJson(answer.optJSONArray("departures"), answer.optJSONArray("notices")))
         val local = attempt(LOCAL_MILLIS) { TransitousClient.departures(stop, results) }
         local.getOrNull()?.let { return it }
         Log.d(LOG_TAG, "router: departures of ${stop.id} failed: ${local.exceptionOrNull()}")

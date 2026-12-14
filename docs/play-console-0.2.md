@@ -127,7 +127,7 @@ section 3). Replaced in 0.2 with:
 **Watch:** the watch app also uses the full-screen intent for the companion auto-open (see *Wear OS* below), so
 the sentence "used only for this alarm" applies to the phone app only. Declare the watch use as described there.
 
-### Wear OS: companion auto-open (decided by Joel on 18.11.: yes, like Google Maps)
+### Wear OS: companion auto-open (decided by the owner on 18.11.: yes, like Google Maps)
 
 - **What:** setting *Live-Fahrt auf der Uhr öffnen* / *Open live trip when the phone starts a trip*
   (`WatchSettingKeys.OPEN_COMPANION`), **off by default**, switched on by the user on the watch or the phone.
@@ -166,7 +166,7 @@ hint; it receives an approximate location, which is already declared as shared (
 | Network requests | Hosts in the code: `api.transitous.org`, `v6.bvg.transport.rest` (and VBB HAFAS), `tiles.openfreemap.org`, `photon.komoot.io`, `routing.openstreetmap.de`, `accessibility.cloud`, `apis.deutschebahn.com` (lift status), Google short-link hosts for map links the user opens. Disruptions across Germany use Transitous (same host). All `https://`. | Unchanged |
 | Open-Meteo (new in 0.2) | `data/SunWeather.kt` asks `api.open-meteo.com/v1/forecast` for the hourly cloud cover, for the sun-side hint only. Sent: the middle point of the ride **rounded to 0.1° (about 11 km)**, no identifier, no key. Asked only while the hint is on screen (app in the foreground or the open companion), at most once per area in 30 min (cached in memory), not at night, never at battery saver *Extrem* (cache only), not at all when the hint is switched off (*Sonnenseite anzeigen*). Positions are not logged (a failure logs only the exception class). Listed in the privacy policy (DE/EN), the README sources and *Über › Quellen* (CC BY 4.0). | **Approximate location, shared** (already declared: optional, app functionality). Add Open-Meteo to the third-party list if the Console asks for recipients. No new data type. |
 | Accounts | None; no login, no own server. | Unchanged ("no account") |
-| Crash logs / diagnostics | `ui/DiagCapture.kt` keeps a log ring (cache, `diag/ring.txt`) and the last crash (`files/diag/last-crash.txt`) **on the device**; neither is in the backup (`data_extraction_rules.xml` includes only shared preferences). A report is built only when the user taps it in the developer options, is redacted (`DiagRedaction`: keys, e-mail addresses, exact positions, private terms) and goes **only through the Android share sheet** to an app the user picks. The app itself sends nothing. | *Judgement:* not collected (the app transmits nothing; the user hands a file to another app). If Joel wants to receive reports by e-mail and a reviewer disagrees: *App info and performance > Crash logs* and *Diagnostics*, collected, not shared, optional, purpose App functionality. |
+| Crash logs / diagnostics | `ui/DiagCapture.kt` keeps a log ring (cache, `diag/ring.txt`) and the last crash (`files/diag/last-crash.txt`) **on the device**; neither is in the backup (`data_extraction_rules.xml` includes only shared preferences). A report is built only when the user taps it in the developer options, is redacted (`DiagRedaction`: keys, e-mail addresses, exact positions, private terms) and goes **only through the Android share sheet** to an app the user picks. The app itself sends nothing. | *Judgement:* not collected (the app transmits nothing; the user hands a file to another app). If the owner wants to receive reports by e-mail and a reviewer disagrees: *App info and performance > Crash logs* and *Diagnostics*, collected, not shared, optional, purpose App functionality. |
 | Wake-up alarm, planned trips, statistics, platform changes | Stored in shared preferences on the device (statistics "only on the device" per the code comments); in the Android backup like other settings. | Unchanged |
 
 **Website text to fix with it:** the FAQ of the site says "keine Absturzberichte" / "no crash reports". Still
@@ -188,7 +188,7 @@ bleibt auf dem Gerät, bis du ihn selbst teilst.*
    by a preference set in `DeveloperOptions.kt`; the exact gesture was not traced.
 6. Exact Console wording of the full-screen intent categories (from memory of the Play policy; check in Console).
 
-## 5. Decisions for Joel
+## 5. Decisions for the owner
 
 1. **Watch full-screen intent for the companion auto-open** (`CompanionAutoOpen.kt`): decided on 18.11.: keep it,
    like Google Maps (see section 2, *Wear OS*). If the review rejects it, the heads-up fallback stays.

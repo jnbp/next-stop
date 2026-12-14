@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The captions of the automatic widget: why it shows what it shows. -->
+    <string name="r34w_reason_trip">Your trip</string>
+    <string name="r34w_reason_appointment_at">Appointment at %1$s</string>
+    <string name="r34w_reason_habit">As usual at this time</string>
+    <string name="r34w_reason_at_stop">At %1$s</string>
+    <string name="r34w_reason_near_home">Near home</string>
+    <string name="r34w_reason_nearby_at">Nearby · %1$s</string>
+    <string name="r34w_reason_near_home_at">Near home · %1$s</string>
+    <!-- The buttons and small words of the widgets. -->
+    <string name="r34w_start_long">Start</string>
+    <string name="r34w_other_ways">Other ways</string>
+    <string name="r34w_route">Route</string>
+    <string name="r34w_leave_in">leave in</string>
+    <string name="r34w_leave_at_label">leave at</string>
+    <string name="r34w_arrive_at">arr. %1$s</string>
+    <plurals name="r34w_changes_left">
+        <item quantity="one">%1$d more change</item>
+        <item quantity="other">%1$d more changes</item>
+    </plurals>
+</resources>

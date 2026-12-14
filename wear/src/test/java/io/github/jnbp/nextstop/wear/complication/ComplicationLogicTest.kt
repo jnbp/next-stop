@@ -62,10 +62,12 @@ class ComplicationLogicTest {
     }
 
     @Test
-    fun theRingFillsTowardsTheDeparture() {
-        assertEquals(1f, departureRingValue(10 * minute, 10 * minute), 0.001f)
+    fun theRingDrainsUntilTheDeparture() {
+        // r48tile: the time left, full half an hour or more before, empty when it leaves.
+        assertEquals(0f, departureRingValue(10 * minute, 10 * minute), 0.001f)
         assertEquals(0.5f, departureRingValue(25 * minute, 10 * minute), 0.001f)
-        assertEquals(0f, departureRingValue(100 * minute, 10 * minute), 0.001f)
+        assertEquals(1f, departureRingValue(100 * minute, 10 * minute), 0.001f)
+        assertEquals(0f, departureRingValue(10 * minute, 12 * minute), 0.001f)
     }
 
     @Test
@@ -105,11 +107,25 @@ class ComplicationLogicTest {
     }
 
     @Test
-    fun aCountdownShowsTheClockFromAnHourOn() {
+    fun aCountdownHasNoMinutesFromAnHourOn() {
         val target = 1_000 * minute
         val segments = countdownSegments(target - 62 * minute, target - 58 * minute + 1, target)
         assertEquals(listOf(null, 59L, 58L), segments.map { it.minutes })
         assertEquals(target - 60 * minute + 1, segments[0].end)
+    }
+
+    @Test
+    fun aCountdownStepsOncePerHourWhileHoursAreLeft() {
+        // r48tile: "3h", "2h", "1h", then the minutes; the hours are the same all through a stretch.
+        val target = 1_000 * minute
+        val from = target - 200 * minute
+        val segments = countdownSegments(from, target - 59 * minute, target)
+        assertEquals(listOf(null, null, null, 59L), segments.map { it.minutes })
+        assertEquals(listOf(3L, 2L, 1L), segments.take(3).map { slotHours(target, it.start) })
+        segments.take(3).forEach { assertEquals(slotHours(target, it.start), slotHours(target, it.end - 1)) }
+        assertEquals(target - 180 * minute + 1, segments[0].end)
+        assertEquals(target - 60 * minute + 1, segments[2].end)
+        segments.zipWithNext().forEach { (a, b) -> assertEquals(a.end, b.start) }
     }
 
     @Test
@@ -146,6 +162,9 @@ class ComplicationLogicTest {
         assertEquals(app to null, textSlotExtras(app, null, app))
         assertEquals(null to "M10", textSlotExtras(null, "M10", app))
         assertEquals(null to null, textSlotExtras<Int>(null, null, app))
+        // r48tile: a clock time keeps its word, whatever the icon.
+        assertEquals(null to "Termin", textSlotExtras(home, "Termin", app, titleFirst = true))
+        assertEquals(home to null, textSlotExtras(home, null, app, titleFirst = true))
     }
 
     @Test
@@ -190,15 +209,22 @@ class ComplicationLogicTest {
     }
 
     @Test
-    fun aShortSlotSaysNowAsZeroMinutesThatFitBesideTheLine() {
-        // #235: "Jetzt" beside "204" was cut at the round edge; "0'" is as wide as the minutes.
-        assertEquals("0'", slotCountdownLabel(0, "14:32", "%d'"))
-        assertEquals("0'", slotCountdownLabel(-2, "14:32", "%d'"))
-        assertEquals("7'", slotCountdownLabel(7, "14:32", "%d'"))
-        assertEquals("14:32", slotCountdownLabel(null, "14:32", "%d'"))
-        (0L..59L).forEach { m -> assertTrue(slotCountdownLabel(m, "14:32", "%d'").length <= SLOT_COUNTDOWN_MAX) }
-        // The tile and the app keep the word.
+    fun aShortSlotCountsInMinutesAndNeverShowsAClockTime() {
+        // r48tile: "4′" under the line, hours from an hour on; #235: "Jetzt" beside "204" was cut
+        // at the round edge ("letzt"), so now is "0′", as wide as the minutes.
+        assertEquals("4′", slotCountdownLabel(4, 0, "%d′", "%dh"))
+        assertEquals("0′", slotCountdownLabel(0, 0, "%d′", "%dh"))
+        assertEquals("0′", slotCountdownLabel(-2, 0, "%d′", "%dh"))
+        assertEquals("2h", slotCountdownLabel(null, 2, "%d′", "%dh"))
+        assertEquals("1h", slotCountdownLabel(null, 0, "%d′", "%dh"))
+        (0L..59L).forEach { m ->
+            val label = slotCountdownLabel(m, 0, "%d′", "%dh")
+            assertTrue(label.length <= SLOT_COUNTDOWN_MAX)
+            assertTrue(!isClockText(label))
+        }
+        // The long slot's preview, the tile and the app keep the word and the clock time an hour ahead.
         assertEquals("Jetzt", countdownLabel(0, "14:32", "jetzt", "%d'"))
+        assertEquals("14:32", countdownLabel(null, "14:32", "jetzt", "%d'"))
     }
 
     @Test

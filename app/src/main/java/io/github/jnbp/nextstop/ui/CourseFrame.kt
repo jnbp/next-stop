@@ -142,6 +142,53 @@ fun edgePointer(
     return true
 }
 
+/**
+ * rv137: the upper edge of the free part of a map [height] high, from what covers its top as
+ * reported ([reported], NaN while unknown): the top of the map where that is not known or not on it.
+ */
+fun freeSpanTop(reported: Float, height: Float): Float =
+    reported.takeIf { !it.isNaN() && it in 0f..height } ?: 0f
+
+/**
+ * rv137: the lower edge of the free part of a map [height] high, from the upper edge of what
+ * covers its bottom as reported right now ([reported]: the sheet as drawn, also while it moves),
+ * below [top]; the foot of the map where that is not known.
+ */
+fun freeSpanBottom(reported: Float, top: Float, height: Float): Float =
+    reported.takeIf { !it.isNaN() && it > top && it <= height } ?: height
+
+/**
+ * rv137: the arrow and the name of an end of a line course whose stop at ([x], [y]) lies off the
+ * free part of a map [width] wide between [top] and [bottom] (see freeSpanTop and freeSpanBottom):
+ * the middle of the arrow ([arrowWidth] wide) at the edge of the free part toward the stop, [margin]
+ * inside it, written into [out] as x, y and its angle (see edgePointer); the top left corner of the
+ * name ([labelWidth] × [labelHeight]) beside it, [gap] from the arrow, into [label]. False, with
+ * nothing written, where the stop lies inside the free part. Worked out anew for every move of the
+ * camera and of the sheet (see CourseMarkers), so both follow the sheet in every frame.
+ */
+fun edgeMarkerSpot(
+    x: Float,
+    y: Float,
+    arrowWidth: Float,
+    labelWidth: Float,
+    labelHeight: Float,
+    width: Float,
+    top: Float,
+    bottom: Float,
+    margin: Float,
+    gap: Float,
+    out: FloatArray,
+    label: FloatArray,
+): Boolean {
+    if (!edgePointer(x, y, 0f, top, width, bottom, inset = margin + arrowWidth / 2f, out = out)) return false
+    mapLabelSpot(
+        out[0], out[1], labelWidth, labelHeight,
+        left = 0f, top = top, right = width, bottom = bottom,
+        gap = arrowWidth / 2f + gap, margin = margin, out = label,
+    )
+    return true
+}
+
 /** Where a camera looks: its middle and zoom, straight north and flat. */
 data class CourseView(val latitude: Double, val longitude: Double, val zoom: Double)
 
@@ -205,6 +252,46 @@ fun courseView(
     val targetY = centreY - (top - bottom) / 2.0 / world
     return CourseView(latitudeOf(targetY), targetX * 360.0 - 180.0, shownZoom)
 }
+
+/**
+ * rv165 (the owner's Pixel, bus 186 tapped on the map: the bus not to be seen): a vehicle is
+ * framed near the edge it comes from, and the end of the line behind it, off the map, is shown
+ * at that same edge with an arrow and its name (see edgeMarkerSpot), right over the vehicle.
+ * The free part a followed vehicle is framed in keeps this much room (dp) at its top and bottom
+ * for those arrows and names, so the vehicle stands below and above them, never under them.
+ */
+const val EDGE_POINTER_ROOM_DP = 44.0
+
+/**
+ * The free part (dp: left, top, right, bottom margins, then the map's width and height) in which
+ * the camera of a course frames a followed vehicle and its next stops, for a map [widthPx] ×
+ * [heightPx] whose top is covered down to [coverTopPx] (the header), its bottom from
+ * [coverBottomPx] (the sheet, where it rests) and its start by [panelPx] (a side panel), each NaN
+ * where unknown: [margin] dp kept from the cards and [pointerRoom] dp more at top and bottom for
+ * the arrows to the ends of the line (see EDGE_POINTER_ROOM_DP). Null while the map is not measured.
+ */
+fun followRoom(
+    widthPx: Float,
+    heightPx: Float,
+    coverTopPx: Float,
+    coverBottomPx: Float,
+    panelPx: Float,
+    density: Double,
+    margin: Double,
+    pointerRoom: Double = EDGE_POINTER_ROOM_DP,
+): DoubleArray? {
+    if (widthPx.isNaN() || heightPx.isNaN() || widthPx <= 0f || heightPx <= 0f) return null
+    val marginPx = margin * density
+    val pointerPx = pointerRoom * density
+    val top = (if (!coverTopPx.isNaN() && coverTopPx in 0f..heightPx) coverTopPx + marginPx else 130.0 * density) + pointerPx
+    val bottom = (if (!coverBottomPx.isNaN() && coverBottomPx > 0f && coverBottomPx < heightPx) heightPx - coverBottomPx + marginPx else 360.0 * density) + pointerPx
+    val left = if (!panelPx.isNaN() && panelPx > 0f) panelPx + marginPx else marginPx
+    return doubleArrayOf(left / density, top / density, marginPx / density, bottom / density, widthPx / density, heightPx / density)
+}
+
+/** Whether the box [left]..[right] × [top]..[bottom] (px), grown by [pad], holds the point ([x], [y]). */
+fun boxCovers(left: Float, top: Float, right: Float, bottom: Float, x: Float, y: Float, pad: Float): Boolean =
+    !x.isNaN() && !y.isNaN() && x >= left - pad && x <= right + pad && y >= top - pad && y <= bottom + pad
 
 /** The share of the free part of a map in which a followed vehicle may move before the camera pans. */
 const val FOLLOW_INNER_SHARE = 0.6

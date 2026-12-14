@@ -1,0 +1,33 @@
+{
+    "maintainers": [
+        {
+            "name": "Volker Krause",
+            "github": "vkrause"
+        }
+    ],
+    "sources": [
+        {
+            "name": "openov",
+            "type": "transitland-atlas",
+            "transitland-atlas-id": "f-u0-openov~lu",
+            "skip": true,
+            "skip-reason": "Feed is expired and not updated since 2024"
+        },
+        {
+            "name": "administration-des-transports-publics",
+            "type": "http",
+            "url": "https://data.public.lu/api/1/datasets/horaires-et-arrets-des-transport-publics-gtfs/",
+            "function": "data_public_lu_latest_resource",
+            "license": {
+                "spdx-identifier": "CC-BY-4.0",
+                "url": "https://data.public.lu/fr/datasets/horaires-et-arrets-des-transport-publics-gtfs/"
+            }
+        },
+        {
+            "name": "velOH",
+            "type": "url",
+            "url": "https://api.cyclocity.fr/contracts/luxembourg/gbfs/v3/gbfs.json",
+            "spec": "gbfs"
+        }
+    ]
+}

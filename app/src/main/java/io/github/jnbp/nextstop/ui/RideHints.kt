@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
@@ -38,6 +39,7 @@ import io.github.jnbp.nextstop.data.RideFeature
 import io.github.jnbp.nextstop.data.RailTunnels
 import io.github.jnbp.nextstop.data.SunSide
 import io.github.jnbp.nextstop.data.undergroundTest
+import io.github.jnbp.nextstop.data.mostlyAboveGround
 import io.github.jnbp.nextstop.data.sunWaitsForTunnels
 import io.github.jnbp.nextstop.data.shade
 import io.github.jnbp.nextstop.data.sunSide
@@ -121,6 +123,18 @@ fun legSunSide(leg: Leg): SunSide? {
 }
 
 /**
+ * Whether enough of [leg] is above ground for any hint about the sun, the developer test's too
+ * (see mostlyAboveGround, #219); false while the tunnels are not read yet for a ride on rails
+ * in Germany, as for [legSunSide].
+ */
+fun legAboveGround(leg: Leg): Boolean {
+    if (leg.walking || leg.cancelled) return false
+    val way = legWay(leg)
+    if (sunWaitsForTunnels(leg.product, way, RailTunnels.read)) return false
+    return mostlyAboveGround(way, undergroundTest(leg.product, RailTunnels.grid))
+}
+
+/**
  * "Sun mostly on the left – shady side: right", with a small sun before it and a small "i"
  * after it; a tap ([onClick]) explains it and lets it be switched off (see SunSideInfoDialog).
  */
@@ -151,7 +165,8 @@ fun SunSideHint(side: SunSide, modifier: Modifier = Modifier, onClick: (() -> Un
             modifier = Modifier.weight(1f, fill = false),
         )
         if (onClick != null) {
-            Text(text = "\u24D8", color = AppColors.Muted, fontSize = 12.sp, lineHeight = 15.sp)
+            // The ⓘ drawn (see InfoIcon), as large as the letter it was, so it grows with the font size.
+            InfoIcon(color = AppColors.Muted, size = with(LocalDensity.current) { 12.sp.toDp() })
         }
     }
 }

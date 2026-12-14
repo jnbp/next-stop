@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r41wear: the label above the buttons Route and Map on the start page -->
+    <string name="r41wear_from_here_section">From here</string>
+</resources>

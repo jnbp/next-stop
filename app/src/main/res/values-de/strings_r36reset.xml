@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › reset all settings › dialog: a checkbox that includes the data sources and the own server. -->
+    <string name="r36reset_sources">Datenquellen und eigenen Server auch zurücksetzen</string>
+    <string name="r36reset_sources_hint">Zugangsschlüssel bleiben gespeichert.</string>
+</resources>

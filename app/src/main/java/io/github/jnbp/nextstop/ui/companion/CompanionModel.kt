@@ -80,24 +80,40 @@ class CompanionModel(
 private const val SPEED_SHOWN_FROM_KMH = 3
 
 /**
+ * rv81: the ride [fix] says the traveller is not on although its times have it under way: one an
+ * accurate position was off after it left ([PositionFix.notOnLeg]), or the traveller said they have
+ * not boarded it yet or got off it (see TripProgressPin). Null for none.
+ */
+fun notOnByFix(fix: PositionFix?): Int? = when {
+    fix == null -> null
+    fix.notOnLeg >= 0 -> fix.notOnLeg
+    fix.pinned == io.github.jnbp.nextstop.data.ProgressKind.NotBoarded || fix.pinned == io.github.jnbp.nextstop.data.ProgressKind.GotOff -> fix.legIndex
+    else -> null
+}
+
+/**
  * The [CompanionModel] of [journey] (its plausible times) at [now], with the runs of the
  * vehicles ([courses], by trip id) and the position [fix] of the device (null without one, or
- * when it does not belong to this journey).
+ * when it does not belong to this journey); [detour] a re-routed walk that times its change anew.
  */
 fun companionModel(
     journey: Journey,
     now: OffsetDateTime,
     courses: Map<String, TripCourse>,
     fix: PositionFix?,
+    detour: io.github.jnbp.nextstop.ui.WalkDetour? = null,
 ): CompanionModel {
-    val usable = fix?.takeIf { it.journeyId == journey.id && it.kind != FixKind.Off }
+    // rv81: a fix off every way still counts where it says which ride the traveller is not on.
+    val usable = fix?.takeIf { it.journeyId == journey.id && (it.kind != FixKind.Off || it.notOnLeg >= 0) }
     val step = tripStep(journey, now, usable)
     val legs = journey.legs
     val onBoardByFix = usable?.takeIf {
         it.kind == FixKind.OnRide || it.kind == FixKind.AtEnd || it.kind == FixKind.OnBoardEarly
     }?.legIndex?.takeIf { legs.getOrNull(it)?.walking == false }
+    // rv81: never a ride the position or the traveller says they are not on (see notOnByFix).
+    val notOn = notOnByFix(usable)
     val ridingByTime = legs.indexOfFirst { !it.walking && !now.isBefore(it.departure) && now.isBefore(it.arrival) }
-        .takeIf { it >= 0 }
+        .takeIf { it >= 0 && it != notOn }
     val upcoming = legs.indexOfFirst { !it.walking && it.departure.isAfter(now) }.takeIf { it >= 0 }
     // The position wins over the times: on board by position is on board.
     val rideIndex = onBoardByFix ?: ridingByTime ?: upcoming
@@ -122,13 +138,17 @@ fun companionModel(
         }
         CompanionRide(leg, index, onBoard, stops, position)
     }
-    val change = upcomingChange(journey, now)
+    // Every change as the change card shows it, a re-routed walk ([detour]) included: the box,
+    // the summary of the sheet and the card read the one verdict and the same minutes (rv75).
+    fun shown(change: TripChange): TripChange =
+        io.github.jnbp.nextstop.ui.detouredChange(change, legs.indexOfFirst { it === change.next }, detour)
+    val change = upcomingChange(journey, now)?.let(::shown)
     val nextRide = ride?.let { rideAfter(journey, it.leg) }
     val nextIndex = nextRide?.let { next -> legs.indexOfFirst { it === next } } ?: -1
     val later = if (nextIndex >= 0) legs.drop(nextIndex + 1).filter { !it.walking } else emptyList()
     val walk = change?.let { walkBetween(journey, it.arriving) } ?: 0L
     // The whole journey: every ride with its stops (rides over drawn as passed), every change.
-    val changes = journeyChanges(journey)
+    val changes = journeyChanges(journey).map(::shown)
     val rides = legs.indices.filter { !legs[it].walking }.map { index ->
         if (ride != null && index == ride.legIndex) {
             ride

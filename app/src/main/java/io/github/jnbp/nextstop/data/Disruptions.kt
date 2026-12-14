@@ -34,6 +34,8 @@ data class Disruption(
     val providerIds: Set<String> = emptySet(),
     /** The runs it was found on: each line with its own kind of transport. */
     val carriers: List<NoticeLine> = emptyList(),
+    /** r45fb: the words as the provider sent them where [summary] and [text] are the app's language instead (see Warning.original). */
+    val original: String? = null,
 ) {
     /**
      * The lines the notice is about, as its text names them at its start ("Tram 12: …",
@@ -217,7 +219,9 @@ data class RouteStatus(
  * spaces, punctuation or link placeholders (see [normalNotice]).
  */
 fun disruptionId(warning: Warning): String =
-    (normalNotice(warning.summary) + "|" + normalNotice(warning.text)).hashCode().toUInt().toString(16)
+    // r45fb: two notices in a foreign language both shown as "Hinweis der Bahn (auf …)" stay two.
+    (normalNotice(warning.summary) + "|" + normalNotice(warning.text) + (warning.original?.let { "|" + normalNotice(it) } ?: ""))
+        .hashCode().toUInt().toString(16)
 
 /** The text of a notice as copies are compared: lower case, without placeholders, punctuation and extra spaces. */
 internal fun normalNotice(text: String): String =
@@ -272,6 +276,7 @@ private fun merge(found: List<Triple<Warning, String?, String>>): List<Disruptio
             providerIds = warnings.mapNotNull { it.id }.toSet(),
             carriers = items.mapNotNull { (_, line, product) -> line?.let { NoticeLine(it, product) } }
                 .distinct().sortedWith(CARRIER_ORDER),
+            original = warnings.firstNotNullOfOrNull { it.original },
         )
     }
 
@@ -319,6 +324,7 @@ internal fun combine(same: List<Disruption>): Disruption =
         stops = same.flatMap { it.stops }.distinctBy { it.id },
         providerIds = same.flatMap { it.providerIds }.toSet(),
         carriers = same.flatMap { it.carriers }.distinct().sortedWith(CARRIER_ORDER),
+        original = same.firstNotNullOfOrNull { it.original },
     )
 
 /**
@@ -348,7 +354,9 @@ fun newDisruptions(current: List<Disruption>, seen: Set<String>): List<Disruptio
  * [routeSpots], [placeDisruptions]: one stop asked per spot). A spot that fails is left out.
  */
 suspend fun routeStatus(source: TransitSource, route: SavedRoute, options: SearchOptions, radiusMeters: Int = 0): RouteStatus {
-    val journeys = source.journeys(route.from, route.to, options.copy(via = null), results = ROUTE_JOURNEYS).journeys
+    val found = source.journeys(route.from, route.to, options.copy(via = null), results = ROUTE_JOURNEYS).journeys
+    // The next journey with the notices the EFA servers have for its rides (see RealtimeOverlays.withRideNotices).
+    val journeys = found.firstOrNull()?.let { listOf(RealtimeOverlays.withRideNotices(it)) + found.drop(1) } ?: found
     val ride = disruptionsOf(journeys)
     val spots = if (radiusMeters > 0) routeSpots(route, journeys.firstOrNull(), radiusMeters) else emptyList()
     val lists = coroutineScope {
@@ -409,8 +417,9 @@ internal fun withoutCopiesOf(found: List<Disruption>, known: List<Disruption>): 
  * Berlin), together with those of [extra] stops such as the ends of saved routes. A stop that
  * fails is left out; the overview is only as complete as the stations it asks.
  */
-suspend fun currentDisruptions(source: TransitSource, extra: List<String> = emptyList()): List<Disruption> = coroutineScope {
-    val ids = (HUB_STOPS + extra).distinct().take(MAX_OVERVIEW_STOPS)
+suspend fun currentDisruptions(source: TransitSource, extra: List<String> = emptyList(), hubs: Boolean = true): List<Disruption> = coroutineScope {
+    // rv130: without [hubs] only the stops of [extra] (the ends of saved routes): away from Berlin its large stations are not asked.
+    val ids = ((if (hubs) HUB_STOPS else emptyList()) + extra).distinct().take(MAX_OVERVIEW_STOPS)
     val lists = ids.map { id ->
         async {
             try {

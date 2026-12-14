@@ -61,8 +61,9 @@ internal fun HeroMinutes(step: TripStep, minutes: Long, sizes: HeroCountSizes) {
     val estimated = stringResource(R.string.estimated_prefix).takeIf { step.estimated }
     // #277: a count from the app's estimate is blue, as its clock time.
     val ink = countInk(step.estimated)
-    // The last minute before boarding counts seconds ("45 s"), as on the watch, not "0′".
-    val lastSeconds = rememberLastMinuteSeconds(step.time, near = step.kind == StepKind.Board && minutes in 0L..1L)
+    // The last minute before boarding counts seconds ("45 s"), as on the watch, not "0′": the Live-Fahrt
+    // is the one place on the phone that counts seconds (lists say "now", see MinutesPill).
+    val lastSeconds = rememberLastMinuteSeconds(step.time, near = step.kind == StepKind.Board && minutes in 0L..1L, seconds = true)
     // From an hour on "1:37" and a small "h" (#106), below it the minutes and their prime.
     val hours = durationClock(minutes)
     val number = lastSeconds?.toString() ?: hours ?: minutes.toString()

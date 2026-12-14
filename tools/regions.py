@@ -5,6 +5,12 @@ municipality key (AGS) that also starts the second part of a German stop id (DHI
 ref:IFOPT, e.g. "de:11000:900100003" lies in Berlin, state 11; "de:05315:11201" in
 Nordrhein-Westfalen, state 05).
 
+Beyond Germany a region is whatever one extract of Geofabrik holds (a country, or a
+sub-region of one): PACK_REGIONS names those the packs are built for, with their names for
+the app, their country and where Geofabrik has the extract and its bounding polygon; see
+pack_region() and tools/build_packs.py. A region that is not listed builds all the same (its
+id is the name of its file).
+
 Standard library only; shared by tools/extract_osm_pbf.py and tools/build_station_asset.py.
 """
 
@@ -156,3 +162,161 @@ class StateLocator(object):
         to_degrees = band_meters / 111320.0
         nearest = min(best.values()) ** 0.5
         return best[state] ** 0.5 <= nearest + to_degrees
+
+
+# ---------------------------------------------------------------------------------------
+# Regions of the downloadable packs (pack format 2, docs/regions.md)
+
+GEOFABRIK = "https://download.geofabrik.de/"
+
+# id -> (German name, English name, ISO 3166-1 alpha-2, Geofabrik path without "-latest.osm.pbf").
+# The id is the name of the Geofabrik file and of the pack ("osm-<id>.json"): lower-case words
+# joined by hyphens. The German states are cut out of an extract by their stop ids (see
+# StateLocator); every other region is the whole extract, whose outline is Geofabrik's
+# polygon (<path>.poly), so the bounding polygon of a region never has to be kept here.
+PACK_REGIONS = {
+    "baden-wuerttemberg": ("Baden-Württemberg", "Baden-Württemberg", "DE", "europe/germany/baden-wuerttemberg"),
+    "bayern": ("Bayern", "Bavaria", "DE", "europe/germany/bayern"),
+    "berlin": ("Berlin", "Berlin", "DE", "europe/germany/berlin"),
+    "brandenburg": ("Brandenburg", "Brandenburg", "DE", "europe/germany/brandenburg"),
+    "bremen": ("Bremen", "Bremen", "DE", "europe/germany/bremen"),
+    "hamburg": ("Hamburg", "Hamburg", "DE", "europe/germany/hamburg"),
+    "hessen": ("Hessen", "Hesse", "DE", "europe/germany/hessen"),
+    "mecklenburg-vorpommern": ("Mecklenburg-Vorpommern", "Mecklenburg-Western Pomerania", "DE", "europe/germany/mecklenburg-vorpommern"),
+    "niedersachsen": ("Niedersachsen", "Lower Saxony", "DE", "europe/germany/niedersachsen"),
+    "nordrhein-westfalen": ("Nordrhein-Westfalen", "North Rhine-Westphalia", "DE", "europe/germany/nordrhein-westfalen"),
+    "rheinland-pfalz": ("Rheinland-Pfalz", "Rhineland-Palatinate", "DE", "europe/germany/rheinland-pfalz"),
+    "saarland": ("Saarland", "Saarland", "DE", "europe/germany/saarland"),
+    "sachsen": ("Sachsen", "Saxony", "DE", "europe/germany/sachsen"),
+    "sachsen-anhalt": ("Sachsen-Anhalt", "Saxony-Anhalt", "DE", "europe/germany/sachsen-anhalt"),
+    "schleswig-holstein": ("Schleswig-Holstein", "Schleswig-Holstein", "DE", "europe/germany/schleswig-holstein"),
+    "thueringen": ("Thüringen", "Thuringia", "DE", "europe/germany/thueringen"),
+    "austria": ("Österreich", "Austria", "AT", "europe/austria"),
+    "belgium": ("Belgien", "Belgium", "BE", "europe/belgium"),
+    "czech-republic": ("Tschechien", "Czechia", "CZ", "europe/czech-republic"),
+    "denmark": ("Dänemark", "Denmark", "DK", "europe/denmark"),
+    "france": ("Frankreich", "France", "FR", "europe/france"),
+    "hungary": ("Ungarn", "Hungary", "HU", "europe/hungary"),
+    "italy": ("Italien", "Italy", "IT", "europe/italy"),
+    "luxembourg": ("Luxemburg", "Luxembourg", "LU", "europe/luxembourg"),
+    "netherlands": ("Niederlande", "Netherlands", "NL", "europe/netherlands"),
+    "poland": ("Polen", "Poland", "PL", "europe/poland"),
+    # Poland is built per voivodeship (the whole country is too large for one pack). The id is
+    # "poland-" and the name of Geofabrik's file, which alone ("slaskie") would not say the country:
+    # save the extract as poland-<name>-latest.osm.pbf. The names are those of the voivodeships
+    # (Województwo śląskie: "Schlesien", "Silesia"), not of their capitals.
+    "poland-dolnoslaskie": ("Niederschlesien", "Lower Silesia", "PL", "europe/poland/dolnoslaskie"),
+    "poland-kujawsko-pomorskie": ("Kujawien-Pommern", "Kuyavia-Pomerania", "PL", "europe/poland/kujawsko-pomorskie"),
+    "poland-lodzkie": ("Łódź", "Łódź", "PL", "europe/poland/lodzkie"),
+    "poland-lubelskie": ("Lublin", "Lublin", "PL", "europe/poland/lubelskie"),
+    "poland-lubuskie": ("Lebus", "Lubusz", "PL", "europe/poland/lubuskie"),
+    "poland-malopolskie": ("Kleinpolen", "Lesser Poland", "PL", "europe/poland/malopolskie"),
+    "poland-mazowieckie": ("Masowien", "Masovia", "PL", "europe/poland/mazowieckie"),
+    "poland-opolskie": ("Oppeln", "Opole", "PL", "europe/poland/opolskie"),
+    "poland-podkarpackie": ("Karpatenvorland", "Subcarpathia", "PL", "europe/poland/podkarpackie"),
+    "poland-podlaskie": ("Podlachien", "Podlaskie", "PL", "europe/poland/podlaskie"),
+    "poland-pomorskie": ("Pommern", "Pomerania", "PL", "europe/poland/pomorskie"),
+    "poland-slaskie": ("Schlesien", "Silesia", "PL", "europe/poland/slaskie"),
+    "poland-swietokrzyskie": ("Heiligkreuz", "Świętokrzyskie", "PL", "europe/poland/swietokrzyskie"),
+    "poland-warminsko-mazurskie": ("Ermland-Masuren", "Warmia-Masuria", "PL", "europe/poland/warminsko-mazurskie"),
+    "poland-wielkopolskie": ("Großpolen", "Greater Poland", "PL", "europe/poland/wielkopolskie"),
+    "poland-zachodniopomorskie": ("Westpommern", "West Pomerania", "PL", "europe/poland/zachodniopomorskie"),
+    "slovakia": ("Slowakei", "Slovakia", "SK", "europe/slovakia"),
+    "slovenia": ("Slowenien", "Slovenia", "SI", "europe/slovenia"),
+    "switzerland": ("Schweiz", "Switzerland", "CH", "europe/switzerland"),
+}
+
+PACK_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+
+# The regions of the whole world (tools/world-packs.tsv, built by tools/build-world-packs.command):
+# id -> {"de", "en", "country", "url", "box", "options"}. A region listed in PACK_REGIONS keeps
+# its entry there; the file adds every other one, so build_pack_manifest.py names them.
+WORLD_PACKS_TSV = None  # set on first use; the path below unless a test changes it
+
+
+def read_world_packs(path=None):
+    """The rows of world-packs.tsv as {id: {...}} in the order of the file ({} where it is missing).
+    Comment lines start with "#", the first other line is the header."""
+    import os
+    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "world-packs.tsv")
+    rows = {}
+    if not os.path.isfile(path):
+        return rows
+    header = None
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            line = line.rstrip("\n")
+            if not line.strip() or line.startswith("#"):
+                continue
+            cells = line.split("\t")
+            if header is None:
+                header = cells
+                continue
+            cells += [""] * (8 - len(cells))
+            region_id, country, mb, url, de, en, box, options = cells[:8]
+            if not PACK_ID_RE.match(region_id):
+                raise ValueError("%s: %r is no region id" % (path, region_id))
+            if region_id in rows:
+                raise ValueError("%s: %s twice" % (path, region_id))
+            rows[region_id] = {
+                "de": de, "en": en, "country": country.upper(), "mb": float(mb or 0), "url": url,
+                "box": tuple(float(v) for v in box.split(",")) if box.strip() else None,
+                "options": dict(o.split("=", 1) for o in options.split() if "=" in o),
+            }
+    return rows
+
+
+def world_packs():
+    global WORLD_PACKS_TSV
+    if WORLD_PACKS_TSV is None:
+        import os
+        # build_world_packs.py --list <file> passes its list on to the tools it runs.
+        WORLD_PACKS_TSV = read_world_packs(os.environ.get("NEXTSTOP_WORLD_PACKS") or None)
+    return WORLD_PACKS_TSV
+
+
+def pack_id_of_file(path):
+    """The region id of an extract by its file name: "luxembourg" of
+    ".../luxembourg-latest.osm.pbf" or ".../luxembourg-251130.osm.pbf"; None where the name
+    gives no id the packs can carry."""
+    import os
+    name = os.path.basename(path).lower()
+    for end in (".osm.pbf", ".pbf", ".osm"):
+        if name.endswith(end):
+            name = name[:-len(end)]
+            break
+    name = re.sub(r"-(latest|\d{6}|\d{8})$", "", name).replace("_", "-")
+    return name if PACK_ID_RE.match(name) else None
+
+
+def pack_region(region_id):
+    """What the manifest says of a region: {"id", "de", "en", "country", "geofabrik", "poly",
+    "state"}; a region that PACK_REGIONS does not list is named after its id."""
+    listed = PACK_REGIONS.get(region_id)
+    world = world_packs().get(region_id)
+    if listed:
+        de, en, country, path = listed
+    elif world:
+        url = world["url"] if world["url"].startswith("https://") else ""
+        return {
+            "id": region_id, "de": world["de"], "en": world["en"], "country": world["country"],
+            "geofabrik": url or None,
+            "poly": (url[:-len("-latest.osm.pbf")] + ".poly") if url.endswith("-latest.osm.pbf") else None,
+            "state": STATES[region_id][0] if region_id in STATES else None,
+        }
+    else:
+        de = en = " ".join(part.capitalize() for part in region_id.split("-"))
+        country, path = "", None
+    return {
+        "id": region_id,
+        "de": de,
+        "en": en,
+        "country": country,
+        "geofabrik": (GEOFABRIK + path + "-latest.osm.pbf") if path else None,
+        # The outline of the extract, in Osmosis polygon format; the cover of a pack in the
+        # manifest is made from what the pack holds (cells of 0.1 degrees), which follows it.
+        "poly": (GEOFABRIK + path + ".poly") if path else None,
+        # A German state is cut out of its extract by stop ids (StateLocator), all others are
+        # the whole extract.
+        "state": STATES[region_id][0] if region_id in STATES else None,
+    }

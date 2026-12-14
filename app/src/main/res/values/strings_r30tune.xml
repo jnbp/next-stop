@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The setting what the field "From" holds when the app starts. -->
+    <string name="r30tune_start_from_title">“From” when the app starts</string>
+    <string name="r30tune_start_from_text">What the field “From” holds when you open the app. A start you choose yourself always counts.</string>
+    <string name="r30tune_start_from_nearest">Nearest stop</string>
+    <string name="r30tune_start_from_empty">Leave empty</string>
+    <string name="r30tune_start_from_here">Current location</string>
+</resources>

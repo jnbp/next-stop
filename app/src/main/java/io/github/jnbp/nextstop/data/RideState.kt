@@ -66,7 +66,31 @@ data class RideState(
     val estimated: Boolean = false,
     val standingSinceMillis: Long? = null,
     val missed: Boolean = false,
+    /** On board a ride that left its planned way (a diversion, see RideDiversion): [time] is uncertain. */
+    val diverted: Boolean = false,
+    /** On board by position: the provider's arrival of the ride (its plausible live time, else the timetable). */
+    val providerTime: OffsetDateTime? = null,
+    /**
+     * On board by position: why [time], the app's own estimate, is the main time shown
+     * (see [ownEtaReason]); null where [providerTime] is (see [shown]).
+     */
+    val ownReason: OwnEtaReason? = null,
+    /** rv81: set by the traveller ("Wo bin ich?", see TripProgressPin): what they said of the ride [legIndex]; null by detection. */
+    val pinned: ProgressKind? = null,
+    /** rv111: on board by position, why [time] is [estimated] (see EstimateBasis.Position); null else. */
+    val basis: EstimateBasis? = null,
 )
+
+/**
+ * This state as the trip shows it (variant A, see [ownEtaReason]): on board by position the
+ * provider's arrival without "ca." unless there is a reason for the own estimate. [RideState.time]
+ * itself stays the own estimate, for the alight reminders and the wake-up alarm (see rideJourney).
+ */
+fun RideState.shown(): RideState {
+    if (stage != RideStage.OnBoard || !byPosition || ownReason != null) return this
+    val provider = providerTime ?: return this
+    return if (provider == time && !estimated && basis == null) this else copy(time = provider, estimated = false, basis = null)
+}
 
 // Under way, the speed for the rest of the way is never taken below this (m/s).
 private const val MIN_MOVING_SPEED = 2.0
@@ -155,7 +179,7 @@ data class EtaEstimate(
 /**
  * When the vehicle reaches the end of the ride: [metersToEnd] along its way (from the position:
  * where the traveller is), at a speed blended from the smoothed GPS [speed] and the speed the
- * live [realtimeArrival] implies for that way. Rules (Joel, 17.11.):
+ * live [realtimeArrival] implies for that way. Rules (the owner, 17.11.):
  * - The vehicle stands ([speed] below [STANDING_SPEED]): no extrapolation at 0 km/h, the live
  *   time holds (it has the jam priced in) and the state says "steht". Only where the live time
  *   is already past, or implies an impossible speed, the ride's own speed [rideSpeed] stands in.
@@ -180,7 +204,7 @@ fun blendedArrival(
             EtaEstimate(realtimeArrival, standing = true, realtimeUsed = true, realtimeDiscarded = false)
         } else {
             val seconds = metersToEnd / typical
-            EtaEstimate(cappedArrival(now.plusSeconds(seconds.roundToLong()), realtimeArrival, now), standing = true, realtimeUsed = false, realtimeDiscarded = implied != null)
+            EtaEstimate(cappedArrival(now.plusSeconds(seconds.roundToLong()), realtimeArrival, now, metersToEnd, typical), standing = true, realtimeUsed = false, realtimeDiscarded = implied != null)
         }
     }
     val gps = speed?.coerceAtLeast(MIN_MOVING_SPEED)
@@ -191,7 +215,7 @@ fun blendedArrival(
     val blended = if (gps == null) reference else GPS_WEIGHT * gps + (1 - GPS_WEIGHT) * reference
     val seconds = metersToEnd / max(blended, MIN_MOVING_SPEED)
     return EtaEstimate(
-        cappedArrival(now.plusSeconds(seconds.roundToLong()), realtimeArrival, now),
+        cappedArrival(now.plusSeconds(seconds.roundToLong()), realtimeArrival, now, metersToEnd, typical),
         standing = false,
         realtimeUsed = trusted,
         realtimeDiscarded = !trusted,
@@ -205,16 +229,55 @@ private const val ETA_LATE_FLOOR_SECONDS = 600L
 // ... and at most this much (s): the GPS speed of a moment says little about hours of way (#88).
 private const val ETA_LATE_CAP_SECONDS = 3_600L
 
+// On board the arrival is never closer than this (s) while there is way left ...
+private const val ETA_ON_BOARD_LEAST_SECONDS = 60L
+
+// ... and only farther than this (m) from the stop point: the stop point of a station or bus stop
+// can lie that far from where the vehicle halts (long platforms, a station centroid, a bus stop
+// across the square), and a minute shown there would stand still while getting off.
+private const val ETA_ON_BOARD_NOW_METERS = 400.0
+
+/**
+ * The earliest arrival on board at [now] with [metersToEnd] still to go: a minute while that is
+ * more than [ETA_ON_BOARD_NOW_METERS] (a "now" there would be the time to get off with way
+ * left), [now] within it. For the display only: the reminders and the alarm go by the position
+ * (alightEventsByPosition), and by the times on board by the times.
+ */
+internal fun earliestOnBoard(now: OffsetDateTime, metersToEnd: Double): OffsetDateTime =
+    if (metersToEnd > ETA_ON_BOARD_NOW_METERS) now.plusSeconds(ETA_ON_BOARD_LEAST_SECONDS) else now
+
+// The way left at the ride's speed counts for at most this much (s): no overflow from a broken way.
+private const val ETA_WAY_MAX_SECONDS = 172_800.0
+
+/** [speed] for a division: at least [MIN_MOVING_SPEED], also for NaN. */
+private fun safeSpeed(speed: Double): Double = if (speed > MIN_MOVING_SPEED) speed else MIN_MOVING_SPEED
+
 /**
  * [estimate] no later than the live [realtimeArrival] plus the time left until it, at least
  * [ETA_LATE_FLOOR_SECONDS], at most [ETA_LATE_CAP_SECONDS]. Earlier stays: a position ahead of
  * the live times wins (a vehicle further along than its data).
+ * The cap itself never lies before the [metersToEnd] still to go at the ride's [typicalSpeed]
+ * while that is more than [AT_END_METERS]: a time long past
+ * (no live times, the vehicle more than [ETA_LATE_FLOOR_SECONDS] late) would else cap the
+ * estimate to "now" with way left (live-eta-accuracy.md).
  */
-internal fun cappedArrival(estimate: OffsetDateTime, realtimeArrival: OffsetDateTime, now: OffsetDateTime): OffsetDateTime {
+internal fun cappedArrival(
+    estimate: OffsetDateTime,
+    realtimeArrival: OffsetDateTime,
+    now: OffsetDateTime,
+    metersToEnd: Double = 0.0,
+    typicalSpeed: Double = FALLBACK_SPEED,
+): OffsetDateTime {
     val remaining = Duration.between(now, realtimeArrival).seconds
     val slack = remaining.coerceIn(ETA_LATE_FLOOR_SECONDS, ETA_LATE_CAP_SECONDS)
     val latest = realtimeArrival.plusSeconds(slack)
-    return if (estimate.isAfter(latest)) latest else estimate
+    val byWay = if (metersToEnd > AT_END_METERS) {
+        now.plusSeconds((metersToEnd / safeSpeed(typicalSpeed)).coerceAtMost(ETA_WAY_MAX_SECONDS).roundToLong())
+    } else {
+        null
+    }
+    val bound = if (byWay != null && latest.isBefore(byWay)) byWay else latest
+    return if (estimate.isAfter(bound)) bound else estimate
 }
 
 /**
@@ -244,6 +307,12 @@ data class RideEta(
     val atMillis: Long,
     /** Since when (time of a fix) the vehicle is below [STANDING_SPEED]; null while it moves. */
     val stillSinceMillis: Long? = null,
+    /**
+     * How far (s) the vehicle lags behind (positive) or runs ahead of (negative) its live times
+     * at the position (see [expectedTimeAlong]); only worked out where this arrival is a minute
+     * or more off the live one, else null. A reason for the own estimate (see ownEtaReason).
+     */
+    val liveLagSeconds: Long? = null,
 )
 
 /**
@@ -261,11 +330,18 @@ object RideTracker {
     var onBoardTripId: String? = null
         private set
 
+    /** rv81: the run of the vehicle the traveller waits for at its stop by position; null for none. Read every frame by the map. */
+    @Volatile
+    var waitingTripId: String? = null
+        private set
+
     /** Takes the fix [fix] of [journey] at [now]: the arrival on board, smoothed and eased. */
     fun take(journey: Journey, fix: PositionFix, now: OffsetDateTime): RideEta? {
         val onBoard = fix.kind == FixKind.OnRide || fix.kind == FixKind.OnBoardEarly
         val leg = journey.plausible().legs.getOrNull(fix.legIndex)
-        onBoardTripId = if ((onBoard || fix.kind == FixKind.AtEnd) && leg != null && !leg.walking) leg.tripId else null
+        // rv81: the map puts the traveller into that vehicle only where the position rides with it, never by the times alone.
+        onBoardTripId = if ((onBoard || fix.kind == FixKind.AtEnd) && !fix.timesOnly && leg != null && !leg.walking) leg.tripId else null
+        waitingTripId = if (fix.kind == FixKind.AtBoarding && leg != null && !leg.walking) leg.tripId else null
         if (!onBoard || leg == null || leg.walking) {
             eta.value = null
             return null
@@ -287,6 +363,7 @@ object RideTracker {
     fun clear() {
         eta.value = null
         onBoardTripId = null
+        waitingTripId = null
     }
 }
 
@@ -380,21 +457,31 @@ internal fun aheadArrival(leg: Leg, fix: PositionFix, speed: Double?, now: Offse
     return EtaEstimate(if (arrival.isBefore(now)) now else arrival, standing = standing, realtimeUsed = false, realtimeDiscarded = true)
 }
 
+// The lag behind the live times is looked at only where the own arrival is this far (s) off the live one.
+private const val LIVE_LAG_CHECK_SECONDS = 60L
+
 /**
  * The next [RideEta] of the ride [leg] (plausible times) from the fix [fix] at [now], after
  * [before] (the one of the same ride before, or null): the speed smoothed, the arrival
- * blended ([blendedArrival]) and eased ([easeArrival]), never before [now]. It stands (see
+ * blended ([blendedArrival]) and eased ([easeArrival]), never before [earliestOnBoard]. It stands (see
  * [reportsStanding]) only after a while below [STANDING_SPEED], counted from the fix it began.
  */
 fun nextRideEta(before: RideEta?, leg: Leg, fix: PositionFix, now: OffsetDateTime): RideEta {
     val seconds = if (before == null) 0.0 else (fix.atMillis - before.atMillis) / 1000.0
     val speed = smoothSpeed(before?.speed, fix.speed, seconds)
-    val estimate = earlyBoardArrival(fix, leg) ?: aheadArrival(leg, fix, speed, now) ?: longRideArrival(leg, fix, speed, now)
+    val estimate = divertedArrival(fix, leg, now) ?: earlyBoardArrival(fix, leg) ?: aheadArrival(leg, fix, speed, now) ?: longRideArrival(leg, fix, speed, now)
         ?: blendedArrival(fix.metersToEnd, speed, leg.arrival, rideSpeed(leg), now)
-    val eased = easeArrival(before?.arrival, estimate.arrival, seconds).let { if (it.isBefore(now)) now else it }
+    val earliest = earliestOnBoard(now, fix.metersToEnd)
+    val eased = easeArrival(before?.arrival, estimate.arrival, seconds).let { if (it.isBefore(earliest)) earliest else it }
     val stillSince = if (estimate.standing) before?.stillSinceMillis ?: fix.atMillis else null
     val standing = stillSince != null && reportsStanding(leg, fix, (fix.atMillis - stillSince) / 1000)
-    return RideEta(fix.journeyId, fix.legIndex, eased, speed, standing, estimate.realtimeDiscarded, fix.atMillis, stillSince)
+    // Once per fix and only where the arrival is off the live one: the stops are matched to the way.
+    val lag = if (fix.kind == FixKind.OnRide && !fix.byTimes && abs(Duration.between(leg.arrival, eased).seconds) >= LIVE_LAG_CHECK_SECONDS) {
+        expectedTimeAlong(leg, fix.alongMeters, now)?.let { Duration.between(it, now).seconds }
+    } else {
+        null
+    }
+    return RideEta(fix.journeyId, fix.legIndex, eased, speed, standing, estimate.realtimeDiscarded, fix.atMillis, stillSince, lag)
 }
 
 /**
@@ -439,9 +526,20 @@ fun rideState(journey: Journey, now: OffsetDateTime, fix: PositionFix?, eta: Rid
     val legs = shown.legs
     val rides = legs.indices.filter { !legs[it].walking && !legs[it].cancelled }
     val positioned = fix?.takeIf { it.journeyId == journey.id && it.kind != FixKind.Off && it.legIndex in legs.indices && !legs[it.legIndex].walking }
-    if (positioned == null) return timedRideState(journey.id, legs, rides, now)
+    if (positioned == null) {
+        val timed = timedRideState(journey.id, legs, rides, now)
+        // rv81: an accurate fix off the way of the ride the times have under way (see
+        // PositionFix.notOnLeg): the traveller is not on it, however its times go on.
+        val notOn = fix?.takeIf { it.journeyId == journey.id }?.notOnLeg?.takeIf { it in rides }
+        if (notOn != null && (timed.legIndex > notOn || timed.legIndex < 0 || (timed.legIndex == notOn && timed.stage == RideStage.OnBoard))) {
+            return notBoardedState(journey.id, legs, rides, notOn, now, null)
+        }
+        return timed
+    }
     val index = positioned.legIndex
     val leg = legs[index]
+    // rv81: the traveller said they have not boarded this ride yet (see TripProgressPin).
+    if (positioned.pinned == ProgressKind.NotBoarded) return notBoardedState(journey.id, legs, rides, index, now, ProgressKind.NotBoarded)
     return when (positioned.kind) {
         FixKind.OnRide, FixKind.OnBoardEarly -> {
             // On board by the times (#224): the live times of the ride, nothing to blend with.
@@ -449,22 +547,39 @@ fun rideState(journey: Journey, now: OffsetDateTime, fix: PositionFix?, eta: Rid
             val estimate = if (positioned.byTimes) {
                 EtaEstimate(leg.arrival, standing = false, realtimeUsed = true, realtimeDiscarded = false)
             } else if (own == null) {
-                earlyBoardArrival(positioned, leg) ?: aheadArrival(leg, positioned, positioned.speed?.toDouble(), now)
+                divertedArrival(positioned, leg, now) ?: earlyBoardArrival(positioned, leg) ?: aheadArrival(leg, positioned, positioned.speed?.toDouble(), now)
                     ?: longRideArrival(leg, positioned, positioned.speed?.toDouble(), now)
                     ?: blendedArrival(positioned.metersToEnd, positioned.speed?.toDouble(), leg.arrival, rideSpeed(leg), now)
             } else {
                 null
             }
-            val arrival = (own?.arrival ?: estimate!!.arrival).let { if (it.isBefore(now)) now else it }
+            // By the times (#224) the way left is the whole hop, not a position: the times stand.
+            val earliest = if (positioned.byTimes) now else earliestOnBoard(now, positioned.metersToEnd)
+            val arrival = (own?.arrival ?: estimate!!.arrival).let { if (it.isBefore(earliest)) earliest else it }
             val off = abs(Duration.between(leg.arrival, arrival).seconds) > 60
             // Standing is only told from fixes over time (see nextRideEta); one fix alone never stands.
             val standing = own?.standing == true
+            val discarded = own?.realtimeDiscarded ?: estimate!!.realtimeDiscarded
+            val reason = ownEtaReason(
+                arrival, leg.arrival, now, realtime = leg.realtime, aheadOfLive = positioned.aheadOfLive,
+                realtimeDiscarded = discarded, diverted = positioned.diverted, providerEstimated = leg.arrivalEstimated,
+                liveLagSeconds = own?.liveLagSeconds,
+            )
             RideState(
                 journey.id, RideStage.OnBoard, index, index, arrival, byPosition = true,
                 standing = standing,
-                realtimeDiscarded = own?.realtimeDiscarded ?: estimate!!.realtimeDiscarded,
-                estimated = off || leg.arrivalEstimated,
+                realtimeDiscarded = discarded,
+                estimated = off || leg.arrivalEstimated || positioned.diverted,
                 standingSinceMillis = if (standing) own?.stillSinceMillis else null,
+                diverted = positioned.diverted,
+                providerTime = leg.arrival,
+                ownReason = reason,
+                pinned = positioned.pinned,
+                basis = when {
+                    off || positioned.diverted -> positionBasis(leg, positioned, reason)
+                    leg.arrivalEstimated -> leg.arrivalBasis
+                    else -> null
+                },
             )
         }
         FixKind.AtEnd -> RideState(journey.id, RideStage.Alighting, index, index, now, byPosition = true, realtimeDiscarded = leg.arrival.isAfter(now.plusMinutes(2)))
@@ -478,6 +593,7 @@ fun rideState(journey: Journey, now: OffsetDateTime, fix: PositionFix?, eta: Rid
                 journey.id, RideStage.Walking, next, index + 1, time, byPosition = true,
                 overdue = overdue, realtimeDiscarded = leg.arrival.isAfter(now), estimated = overdue,
                 missed = overdue && rideMissed(legs[next], now),
+                pinned = positioned.pinned,
             )
         }
         FixKind.AtBoarding -> {
@@ -491,6 +607,55 @@ fun rideState(journey: Journey, now: OffsetDateTime, fix: PositionFix?, eta: Rid
         }
         FixKind.Off -> timedRideState(journey.id, legs, rides, now)
     }
+}
+
+/**
+ * rv111: the facts of the own estimate on board [leg] at [fix] (see EstimateBasis.Position):
+ * the stops around by name, the way left along the ride; never the position itself.
+ */
+internal fun positionBasis(leg: Leg, fix: PositionFix, reason: OwnEtaReason?): EstimateBasis.Position {
+    val stops = leg.stopovers
+    val ahead = stops.getOrNull(fix.nextStop)
+    val behind = if (fix.nextStop > 0) stops.getOrNull(fix.nextStop - 1) else null
+    val reported = if (!leg.arrivalEstimated) {
+        leg.arrival
+    } else {
+        when (val why = leg.arrivalBasis) {
+            is EstimateBasis.Implausible -> why.planned?.plusSeconds(why.providerDelaySeconds)
+            is EstimateBasis.AfterTimetableStop -> why.planned?.plusSeconds(why.providerDelaySeconds)
+            else -> null
+        }
+    }
+    return EstimateBasis.Position(
+        fixAtMillis = fix.atMillis,
+        behindStop = behind?.name?.plainStopName(),
+        aheadStop = ahead?.name?.plainStopName(),
+        metersToEnd = fix.metersToEnd.coerceAtLeast(0.0).toInt(),
+        // The time the provider reports: where the app replaced an implausible one (see
+        // plausible), the provider's own as that estimate keeps it; else the leg's.
+        providerTime = reported,
+        realtime = leg.realtime && reported != null,
+        planned = leg.plannedArrival,
+        reason = reason,
+        diverted = fix.diverted,
+    )
+}
+
+/**
+ * On the way to (or at the stop of) the ride [index], not on board (rv81): told by the traveller
+ * ([pinned]) or by an accurate position off its way after it left ([PositionFix.notOnLeg]).
+ * Everything before the walk to it is over; past its departure it is overdue (still to come, for
+ * a while), and once it has probably gone without them, missed (see [rideMissed]).
+ */
+private fun notBoardedState(id: String, legs: List<Leg>, rides: List<Int>, index: Int, now: OffsetDateTime, pinned: ProgressKind?): RideState {
+    val leg = legs[index]
+    val overdue = !leg.departure.isAfter(now)
+    val time = if (overdue) now.plusSeconds(OVERDUE_HOLD_SECONDS) else leg.departure
+    val done = rides.lastOrNull { it < index }?.let { it + 1 } ?: 0
+    return RideState(
+        id, RideStage.Walking, index, done, time, byPosition = true,
+        overdue = overdue, estimated = overdue, missed = overdue && rideMissed(leg, now), pinned = pinned,
+    )
 }
 
 /** The state by the times alone (no position): [RideState.byPosition] false. */
@@ -523,13 +688,18 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
     if (!state.byPosition || state.journeyId != id) return this
     val out = legs.toMutableList()
     var changed = false
+    // rv111: what the provider reported for a part the trip ended (see EstimateBasis.Left).
+    fun left(leg: Leg) = EstimateBasis.Left(leg.arrival, leg.plannedArrival, leg.realtime && !leg.walking, ride = !leg.walking)
+    // The provider's time of [leg] as it came (not as this already moved it), for EstimateBasis.EndedBeforeNext.
+    fun endedBefore(ridden: Int, leg: Leg) =
+        EstimateBasis.EndedBeforeNext(out[ridden].line, leg.arrival, leg.plannedArrival, leg.realtime && !leg.walking, ride = !leg.walking)
     fun put(index: Int, leg: Leg) {
         if (leg != out[index]) {
             out[index] = leg
             changed = true
         }
     }
-    fun retimed(leg: Leg, departure: OffsetDateTime, arrival: OffsetDateTime, estimated: Boolean): Leg =
+    fun retimed(leg: Leg, departure: OffsetDateTime, arrival: OffsetDateTime, estimated: Boolean, basis: EstimateBasis?): Leg =
         if (leg.departure == departure && leg.arrival == arrival) {
             leg
         } else {
@@ -541,6 +711,8 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
                 plannedDeparture = leg.plannedDeparture ?: if (leg.walking) leg.departure else null,
                 plannedArrival = leg.plannedArrival ?: if (leg.walking) leg.arrival else null,
                 arrivalEstimated = leg.arrivalEstimated || estimated,
+                // rv111: why, by the newest estimate (see EstimateBasis).
+                arrivalBasis = if (estimated) basis ?: leg.arrivalBasis else leg.arrivalBasis,
             )
         }
     // Everything before the current part is over by now.
@@ -548,17 +720,17 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
         val leg = out[k]
         if (leg.arrival.isAfter(now)) {
             val departure = if (leg.departure.isAfter(now)) now else leg.departure
-            put(k, retimed(leg, departure, now, estimated = true))
+            put(k, retimed(leg, departure, now, estimated = true, basis = left(leg)))
         }
     }
     // The walks after [from] up to the next ride, chained from [start].
-    fun chainWalks(from: Int, start: OffsetDateTime) {
+    fun chainWalks(from: Int, start: OffsetDateTime, basis: EstimateBasis) {
         var at = start
         var k = from
         while (k < out.size && out[k].walking) {
             val leg = out[k]
             val length = Duration.between(leg.departure, leg.arrival).let { if (it.isNegative) Duration.ZERO else it }
-            put(k, retimed(leg, at, at.plus(length), estimated = true))
+            put(k, retimed(leg, at, at.plus(length), estimated = true, basis = basis))
             at = out[k].arrival
             k++
         }
@@ -581,7 +753,7 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
             } else {
                 leg.departure
             }
-            put(k, retimed(leg, departure, limit, estimated = true))
+            put(k, retimed(leg, departure, limit, estimated = true, basis = endedBefore(ridden, legs[k])))
             limit = out[k].departure
         }
     }
@@ -592,31 +764,31 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
             val arrival = state.time
             if (leg != null && arrival != null) {
                 val departure = if (leg.departure.isAfter(now)) now else leg.departure
-                put(index, retimed(leg, departure, arrival, estimated = state.estimated))
+                put(index, retimed(leg, departure, arrival, estimated = state.estimated, basis = state.basis))
                 endBefore(index)
-                chainWalks(index + 1, out[index].arrival)
+                chainWalks(index + 1, out[index].arrival, EstimateBasis.WalkAfterRide(leg.line))
             }
         }
         RideStage.Alighting -> {
             val leg = out.getOrNull(index)
             if (leg != null) {
                 val departure = if (leg.departure.isAfter(now)) now else leg.departure
-                if (leg.arrival.isAfter(now)) put(index, retimed(leg, departure, now, estimated = true))
+                if (leg.arrival.isAfter(now)) put(index, retimed(leg, departure, now, estimated = true, basis = left(leg)))
                 endBefore(index)
-                chainWalks(index + 1, out[index].arrival)
+                chainWalks(index + 1, out[index].arrival, EstimateBasis.WalkAfterRide(leg.line))
             }
         }
         RideStage.Walking -> {
             // On foot now: the walk began no later than now.
             val first = state.doneBefore
-            if (first in out.indices && out[first].walking && out[first].departure.isAfter(now)) chainWalks(first, now)
+            if (first in out.indices && out[first].walking && out[first].departure.isAfter(now)) chainWalks(first, now, EstimateBasis.WalkFromNow)
             // The next ride, past its departure without the traveller on it, is still to come.
             val next = out.getOrNull(index)
             if (next != null && !next.walking && state.overdue) {
                 val departure = now.plusSeconds(OVERDUE_HOLD_SECONDS)
                 if (next.departure.isBefore(departure)) {
                     val shift = Duration.between(next.departure, departure)
-                    put(index, retimed(next, departure, next.arrival.plus(shift), estimated = true))
+                    put(index, retimed(next, departure, next.arrival.plus(shift), estimated = true, basis = EstimateBasis.Overdue(next.line, next.departure, next.plannedDeparture, next.realtime)))
                 }
             }
         }
@@ -625,7 +797,7 @@ fun Journey.byRide(state: RideState, now: OffsetDateTime): Journey {
             if (leg != null && state.overdue) {
                 val departure = now.plusSeconds(OVERDUE_HOLD_SECONDS)
                 val shift = Duration.between(leg.departure, departure)
-                put(index, retimed(leg, departure, leg.arrival.plus(shift), estimated = true))
+                put(index, retimed(leg, departure, leg.arrival.plus(shift), estimated = true, basis = EstimateBasis.Overdue(leg.line, leg.departure, leg.plannedDeparture, leg.realtime)))
             }
         }
         RideStage.Before, RideStage.Arrived -> Unit

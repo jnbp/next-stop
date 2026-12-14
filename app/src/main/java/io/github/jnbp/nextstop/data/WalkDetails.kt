@@ -70,7 +70,10 @@ private const val MAX_LIFTS = 3
  * The details of the walk along [points] (from start to end) from the loaded OSM data;
  * [targetPos] and [startPos] are the stop position numbers the walk leads to or starts at,
  * where known (they win over the nearest position); [entrance] and [exit] the station
- * entrance it aims for and the exit it leaves by, always counted as passed.
+ * entrance it aims for and the exit it leaves by, always counted as passed. With [roadPositions]
+ * false (a change from one train to another, see [railChange]) neither end is a bus or tram
+ * stop position: the walk starts and ends at platforms, so a bus stop above or beside one (on
+ * a bridge over the tracks) is no pin of the walk.
  */
 fun walkDetails(
     points: List<Pair<Double, Double>>,
@@ -78,6 +81,7 @@ fun walkDetails(
     startPos: String? = null,
     entrance: WalkTarget? = null,
     exit: WalkTarget? = null,
+    roadPositions: Boolean = true,
 ): WalkDetails {
     if (points.size < 2 || !OsmStations.loaded) return WalkDetails.EMPTY
     val first = points.first()
@@ -90,8 +94,8 @@ fun walkDetails(
         return (if (wanted != null) near.filter { platformNumber(it.pos) == wanted }.minByOrNull { metersBetween(end, it.position) } else null)
             ?: near.minByOrNull { metersBetween(end, it.position) }?.takeIf { metersBetween(end, it.position) <= END_POSITION_METERS }
     }
-    val target = endPosition(last, targetPos)
-    val start = endPosition(first, startPos)?.takeIf { it != target }
+    val target = if (roadPositions) endPosition(last, targetPos) else null
+    val start = if (roadPositions) endPosition(first, startPos)?.takeIf { it != target } else null
     val stations = (OsmStations.stationsNear(first, 500.0) + OsmStations.stationsNear(last, 500.0)).distinct()
     val way = Polyline(points)
     val passages = ArrayList<WalkPassage>()
@@ -190,6 +194,28 @@ fun walkDetails(
     val climbOf = climbs(startLevel, steps, endLevel)
     val climbed = kept.mapIndexed { index, p -> if (p.kind == PassageKind.Entrance) p else p.copy(climb = climbOf[index]) }
     return WalkDetails(positions, target, start, withClimbToExit(climbed, exit?.takeIf { inside && !endsInside }), inside, endsInside)
+}
+
+// The rides that stop at platforms, never at the stop positions of bus and tram stops.
+private val RAIL_CHANGE_PRODUCTS = setOf("suburban", "subway", "regional", "express")
+
+/**
+ * True when [walk] is the change between two rides of the U-Bahn, S-Bahn or trains in [legs]:
+ * the walk leg between them, or a walk made for such a change that is no leg of its own (the
+ * way of a change from the ride before to the ride after it, which starts when the one arrives
+ * and ends when the other departs). Then neither end of the walk is a bus or tram stop position.
+ */
+fun railChange(legs: List<Leg>, walk: Leg): Boolean {
+    fun rail(leg: Leg?) = leg != null && !leg.walking && leg.product in RAIL_CHANGE_PRODUCTS
+    val index = legs.indexOfFirst { it === walk }
+    if (index >= 0) return rail(legs.getOrNull(index - 1)) && rail(legs.getOrNull(index + 1))
+    for (i in 0 until legs.size - 1) {
+        val arriving = legs[i]
+        val next = legs[i + 1]
+        if (arriving.walking || next.walking) continue
+        if (arriving.arrival == walk.departure && next.departure == walk.arrival) return rail(arriving) && rail(next)
+    }
+    return false
 }
 
 /**

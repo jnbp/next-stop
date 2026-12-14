@@ -5,6 +5,7 @@ import android.os.SystemClock
 import io.github.jnbp.nextstop.data.TransitSource
 import io.github.jnbp.nextstop.data.Vehicle
 import io.github.jnbp.nextstop.data.distinctVehicles
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 
 /*
@@ -38,6 +39,14 @@ private const val KNOWN_KEEP_MILLIS = 60_000L
 // The products of the trains: shown as dots first.
 private val TRAIN_PRODUCTS = setOf("suburban", "subway", "regional", "express")
 
+/** The places at the four corners of the view of [map]. */
+private fun viewCorners(map: MapLibreMap): List<LatLng> = listOf(
+    map.projection.fromScreenLocation(PointF(0f, 0f)),
+    map.projection.fromScreenLocation(PointF(map.width, 0f)),
+    map.projection.fromScreenLocation(PointF(0f, map.height)),
+    map.projection.fromScreenLocation(PointF(map.width, map.height)),
+)
+
 /** When each vehicle the map shows was last seen in an answer, by trip id (see loadMapVehicles). */
 internal class SeenVehicles {
     val at = HashMap<String, Long>()
@@ -57,13 +66,13 @@ internal suspend fun loadMapVehicles(
     if (!MapAlive.alive(map)) return null
     val camera = map.cameraPosition
     if (camera.zoom < VEHICLE_DOT_MIN_ZOOM) return null
-    val first = map.projection.fromScreenLocation(PointF(0f, 0f))
-    val second = map.projection.fromScreenLocation(PointF(map.width, map.height))
-    // Sorted by hand, so a rotated map still gives a valid box.
-    var north = maxOf(first.latitude, second.latitude)
-    var south = minOf(first.latitude, second.latitude)
-    var east = maxOf(first.longitude, second.longitude)
-    var west = minOf(first.longitude, second.longitude)
+    // The box around all four corners, so a rotated or tilted map (the 3D map: wider at the
+    // top) still gives the whole view.
+    val corners = viewCorners(map)
+    var north = corners.maxOf { it.latitude }
+    var south = corners.minOf { it.latitude }
+    var east = corners.maxOf { it.longitude }
+    var west = corners.minOf { it.longitude }
     // A box larger than the span (zoomed out, or a tilted map reaching towards the horizon) is
     // cut to the span around the middle of the view instead of loading nothing.
     val span = if (tier == MapTier.Neighbourhood) CLOSE_VEHICLE_SPAN else WIDE_VEHICLE_SPAN
@@ -137,12 +146,11 @@ internal fun keepKnownVehicles(
  */
 internal fun vehiclesAtOnce(map: MapLibreMap, tier: MapTier, shown: List<Vehicle>, seen: SeenVehicles): Pair<List<Vehicle>, Long?>? {
     if (!MapAlive.alive(map) || map.width <= 0f || map.height <= 0f) return null
-    val first = map.projection.fromScreenLocation(PointF(0f, 0f))
-    val second = map.projection.fromScreenLocation(PointF(map.width, map.height))
-    val north = maxOf(first.latitude, second.latitude)
-    val south = minOf(first.latitude, second.latitude)
-    val east = maxOf(first.longitude, second.longitude)
-    val west = minOf(first.longitude, second.longitude)
+    val corners = viewCorners(map)
+    val north = corners.maxOf { it.latitude }
+    val south = corners.minOf { it.latitude }
+    val east = corners.maxOf { it.longitude }
+    val west = corners.minOf { it.longitude }
     // A margin around the screen: what is just beyond its edge glides in while the answer comes.
     val marginLatitude = (north - south) * VIEW_MARGIN
     val marginLongitude = (east - west) * VIEW_MARGIN

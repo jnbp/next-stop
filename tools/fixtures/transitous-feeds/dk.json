@@ -1,0 +1,25 @@
+{
+    "maintainers": [
+        {
+            "name": "Claus Christensen",
+            "github": "claus-chr"
+        }
+    ],
+    "sources": [
+        {
+            "name": "rejseplanen",
+            "type": "transitland-atlas",
+            "transitland-atlas-id": "f-rejseplanen~dk~gtfs",
+            "script": "dk-rejseplanen.lua"
+        },
+        {
+            "name": "rejseplanen",
+            "type": "url",
+            "spec": "siri",
+            "license": {
+                "attribution_text": "Provided by Rejsekort & Rejseplan A/S, converted from event queue subscription using https://gitlab.spline.de/spline/transitous/danmark-rt/"
+            },
+            "url": "http://gtfs.spline.de/siri/danmark/estimated-timetable.xml"
+        }
+    ]
+}

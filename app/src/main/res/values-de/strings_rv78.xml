@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv78: "Übernehmen" of a Plan B that has left meanwhile: the planned trip stays and is checked again. -->
+    <string name="rv78_planb_gone">Plan B ist schon abgefahren</string>
+    <string name="rv78_planb_gone_text">Die Fahrt bleibt geplant und wird gleich neu geprüft.</string>
+</resources>

@@ -43,6 +43,7 @@ internal fun ChartEdgeBadge(start: Boolean, loading: Boolean, note: EdgeNote?, m
         loading -> stringResource(if (start) R.string.chart_edge_loading_earlier else R.string.chart_edge_loading_later)
         note == EdgeNote.Failed -> stringResource(R.string.chart_edge_failed)
         note == EdgeNote.Hidden -> stringResource(R.string.chart_edge_hidden)
+        note == EdgeNote.HiddenSwipe -> stringResource(R.string.chart_edge_hidden_swipe)
         note == EdgeNote.Nothing -> stringResource(if (start) R.string.chart_edge_nothing_earlier else R.string.chart_edge_nothing_later)
         note == EdgeNote.End -> stringResource(if (start) R.string.chart_edge_end_earlier else R.string.chart_edge_end_later)
         else -> null

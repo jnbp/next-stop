@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv116: the simulated live trip of the developer options (see ui/TripSimulationDriver.kt). -->
+<resources>
+    <string name="rv116_sim_title">Simulated live trip</string>
+    <string name="rv116_sim_text">A made-up trip with scripted delays, to try the live trip at any time. Nothing is sent to a provider.</string>
+    <string name="rv116_sim_running">Running: %1$s</string>
+    <string name="rv116_sim_banner">Simulation</string>
+    <string name="rv116_sim_start">Start</string>
+    <string name="rv116_sim_end">End</string>
+    <string name="rv116_sim_pause">Pause</string>
+    <string name="rv116_sim_resume">Resume</string>
+    <string name="rv116_sim_next_short">Next</string>
+    <string name="rv116_sim_next">Next event</string>
+    <string name="rv116_sim_speed">Speed</string>
+    <string name="rv116_sim_clock">Scenario time %1$s</string>
+    <string name="rv116_sim_last">Last: %1$s</string>
+    <string name="rv116_sim_refused">End the trip that runs first.</string>
+    <string name="rv116_sim_note">Runs only while the app is in front. Times show on the clock of the phone.</string>
+    <string name="rv116_sc_berlin">Berlin: change at Ostkreuz</string>
+    <string name="rv116_sc_berlin_text">S5 from Alexanderplatz three minutes late, the change to the S9 gets tight; the S9 without live data.</string>
+    <string name="rv116_sc_punctual">On time with a change</string>
+    <string name="rv116_sc_punctual_text">S3 to Alexanderplatz, U5 on; the U5 arrives a minute early.</string>
+    <string name="rv116_sc_wobbly">Delay, change at risk</string>
+    <string name="rv116_sc_wobbly_text">The S3 grows late, the change becomes tight; the U5 waits two minutes.</string>
+    <string name="rv116_sc_missed">Change missed, Plan B</string>
+    <string name="rv116_sc_missed_text">The S3 falls nine minutes behind, the change breaks; then the next U5 is cancelled.</string>
+    <string name="rv116_sc_no_live">No live data, GPS estimate</string>
+    <string name="rv116_sc_no_live_text">Only the timetable while the S3 runs late; an implausible prognosis; the provider\'s time passes on board.</string>
+    <string name="rv116_sc_long">Long-distance train with train kind</string>
+    <string name="rv116_sc_long_text">ICE with its formation, a change of platform and two minutes late; the S5 on to Ostkreuz.</string>
+    <string name="rv116_sc_night">Night, last run</string>
+    <string name="rv116_sc_night_text">The last S3 and U5: the change breaks and nothing runs after them.</string>
+    <string name="rv116_ev_delay">Delay</string>
+    <string name="rv116_ev_live_missing">Live data gone</string>
+    <string name="rv116_ev_passed">Provider\'s time passed</string>
+    <string name="rv116_ev_implausible">Implausible prognosis</string>
+    <string name="rv116_ev_change_broken">Change broken</string>
+    <string name="rv116_ev_cancelled">Cancellation</string>
+    <string name="rv116_ev_platform">Platform change</string>
+    <string name="rv116_ev_early">Early arrival</string>
+</resources>

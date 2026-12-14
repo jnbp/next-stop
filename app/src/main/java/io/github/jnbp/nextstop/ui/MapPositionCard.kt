@@ -74,7 +74,9 @@ fun PositionCardContent(
                 modifier = Modifier.weight(1f),
             )
         }
-        if (position.lines.isNotEmpty()) {
+        // Night lines by day only where the setting keeps them (see NightLineSetting).
+        val shownLines = mapOsmLines(position.lines)
+        if (shownLines.isNotEmpty()) {
             val scroll = rememberScrollState()
             Row(
                 modifier = Modifier
@@ -85,7 +87,7 @@ fun PositionCardContent(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                position.lines.forEach { line ->
+                shownLines.forEach { line ->
                     LineBadge(
                         line = line.name,
                         product = line.product,

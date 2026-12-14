@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv105world: the card of a tapped country of many regions on the coverage map (the United States: 51): how many of its regions are on the phone. -->
+    <string name="rv105_area_loaded">%1$d of %2$d regions loaded</string>
+    <!-- rv105world: under the few regions that card lists: where the others are. -->
+    <string name="rv105_area_all_in_list">All %1$d regions are in the list of countries.</string>
+</resources>

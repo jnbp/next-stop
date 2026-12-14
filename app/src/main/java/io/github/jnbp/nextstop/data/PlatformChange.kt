@@ -78,8 +78,8 @@ object PlatformChange {
 
     /**
      * [ride]'s way cut at its platforms: at the start where it is boarded ([boarding], the one
-     * whose middle is nearest to where the way starts), at the end where it is left. Unchanged
-     * where a platform is not known or lies off the way.
+     * whose middle is nearest to where the way starts), at the end where it is left, without a
+     * hook at either end on rails. Unchanged where a platform is not known or lies off the way.
      */
     fun clipAtPlatforms(ride: Leg, boarding: List<OsmPlatform>, alighting: List<OsmPlatform>): Leg {
         if (ride.walking || ride.path.size < 2) return ride
@@ -90,6 +90,8 @@ object PlatformChange {
         alighting.map { middle(it) }.minByOrNull { PathJoin.meters(it, path.last()) }?.let { spot ->
             path = PathJoin.clipEndAtStop(path, spot, PathJoin.PLATFORM_CLIP_METERS, PathJoin.PLATFORM_WINDOW_METERS)
         }
+        // A cut on a stub from the platform onto the track leaves a hook (see withoutEndHooks).
+        if (ridesOnRailTracks(ride.product)) path = withoutEndHooks(path)
         return if (path == ride.path) ride else ride.copy(path = path)
     }
 

@@ -30,3 +30,10 @@ private val LEADING_DOOR_WORD = Regex(
  * only the word.
  */
 fun doorLabelWithoutWord(label: String): String = label.trim().replace(LEADING_DOOR_WORD, "").trim()
+
+/**
+ * The name or letter of a door to say after "Eingang" or "Ausgang" ("B", "Europaplatz"); null
+ * where it has none or its name is only the word: an entrance nobody can look for by a name is
+ * not announced at all ("Fußweg 8′ nach U …, Gleis 1", not "…, Gleis 1, Eingang").
+ */
+fun doorNameToSay(label: String?): String? = label?.let { doorLabelWithoutWord(it) }?.takeIf { it.isNotEmpty() }

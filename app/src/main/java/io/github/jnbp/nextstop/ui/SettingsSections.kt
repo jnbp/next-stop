@@ -1,5 +1,11 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.runtime.collectAsState
+import io.github.jnbp.nextstop.data.barrierNoticesSetting
+import androidx.compose.ui.platform.testTag
+import io.github.jnbp.nextstop.data.StartFrom
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import io.github.jnbp.nextstop.data.SLOWER_WALK_FACTOR
 import io.github.jnbp.nextstop.data.MIN_OWN_WALK_FACTOR
 import io.github.jnbp.nextstop.data.MAX_OWN_WALK_FACTOR
@@ -84,6 +90,8 @@ internal fun SetupRestartCard() {
             .fillMaxWidth()
             .clip(shape)
             .background(Brush.linearGradient(listOf(AppColors.Blue, AppColors.Blue.copy(alpha = 0.82f))))
+            // On the blue card the glow of a jump is a lighter veil, not more blue.
+            .settingAnchor(stringResource(R.string.setup_restart_title), tint = Color.White)
             .clickable(onClickLabel = stringResource(R.string.setup_restart_title)) { SetupState.open = true }
             .padding(start = 14.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -257,11 +265,15 @@ internal fun MapSettings(
                                 onClick = { Appearance.changeMapStyle(context, style) },
                                 modifier = Modifier.weight(1f),
                                 previewHeight = 56.dp,
+                                // The only style with buildings in 3D.
+                                note = null,
                             ) { mapStyleSketch(style, reveal.value) }
                         }
                     }
                 }
             }
+            MoreMapStyles(previewHeight = 56.dp, gap = 8.dp)
+            AutoMapStyleChoices(gap = 8.dp)
         }
         // Which live vehicles: all, only zoomed in close, or none (for less powerful phones).
         SettingsRow(
@@ -315,6 +327,14 @@ internal fun MapSettings(
             preview = { StationDetailsPreview(StationDetailSetting.shown) },
             checked = StationDetailSetting.shown,
             onChange = { value -> StationDetailSetting.update(context, value) },
+        )
+        // Night lines ("N9") of the stop positions only from 22 to 6 o'clock; off by default (all lines, as OSM lists them).
+        SwitchRow(
+            shape = groupShape(4, last),
+            title = stringResource(R.string.r35_night_lines_title),
+            text = stringResource(R.string.r35_night_lines_text),
+            checked = NightLineSetting.nightOnly,
+            onChange = { value -> NightLineSetting.update(context, value) },
         )
         // Reserved: the setting "show entrances and exits" (automatic / always / only at the
         // selected station) of the map2 work goes here, after the station details.
@@ -418,7 +438,7 @@ internal fun StartPageSettings(
     nearbyRadius: Int,
     onNearbyRadius: (Int) -> Unit,
 ) {
-    val last = 5
+    val last = 9
     SettingsGroup(label = stringResource(R.string.settings_group_start)) {
         SettingsRow(
             shape = groupShape(0, last),
@@ -461,7 +481,11 @@ internal fun StartPageSettings(
         )
         // How long after its start an appointment is still offered (release 0.2).
         SettingReveal(visible = startCalendar) {
-            AppointmentsAfterRow(shape = groupShape(1, 2))
+            // rv170: the calendars the appointments come from.
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                AppointmentsAfterRow(shape = groupShape(1, 2))
+                CalendarChoiceRow(shape = groupShape(1, 2))
+            }
         }
         SwitchRow(
             shape = groupShape(4, last),
@@ -481,6 +505,49 @@ internal fun StartPageSettings(
         ) {
             NearbyRadiusSlider(radius = nearbyRadius, onRadius = onNearbyRadius)
         }
+        StartFromRow(shape = groupShape(6, last))
+        // rv71: what a start chosen by hand does when the app opens again, and the hint at the stop the user is at.
+        StartOnOpenRow(shape = groupShape(7, last))
+        StartFarHintRow(shape = groupShape(8, last))
+        // The nearest stop marked on the map when the app opens; on by default, as before.
+        val context = LocalContext.current
+        val preselect = PreselectStopSetting.on(context)
+        SwitchRow(
+            shape = groupShape(9, last),
+            title = stringResource(R.string.r40ui_preselect_stop_title),
+            text = stringResource(R.string.r40ui_preselect_stop_text),
+            preview = { PreselectStopPreview(preselect) },
+            checked = preselect,
+            onChange = { value -> PreselectStopSetting.update(context, value) },
+        )
+    }
+}
+
+/** "Start „Von“ beim App-Start": the nearest stop, nothing, or the current location (see StartFromSetting). */
+@Composable
+private fun StartFromRow(shape: Shape) {
+    val context = LocalContext.current
+    val choice = StartFromSetting.value(context)
+    val labels = listOf(
+        stringResource(R.string.r30tune_start_from_nearest),
+        stringResource(R.string.r30tune_start_from_empty),
+        stringResource(R.string.r30tune_start_from_here),
+    )
+    val pick = { index: Int -> StartFromSetting.update(context, StartFrom.entries[index]) }
+    SettingsRow(
+        shape = shape,
+        title = stringResource(R.string.r30tune_start_from_title),
+        text = stringResource(R.string.r30tune_start_from_text),
+        preview = { StartFromPreview(choice, labels) },
+        previewPick = pick,
+    ) {
+        SegmentedToggle(
+            labels = labels,
+            selected = choice.ordinal,
+            onSelect = pick,
+            minHeight = 40.dp,
+            ground = AppColors.Chip,
+        )
     }
 }
 
@@ -495,7 +562,7 @@ internal fun AccessibilitySettings(options: SearchOptions, onOptions: (SearchOpt
         )
         val pickLevel = { index: Int -> onOptions(options.copy(accessibility = Accessibility.entries[index])) }
         SettingsRow(
-            shape = groupShape(0, 1),
+            shape = groupShape(0, 2),
             title = stringResource(R.string.accessibility_title),
             text = stringResource(R.string.accessibility_text),
             // As in the setup (#197): a short line with two stations, stairs or a lift at each.
@@ -517,7 +584,26 @@ internal fun AccessibilitySettings(options: SearchOptions, onOptions: (SearchOpt
         // "Langsamer unterwegs": every walk counts 1.3 times as long, at every transfer level, or an
         // own factor (#198) on a slider, with what it makes of a walk of 5 minutes.
         SlowerPaceRow(options = options, onOptions = onOptions)
+        BarrierNoticesRow(stepFree = options.accessibility != Accessibility.None, shape = groupShape(2, 2))
     }
+}
+
+/**
+ * rv149: "Hinweise zu Aufzügen und Barrieren": broken lifts and escalators in journeys and
+ * disruptions, or not at all. With step-free search always on (the switch shows it so); what
+ * is chosen stays for when step-free search ends.
+ */
+@Composable
+internal fun BarrierNoticesRow(stepFree: Boolean, shape: Shape) {
+    val context = LocalContext.current
+    val wanted by barrierNoticesSetting.collectAsState()
+    SwitchRow(
+        shape = shape,
+        title = stringResource(R.string.rv149_barrier_title),
+        text = stringResource(if (stepFree) R.string.rv149_barrier_always else R.string.rv149_barrier_text),
+        checked = stepFree || wanted,
+        onChange = { value -> if (!stepFree) AppPrefs(context).barrierNotices = value },
+    )
 }
 
 /**
@@ -544,7 +630,7 @@ private fun SlowerPaceRow(options: SearchOptions, onOptions: (SearchOptions) -> 
         )
     }
     SettingsRow(
-        shape = groupShape(1, 1),
+        shape = groupShape(1, 2),
         title = stringResource(R.string.slower_title),
         text = stringResource(R.string.slower_text),
         scroll = false,
@@ -624,29 +710,20 @@ internal fun LiveNameSettings() {
 /** The row at the bottom that opens the page "Advanced". */
 @Composable
 internal fun AdvancedEntryRow(onClick: () -> Unit) {
-    // One glass surface like the headers of the categories around it, not a card in a glass frame (#133).
-    GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick)
-                .defaultMinSize(minHeight = 64.dp)
-                .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            SettingText(
-                title = stringResource(R.string.settings_advanced),
-                text = stringResource(R.string.settings_advanced_text),
-                modifier = Modifier.weight(1f),
-            )
-            Text(text = "›", color = AppColors.Muted, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-    }
+    // rv89: the same header as the categories around it (SettingsEntryHeader), a chevron to the side.
+    SettingsEntryHeader(
+        title = stringResource(R.string.settings_advanced),
+        summary = stringResource(R.string.settings_advanced_text),
+        onClick = onClick,
+        modifier = Modifier
+            .settingAnchor(stringResource(R.string.settings_advanced))
+            .testTag(UiTags.SETTINGS_ADVANCED),
+    )
 }
 
 /**
- * The page "Advanced": the data sources with their order, switches and keys, the own server,
+ * The page "Advanced": the data sources (timetable and search with their order, switches and
+ * keys and the own server; the realtime sources),
  * the keys of the lift data, the address of the live page, the developer options and, at the
  * very end, the version of the app (7 taps on it unlock the developer options, see DeveloperSection).
  */
@@ -661,18 +738,23 @@ internal fun AdvancedSettingsPage(
     val scroll = rememberScrollState()
     Column(
         modifier = modifier
+            .testTag(UiTags.ADVANCED_LIST)
             .fadeEdges(scroll, horizontal = false)
-            .verticalScroll(scroll),
+            .verticalScroll(scroll)
+            // The search of the settings scrolls here to a row it jumps to.
+            .advancedJumpArea(scroll),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // The groups of this page sit on it without glass frames, like those in an open category (#133).
         CompositionLocalProvider(LocalFlatSettingsGroups provides true) {
-            DataSourceGroup(
+            // One place for the data sources: timetable and search (ordered), then realtime (see OverlaySourcesUi).
+            DataSourcesSection(
                 choice = sourceChoice,
                 onChoice = onSourceChoice,
                 ownServer = ownServer,
                 onOwnServer = onOwnServer,
             )
+            // rv83: "Regionen & Daten" is an entry of the settings page itself now (RegionsEntryRow).
             LiftKeysGroup()
             LiveAddressGroup()
             DeveloperSection()

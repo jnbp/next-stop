@@ -36,10 +36,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: Collect the site (without tests and notes)
+      - name: Collect the site (without tests, notes and drafts)
+        # web/draft holds unpublished drafts (such as the site redesign); it never goes live.
         run: |
           mkdir -p _site
-          rsync -a --exclude test --exclude README.md --exclude .DS_Store web/ _site/
+          rsync -a --exclude test --exclude README.md --exclude .DS_Store --exclude /draft/ web/ _site/
+          test ! -e _site/draft
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -140,7 +140,7 @@ object LocalFollow {
                         if (!isActive) return@launch
                         WatchStore.saveTrip(app, snapshot)
                     }
-                    if (snapshot.alert && WatchStore.takeAlert(app, snapshot.alertKey)) alertGetOff(app, snapshot.place, snapshot.change, snapshot.alertKey)
+                    if (snapshot.alert && WatchStore.takeAlert(app, snapshot.alertKey)) alertGetOff(app, snapshot.place, snapshot.change, snapshot.alertKey, snapshot)
                     clearOutlivedAlert(app, snapshot)
                     NextTileService.requestUpdate(app)
                     NextComplicationService.requestUpdate(app)

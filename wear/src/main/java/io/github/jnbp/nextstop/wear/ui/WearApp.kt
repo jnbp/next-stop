@@ -1,6 +1,22 @@
 package io.github.jnbp.nextstop.wear.ui
 
 import android.content.Context
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import io.github.jnbp.nextstop.wear.data.minutesUntil
+import io.github.jnbp.nextstop.wear.data.onLineArgb
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -11,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.toArgb
+import io.github.jnbp.nextstop.wear.data.onLineTrackArgb
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -22,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -32,10 +51,13 @@ import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
 import androidx.wear.compose.material3.Card
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import androidx.navigation.NavGraphBuilder
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
@@ -48,6 +70,7 @@ import io.github.jnbp.nextstop.wear.data.CompanionAutoOpen
 import io.github.jnbp.nextstop.wear.data.Journey
 import io.github.jnbp.nextstop.wear.data.MapStyleSetting
 import io.github.jnbp.nextstop.wear.data.PhoneLink
+import io.github.jnbp.nextstop.wear.data.Departure
 import io.github.jnbp.nextstop.wear.data.Place
 import io.github.jnbp.nextstop.wear.data.PlaceKind
 import io.github.jnbp.nextstop.wear.data.StepKind
@@ -60,6 +83,8 @@ import io.github.jnbp.nextstop.wear.data.shownPlaceName
 import io.github.jnbp.nextstop.wear.data.rideProgress
 import io.github.jnbp.nextstop.wear.data.ridingStopsLeft
 import io.github.jnbp.nextstop.wear.tile.FavoriteTileService
+import io.github.jnbp.nextstop.wear.tile.TileJourneys
+import io.github.jnbp.nextstop.wear.tile.TileUpdates
 
 /**
  * What one page hands to the next: the stop of a departure board, the start of a route search
@@ -73,37 +98,23 @@ object Selection {
 
     /** The journey of the results whose overview is open (#175). */
     var journey by mutableStateOf<Journey?>(null)
-}
 
-object Routes {
-    const val START = "start"
-    const val NEARBY = "nearby"
-    const val DEPARTURES = "departures"
+    /** The departure whose position or line route is open, and the stop it leaves (r33wear). */
+    var departure by mutableStateOf<Departure?>(null)
+    var departureStop by mutableStateOf<Place?>(null)
 
-    /**
-     * The departures of a stop opened as a favourite of the start page (its route buttons come
-     * first): a route of its own, so whether it was opened that way belongs to the page and can
-     * not reach a board opened any other way.
-     */
-    const val FAVORITE_DEPARTURES = "departures-favorite"
-    const val TRIP = "trip"
-    const val ROUTE = "route"
-    const val RESULTS = "results"
-    const val TILE_TARGET = "tile-target"
-    const val MAP = "map"
-    const val SETTINGS = "settings"
-    const val ALL_RECENT = "all-recent"
-    const val ALL_CONTACTS = "all-contacts"
-
-    /** The overview of one journey of the results before it starts (#175). */
-    const val JOURNEY = "journey"
+    /** The change whose list is open (r35wanschluss): the index of the ride after it, and which list. */
+    var changeRide by mutableStateOf(0)
+    var changeList by mutableStateOf(ChangeList.Connections)
 }
 
 @Composable
 fun WearApp() {
-    MaterialTheme {
-        AppScaffold {
+    WatchTheme {
+        // rv116: the clock says "Simulation" beside it while the phone's simulated trip runs (SimulationTimeText).
+        AppScaffold(timeText = { SimulationTimeText() }) {
             val navController = rememberSwipeDismissableNavController()
+            val appContext = LocalContext.current
             // A trip that starts (on the phone, or here) opens its page, wherever the app is; one that ends closes it.
             val trip by WatchStore.trip.collectAsState()
             var tripWasActive by remember { mutableStateOf(trip.active) }
@@ -140,12 +151,40 @@ fun WearApp() {
                         Selection.origin = null
                         navController.navigate(Routes.ROUTE)
                     }
+                    // r34tiles: "Starten" of a tile starts the connection it showed, as "Start" of the results does.
+                    is OpenRequest.StartJourney -> {
+                        val journey = TileJourneys.next(open.destination)
+                        if (journey != null) {
+                            startJourney(appContext, journey, open.destination)
+                            navController.navigate(Routes.TRIP)
+                        } else {
+                            Selection.origin = null
+                            Selection.destination = open.destination
+                            navController.navigate(Routes.RESULTS)
+                        }
+                    }
+                    OpenRequest.HomeTileTarget -> navController.navigate(Routes.HOME_TILE_TARGET)
+                    OpenRequest.WayNotices -> navController.navigate(Routes.WAY_NOTICES)
+                    // r48tile: the start page alone; the back stack was emptied down to it above.
+                    OpenRequest.StartPage -> Unit
                 }
             }
             // The departure board of [stop]; [favorite]: opened as a favourite (see Routes.FAVORITE_DEPARTURES).
             fun openDepartures(stop: Place, favorite: Boolean) {
                 Selection.stop = stop
                 navController.navigate(if (favorite) Routes.FAVORITE_DEPARTURES else Routes.DEPARTURES)
+            }
+            // Where exactly [departure] leaves [stop], on a map (r33wear).
+            fun openSpot(stop: Place?, departure: Departure) {
+                Selection.departureStop = stop
+                Selection.departure = departure
+                navController.navigate(Routes.DEPARTURE_SPOT)
+            }
+            // The route of [departure]'s line from [stop] (r33wear).
+            fun openCourse(stop: Place?, departure: Departure) {
+                Selection.departureStop = stop
+                Selection.departure = departure
+                navController.navigate(Routes.COURSE)
             }
             SwipeDismissableNavHost(navController = navController, startDestination = Routes.START) {
                 screen(Routes.START) {
@@ -158,7 +197,14 @@ fun WearApp() {
                         },
                         onMap = { navController.navigate(Routes.MAP) },
                         onStop = { stop -> openDepartures(stop, favorite = false) },
+                        // r41wear: "Alle Abfahrten" of the start page opens the full list of the stop at once.
+                        onAllDepartures = { stop ->
+                            Selection.stop = stop
+                            navController.navigate(Routes.ALL_DEPARTURES)
+                        },
                         onSettings = { navController.navigate(Routes.SETTINGS) },
+                        onPosition = { stop, departure -> openSpot(stop, departure) },
+                        onCourse = { stop, departure -> openCourse(stop, departure) },
                         onPlace = { place ->
                             if (place.kind == PlaceKind.Stop && !place.id.contains(':')) {
                                 openDepartures(place, favorite = true)
@@ -173,11 +219,18 @@ fun WearApp() {
                 screen(Routes.NEARBY) {
                     NearbyStopsScreen(onStop = { stop -> openDepartures(stop, favorite = false) })
                 }
-                for ((route, favorite) in listOf(Routes.DEPARTURES to false, Routes.FAVORITE_DEPARTURES to true)) screen(route) {
+                for ((route, favorite) in listOf(Routes.DEPARTURES to false, Routes.FAVORITE_DEPARTURES to true, Routes.ALL_DEPARTURES to false)) screen(route) {
                     val stop = Selection.stop
                     DeparturesScreen(
                         stop = stop,
                         favorite = favorite,
+                        all = route == Routes.ALL_DEPARTURES,
+                        onAllDepartures = { board ->
+                            Selection.stop = board
+                            navController.navigate(Routes.ALL_DEPARTURES)
+                        },
+                        onPosition = { departure -> openSpot(stop, departure) },
+                        onCourse = { departure -> openCourse(stop, departure) },
                         // From this stop: the destination is chosen next, on the destination page.
                         onRouteFrom = { from ->
                             Selection.origin = from
@@ -194,9 +247,39 @@ fun WearApp() {
                 screen(Routes.MAP) {
                     MapScreen(onStop = { stop -> openDepartures(stop, favorite = false) })
                 }
-                screen(Routes.SETTINGS) { SettingsScreen(onTileTarget = { navController.navigate(Routes.TILE_TARGET) }) }
+                screen(Routes.SETTINGS) {
+                    SettingsScreen(
+                        onTileTarget = { navController.navigate(Routes.TILE_TARGET) },
+                        onHomeTileTarget = { navController.navigate(Routes.HOME_TILE_TARGET) },
+                        onAccent = { navController.navigate(Routes.ACCENT) },
+                    )
+                }
+                screen(Routes.ACCENT) { AccentScreen() }
+                screen(Routes.WAY_NOTICES) { WayNoticesScreen() }
+                screen(Routes.DEPARTURE_SPOT) { DepartureSpotScreen(Selection.departureStop, Selection.departure) }
+                // A stop of the route: a route from or to it, or its departures, as from a stop's own page.
+                screen(Routes.COURSE) {
+                    CourseScreen(
+                        departure = Selection.departure,
+                        stop = Selection.departureStop,
+                        onRouteFrom = { from ->
+                            Selection.origin = from
+                            navController.navigate(Routes.ROUTE)
+                        },
+                        onRouteTo = { to ->
+                            Selection.origin = null
+                            Selection.destination = to
+                            navController.navigate(Routes.RESULTS)
+                        },
+                        onDepartures = { place -> openDepartures(place, favorite = false) },
+                    )
+                }
                 screen(Routes.TRIP) {
                     TripScreen(
+                        onRoute = {
+                            Selection.origin = null
+                            navController.navigate(Routes.ROUTE)
+                        },
                         onEnded = { navController.popBackStack() },
                         onReplan = { destination ->
                             Selection.origin = null
@@ -209,27 +292,49 @@ fun WearApp() {
                     RouteScreen(
                         origin = Selection.origin,
                         onDestination = { place ->
+                            // r39whint: a pick goes into the shared history of recent places, as on the phone.
+                            WatchStore.rememberPick(appContext, place)
                             Selection.destination = place
                             navController.navigate(Routes.RESULTS)
                         },
                         onAllRecent = { navController.navigate(Routes.ALL_RECENT) },
                         onAllContacts = { navController.navigate(Routes.ALL_CONTACTS) },
+                        onPickOrigin = { navController.navigate(Routes.ROUTE_ORIGIN) },
                     )
                 }
+                // Another start (r36wear): the same page; a choice goes back to "Wohin?" with it.
+                fun startChosen(place: Place?) {
+                    place?.let { WatchStore.rememberPick(appContext, it) }
+                    Selection.origin = place
+                    navController.popBackStack(Routes.ROUTE, inclusive = false)
+                }
+                screen(Routes.ROUTE_ORIGIN) {
+                    RouteScreen(
+                        onDestination = { place -> startChosen(place) },
+                        onAllRecent = { navController.navigate(Routes.ALL_RECENT_ORIGIN) },
+                        onAllContacts = { navController.navigate(Routes.ALL_CONTACTS_ORIGIN) },
+                        onHere = { startChosen(null) },
+                    )
+                }
+                screen(Routes.ALL_RECENT_ORIGIN) { AllRecentScreen(onDestination = { place -> startChosen(place) }) }
+                screen(Routes.ALL_CONTACTS_ORIGIN) { AllContactsScreen(onDestination = { place -> startChosen(place) }) }
                 // The whole lists of the destination page; the start chosen before (Selection.origin) stays.
                 screen(Routes.ALL_RECENT) {
                     AllRecentScreen(onDestination = { place ->
+                        WatchStore.rememberPick(appContext, place)
                         Selection.destination = place
                         navController.navigate(Routes.RESULTS)
                     })
                 }
                 screen(Routes.ALL_CONTACTS) {
                     AllContactsScreen(onDestination = { place ->
+                        WatchStore.rememberPick(appContext, place)
                         Selection.destination = place
                         navController.navigate(Routes.RESULTS)
                     })
                 }
                 screen(Routes.TILE_TARGET) { TileTargetScreen(onChosen = { navController.popBackStack() }) }
+                screen(Routes.HOME_TILE_TARGET) { TileTargetScreen(onChosen = { navController.popBackStack() }, home = true) }
                 screen(Routes.RESULTS) {
                     ResultsScreen(
                         origin = Selection.origin,
@@ -258,6 +363,29 @@ fun WearApp() {
                                 navController.popBackStack(Routes.START, inclusive = false)
                                 navController.navigate(Routes.TRIP)
                             },
+                            onChangeList = { ride, list ->
+                                Selection.changeRide = ride
+                                Selection.changeList = list
+                                navController.navigate(Routes.CHANGE_CHOICE)
+                            },
+                        )
+                    }
+                }
+                // The list at a change: "Nehmen" puts the chosen way into the overview and goes back to it.
+                screen(Routes.CHANGE_CHOICE) {
+                    val journey = Selection.journey
+                    if (journey == null) {
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    } else {
+                        ChangeChoiceScreen(
+                            journey = journey,
+                            ride = Selection.changeRide,
+                            list = Selection.changeList,
+                            destination = Selection.destination,
+                            onTake = { taken ->
+                                Selection.journey = taken
+                                navController.popBackStack()
+                            },
                         )
                     }
                 }
@@ -272,18 +400,22 @@ fun WearApp() {
  */
 private fun NavGraphBuilder.screen(route: String, content: @Composable () -> Unit) {
     composable(route) {
-        Box(modifier = Modifier.fillMaxSize().watchScreenEnter()) { content() }
+        // rv117: each page named for the watch walkthrough (WatchUiTags), its tags handed to the accessibility tree.
+        Box(modifier = Modifier.fillMaxSize().watchScreenEnter().watchUiTagsAsIds().testTag(WatchUiTags.page(route))) { content() }
     }
 }
 
 /** The settings of the watch: the destination of the tile, the reminder before getting off, the style of the map, and a small "About". */
 @Composable
-fun SettingsScreen(onTileTarget: () -> Unit) {
+fun SettingsScreen(onTileTarget: () -> Unit, onAccent: () -> Unit = {}, onHomeTileTarget: () -> Unit = {}) {
     val context = LocalContext.current
     val places by WatchStore.places.collectAsState()
+    val phoneLink by WatchStore.phone.collectAsState()
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    ScreenScaffold(scrollState = listState) { contentPadding ->
-        ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
+    // r30wear: Next Stop on the phone as the edge button at the end of the list.
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }, edgeButton = { PhoneEdgeButton(phoneLink) }) { contentPadding ->
+        // r37wear: no auto-centring above an edge button (Wear M3): the last item ends right above it, no gap.
+        ScalingLazyColumn(autoCentering = null, state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
             item { ListHeader { Text(stringResource(R.string.settings)) } }
             item {
                 // Follows the choice, which changes on the page opened from here.
@@ -294,10 +426,26 @@ fun SettingsScreen(onTileTarget: () -> Unit) {
                     onClick = onTileTarget,
                     modifier = Modifier.fillMaxWidth().then(press.modifier),
                     interactionSource = press.source,
-                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    colors = brandTonalButtonColors(),
                     label = { WordSafeLabel(stringResource(R.string.tile_target)) },
                     secondaryLabel = {
                         Text(target?.let { shownPlaceName(it) } ?: stringResource(R.string.tile_target_none), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                )
+            }
+            // r34tiles: the destination of the tile "Nach Hause" (home unless chosen).
+            item {
+                val chosenHome by WatchStore.homeTileTargetChoice.collectAsState()
+                val homeTarget = WatchStore.homeTileTarget(chosenHome, places)
+                val press = rememberWatchPress()
+                Button(
+                    onClick = onHomeTileTarget,
+                    modifier = Modifier.fillMaxWidth().then(press.modifier),
+                    interactionSource = press.source,
+                    colors = brandTonalButtonColors(),
+                    label = { WordSafeLabel(stringResource(R.string.r34_home_tile_target)) },
+                    secondaryLabel = {
+                        Text(homeTarget?.let { shownPlaceName(it) } ?: stringResource(R.string.tile_target_none), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                 )
             }
@@ -313,80 +461,38 @@ fun SettingsScreen(onTileTarget: () -> Unit) {
             }
             item {
                 val reminders by WatchStore.alightReminders.collectAsState()
-                val press2 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseAlightReminders(context, !reminders) },
-                    modifier = Modifier.fillMaxWidth().then(press2.modifier),
-                    interactionSource = press2.source,
-                    colors = if (reminders) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { WordSafeLabel(stringResource(R.string.alight_reminders)) },
-                    secondaryLabel = { Text(stringResource(if (reminders) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = reminders, label = stringResource(R.string.alight_reminders), onChange = { WatchStore.chooseAlightReminders(context, it) })
             }
             item {
                 // The live departures of the start page, or the button "Departures nearby" alone.
                 val live by WatchStore.liveDepartures.collectAsState()
-                val press3 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseLiveDepartures(context, !live) },
-                    modifier = Modifier.fillMaxWidth().then(press3.modifier),
-                    interactionSource = press3.source,
-                    colors = if (live) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { WordSafeLabel(stringResource(R.string.live_departures_setting)) },
-                    secondaryLabel = { Text(stringResource(if (live) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = live, label = stringResource(R.string.live_departures_setting), onChange = { WatchStore.chooseLiveDepartures(context, it) })
             }
             item {
                 // All motion of the app, for older or slower watches (the system's setting counts as well).
                 val animations by WatchStore.animations.collectAsState()
-                val press4 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseAnimations(context, !animations) },
-                    modifier = Modifier.fillMaxWidth().then(press4.modifier),
-                    interactionSource = press4.source,
-                    colors = if (animations) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { WordSafeLabel(stringResource(R.string.animations_setting)) },
-                    secondaryLabel = { Text(stringResource(if (animations) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = animations, label = stringResource(R.string.animations_setting), onChange = { WatchStore.chooseAnimations(context, it) })
             }
             item {
                 // The complications and the trip's chip show the app's icon, or with this the complications their own (#253, #282).
                 val stateIcons by WatchStore.stateIcons.collectAsState()
-                val press7 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseStateIcons(context, !stateIcons) },
-                    modifier = Modifier.fillMaxWidth().then(press7.modifier),
-                    interactionSource = press7.source,
-                    colors = if (stateIcons) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { WordSafeLabel(stringResource(R.string.r8wear_state_icons_setting)) },
-                    secondaryLabel = { Text(stringResource(if (stateIcons) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = stateIcons, label = stringResource(R.string.r8wear_state_icons_setting), onChange = { WatchStore.chooseStateIcons(context, it) })
             }
             item {
                 // The crown on the trip overview shows where in time the middle row is (#254; off: it just scrolls).
                 val timeTravel by WatchStore.crownTimeTravel.collectAsState()
-                val press8 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseCrownTimeTravel(context, !timeTravel) },
-                    modifier = Modifier.fillMaxWidth().then(press8.modifier),
-                    interactionSource = press8.source,
-                    colors = if (timeTravel) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { WordSafeLabel(stringResource(R.string.r8wear_time_travel_setting)) },
-                    secondaryLabel = { Text(stringResource(if (timeTravel) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = timeTravel, label = stringResource(R.string.r8wear_time_travel_setting), onChange = { WatchStore.chooseCrownTimeTravel(context, it) })
             }
             item {
                 // A trip started on the phone opens the companion here by itself (off by default).
                 val openCompanion by WatchStore.openCompanion.collectAsState()
-                val press6 = rememberWatchPress()
-                Button(
-                    onClick = { WatchStore.chooseOpenCompanion(context, !openCompanion) },
-                    modifier = Modifier.fillMaxWidth().then(press6.modifier),
-                    interactionSource = press6.source,
-                    colors = if (openCompanion) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
-                    label = { Text(stringResource(R.string.open_companion_setting), maxLines = 3, overflow = TextOverflow.Ellipsis) },
-                    secondaryLabel = { Text(stringResource(if (openCompanion) R.string.on else R.string.off), maxLines = 1) },
-                )
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(checked = openCompanion, label = stringResource(R.string.open_companion_setting), onChange = { WatchStore.chooseOpenCompanion(context, it) })
             }
             item {
                 // What reached the watch from the phone's trip, and whether the companion can open
@@ -411,12 +517,17 @@ fun SettingsScreen(onTileTarget: () -> Unit) {
                     // What came of the last try, with its time.
                     last?.let { add(stringResource(R.string.companion_status_last, clock(it.at), stringResource(outcomeText(it.outcome)))) }
                 }
+                // As a small card of its own (r30wear).
                 Text(
                     lines.joinToString("\n"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
             item {
@@ -427,7 +538,7 @@ fun SettingsScreen(onTileTarget: () -> Unit) {
                     onClick = { WatchStore.chooseMapStyle(context, MapStyleSetting.entries[(style.ordinal + 1) % MapStyleSetting.entries.size]) },
                     modifier = Modifier.fillMaxWidth().then(press5.modifier),
                     interactionSource = press5.source,
-                    colors = ButtonDefaults.filledTonalButtonColors(),
+                    colors = brandTonalButtonColors(),
                     label = { WordSafeLabel(stringResource(R.string.map_style)) },
                     secondaryLabel = {
                         val name = when (style) {
@@ -437,6 +548,31 @@ fun SettingsScreen(onTileTarget: () -> Unit) {
                         }
                         Text(stringResource(name), maxLines = 1)
                     },
+                )
+            }
+            item {
+                // rv142: the full-screen maps a little brighter while in front (for a dim room); off by default.
+                val brighten by WatchStore.mapBrighten.collectAsState()
+                // A real switch at the end, the button stays tonal (r30wear): on or off at a glance.
+                SettingSwitch(
+                    checked = brighten,
+                    label = stringResource(R.string.rv142_map_brighten_setting),
+                    onChange = { WatchStore.chooseMapBrighten(context, it) },
+                    modifier = Modifier.testTag(WatchUiTags.SETTINGS_MAP_BRIGHTEN),
+                )
+            }
+            // The accent of the watch (r30wear): as the phone's scheme, the Next Stop blue, or an own colour.
+            item {
+                val choice by WatchStore.accentChoice.collectAsState()
+                val press9 = rememberWatchPress()
+                Button(
+                    onClick = onAccent,
+                    modifier = Modifier.fillMaxWidth().then(press9.modifier),
+                    interactionSource = press9.source,
+                    colors = brandTonalButtonColors(),
+                    icon = { AccentDot(Brand.Blue) },
+                    label = { WordSafeLabel(stringResource(R.string.r30wear_accent)) },
+                    secondaryLabel = { Text(stringResource(accentName(choice)), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 )
             }
             // About, kept small: the version and the license. The watch has no browser, so the
@@ -457,32 +593,45 @@ private fun appVersionName(context: Context): String =
 
 /**
  * Chooses the destination of the tile "To a favourite" among the favourites and saved
- * places of the phone; the tile is drawn again at once.
+ * places of the phone; the tile is drawn again at once. [home] (r34tiles): the destination of
+ * the tile "Nach Hause" instead.
  */
 @Composable
-fun TileTargetScreen(onChosen: () -> Unit) {
+fun TileTargetScreen(onChosen: () -> Unit, home: Boolean = false) {
     val context = LocalContext.current
     val places by WatchStore.places.collectAsState()
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val chosenTarget by WatchStore.tileTargetChoice.collectAsState()
-    val chosen = WatchStore.tileTarget(chosenTarget, places)
-    ScreenScaffold(scrollState = listState) { contentPadding ->
+    val chosenHome by WatchStore.homeTileTargetChoice.collectAsState()
+    val chosen = if (home) WatchStore.homeTileTarget(chosenHome, places) else WatchStore.tileTarget(chosenTarget, places)
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
         ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
-            item { ListHeader { Text(stringResource(R.string.tile_target), maxLines = 2) } }
+            item { ListHeader { Text(stringResource(if (home) R.string.r34_home_tile_target else R.string.tile_target), maxLines = 2) } }
             val options = (places.favorites + places.saved).distinctBy { it.place.id }
             if (options.isEmpty()) item { Note(stringResource(R.string.no_favorites)) }
             items(options) { option ->
                 val press6 = rememberWatchPress()
                 Button(
                     onClick = {
-                        WatchStore.saveTileTarget(context, option.place)
-                        FavoriteTileService.requestUpdate(context)
-                        Complications.onHomeChanged(context)
+                        if (home) {
+                            WatchStore.saveHomeTileTarget(context, option.place)
+                            TileUpdates.onHomeTargetChanged(context)
+                        } else {
+                            WatchStore.saveTileTarget(context, option.place)
+                            FavoriteTileService.requestUpdate(context)
+                            Complications.onHomeChanged(context)
+                        }
                         onChosen()
                     },
                     modifier = Modifier.fillMaxWidth().then(press6.modifier),
                     interactionSource = press6.source,
-                    colors = if (option.place.id == chosen?.id) ButtonDefaults.buttonColors() else ButtonDefaults.filledTonalButtonColors(),
+                    // The chosen one in the accent with a check (r30wear).
+                    colors = if (option.place.id == chosen?.id) brandButtonColors() else brandTonalButtonColors(),
+                    icon = if (option.place.id == chosen?.id) {
+                        { Icon(painterResource(R.drawable.ic_check), contentDescription = null) }
+                    } else {
+                        null
+                    },
                     label = { Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     secondaryLabel = placeSubline(option.label, option.place)?.let { name ->
                         { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -508,7 +657,12 @@ fun PlaceButton(place: SyncedPlace, onClick: () -> Unit) {
     )
 }
 
-/** The next step of a trip in a card: what to do, the line, the minutes and the progress. */
+/**
+ * The next step of a trip in a card (r30wear): a capsule in the colour of the line (the accent's
+ * tint for a walk), "Your trip" small above what to do, the progress as a thin white bar, and
+ * the minutes in a black disc at its end (lime within three minutes); on board also the small
+ * ring of the way to the stop to get off (see TripRing.kt). Ink on the line colour as the phone.
+ */
 @Composable
 fun TripCard(trip: TripSnapshot, onClick: () -> Unit) {
     // Minutes count down without new data.
@@ -519,39 +673,69 @@ fun TripCard(trip: TripSnapshot, onClick: () -> Unit) {
             tick++
         }
     }
-    // On board: a small ring of the way to the stop to get off, as on the ride page (see TripRing.kt).
     val now = if (tick >= 0) System.currentTimeMillis() else 0L
     val times = remember(trip.stops) { trip.stops.map { it.time } }
     val ride = if (trip.kind == StepKind.GetOff) rideProgress(times, now) else null
-    val lineColor = Color(lineArgb(trip.line, trip.product, trip.color))
+    val riding = trip.line != null && (trip.kind == StepKind.Board || trip.kind == StepKind.GetOff)
+    val argb = lineArgb(trip.line, trip.product, trip.color)
+    val ground = if (riding) Color(argb) else Brand.Tint
+    val ink = if (riding) Color(onLineArgb(argb)) else MaterialTheme.colorScheme.onSurface
+    val minutes = trip.time.let { minutesUntil(it, now) }
     val cardPress = rememberWatchPress()
-    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().then(cardPress.modifier), interactionSource = cardPress.source) {
-        Text(stringResource(R.string.your_trip), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (trip.line != null && (trip.kind == StepKind.Board || trip.kind == StepKind.GetOff)) {
-                LineBadge(trip.line, trip.product, color = trip.color)
-                Spacer(Modifier.width(6.dp))
-            }
+    val shape = RoundedCornerShape(TRIP_CARD_CORNER)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(cardPress.modifier)
+            .clip(shape)
+            .background(ground)
+            .clickable(interactionSource = cardPress.source, indication = LocalIndication.current, onClick = onClick)
+            .semantics(mergeDescendants = true) { role = Role.Button }
+            .padding(start = 13.dp, end = 5.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // r40wear: no "Your trip" caption any more, the section label "Live trip" above the
+            // card says it; its line goes to the step, which gets a third line (fewer ellipses).
             Text(
                 text = stepText(trip),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 2,
+                color = ink,
+                fontSize = 14.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = TRIP_CARD_STEP_LINES,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-            if (ride != null) {
-                Spacer(Modifier.width(4.dp))
-                RideRing(ride, trip.stops.size, ridingStopsLeft(trip.stopsLeft, times, now), lineColor)
+            // The progress of the whole trip in the ink of the ground on a faint track of it (r31wear):
+            // dark on light line colours (the U4's yellow), white on dark ones, as the text above.
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(Color(onLineTrackArgb(ink.toArgb().toLong() and 0xFFFFFFFFL)))) {
+                Box(Modifier.fillMaxWidth(trip.progress.coerceIn(0f, 1f)).height(3.dp).clip(RoundedCornerShape(2.dp)).background(ink))
             }
         }
-        Text(
-            text = if (tick >= 0) minutesLabel(trip.time) else "",
-            style = MaterialTheme.typography.titleMedium,
+        if (ride != null) {
+            Spacer(Modifier.width(4.dp))
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black), contentAlignment = Alignment.Center) {
+                RideRing(ride, trip.stops.size, ridingStopsLeft(trip.stopsLeft, times, now), Color(argb))
+            }
+        }
+        Spacer(Modifier.width(4.dp))
+        MinutesDisc(
+            label = if (tick >= 0) minutesLabel(trip.time) else "",
+            color = if (minutes <= SOON_MINUTES) Brand.Lime else Color.White,
+            struck = false,
+            roll = true,
+            ambient = false,
+            size = 40.dp,
         )
-        Spacer(Modifier.height(4.dp))
-        ProgressBar(trip.progress)
     }
 }
+
+// The corners of the trip card (also what StartPage keeps inside the round screen), and the lines of its step.
+internal val TRIP_CARD_CORNER = 26.dp
+private const val TRIP_CARD_STEP_LINES = 3
+
+// Within this many minutes the countdown of the trip card is lime, as the departures (see minutesTone).
+private const val SOON_MINUTES = 3L
 
 @Composable
 fun stepText(trip: TripSnapshot): String = when (trip.kind) {

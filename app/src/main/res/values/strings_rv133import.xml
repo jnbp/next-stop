@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv133import: why a file gave no trip, said specifically. -->
+    <string name="trip_import_pdf_no_trip">No trip was recognised in this ticket. You can search for the connection yourself.</string>
+    <string name="trip_import_pdf_broken">This PDF is damaged or too complex and cannot be read.</string>
+    <string name="trip_import_too_large">This file is too large to import.</string>
+</resources>

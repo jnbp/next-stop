@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- About › Open-source licenses: the license texts that come with the app (BUNDLED_LICENSE_TEXTS). -->
+    <string name="r36legal_texts_group">License texts</string>
+    <string name="r36legal_texts_text">Full text, in the app</string>
+    <!-- Data sources: the "fix the map" link FOSSGIS asks for (routing.openstreetmap.de). -->
+    <string name="r36legal_fix_map_title">Report a map error</string>
+    <string name="r36legal_fix_map_use">Something wrong or missing on the map, on walks or in places? OpenStreetMap can be improved by anyone.</string>
+    <!-- Drawn in the corner of the still map pictures (MapCredit.kt). -->
+    <string name="r36legal_map_credit" translatable="false">© OpenStreetMap</string>
+    <!-- Under the explanation of the sunny side: the source of the cloud cover, a link. -->
+    <string name="r36legal_weather_credit">Weather data by Open-Meteo.com (CC BY 4.0)</string>
+</resources>

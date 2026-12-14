@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r44: journey details, where a change of it does not work (the phone's tail). -->
+    <string name="r44w_fallback">If the change does not work: arr. %1$s</string>
+</resources>

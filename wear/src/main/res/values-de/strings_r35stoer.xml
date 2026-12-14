@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r35stoer: the tile "Störungen" (disruptions on the user's own ways, as the phone found them) -->
+    <string name="r35stoer_tile_label">Störungen</string>
+    <string name="r35stoer_tile_description">Nur Störungen auf deinen Wegen: Favoriten, gespeicherte Orte und Wege mit Glocke, wie das Handy sie gefunden hat.</string>
+    <string name="r35stoer_on_your_ways">auf deinen Wegen</string>
+    <string name="r35stoer_on_your_ways_more">+%1$d weitere auf deinen Wegen</string>
+    <string name="r35stoer_all_clear">Alles läuft</string>
+    <string name="r35stoer_unknown">Noch kein aktueller Stand vom Handy</string>
+    <string name="r35stoer_unknown_hint">Schalte am Handy die Glocke deiner Wege ein oder öffne dort die App.</string>
+    <string name="r35stoer_details">Details</string>
+</resources>

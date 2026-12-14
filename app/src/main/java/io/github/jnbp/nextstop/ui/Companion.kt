@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.rowPlatformMoved
 import androidx.compose.ui.semantics.Role
 import io.github.jnbp.nextstop.data.nextWalkKey
 import io.github.jnbp.nextstop.data.shownRideStopNames
@@ -76,6 +77,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -118,6 +120,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -186,11 +189,14 @@ import io.github.jnbp.nextstop.data.ChangeTime
 import io.github.jnbp.nextstop.data.changeTime
 import io.github.jnbp.nextstop.data.journeyChangesOf
 import io.github.jnbp.nextstop.data.byRide
+import io.github.jnbp.nextstop.data.shown
 import io.github.jnbp.nextstop.data.plausible
 import io.github.jnbp.nextstop.data.Tightness
 import io.github.jnbp.nextstop.data.WaitTone
 import io.github.jnbp.nextstop.data.tone
 import io.github.jnbp.nextstop.data.shownWalkMinutes
+import io.github.jnbp.nextstop.data.changeRidesOf
+import io.github.jnbp.nextstop.data.walkMinutesAbout
 import io.github.jnbp.nextstop.data.alertingWarnings
 import io.github.jnbp.nextstop.data.quietWarnings
 import io.github.jnbp.nextstop.ui.theme.AppColors
@@ -210,21 +216,29 @@ data class Alternatives(
     val options: List<Journey> = emptyList(),
     /** The rest of the followed trip from this change: always among the choices (#94). */
     val current: Journey? = null,
-)
+) {
+    /** r59: when this answer was made (wall clock, ms), for the age of the connections under a change (see ChangeChipRow). No part of equals or copy. */
+    val madeAt: Long = System.currentTimeMillis()
+}
 
 @Composable
-fun stepLabel(step: TripStep, names: Set<String> = emptySet()): String = when (step.kind) {
+fun stepLabel(step: TripStep, names: Set<String> = emptySet(), spoken: Boolean = false): String {
+    // r58watch: the ride to board with where it goes ("U8 → Wittenau"), see stepRide. [spoken]:
+    // "U8 Richtung Wittenau" for a screen reader, which reads the arrow out as a sign.
+    val towards = stepDirection(step)?.let { stringResource(if (spoken) R.string.direction else R.string.direction_arrow, it) }
+    val ride = lineTowards(shortLine(step.leg?.line), towards)
+    return when (step.kind) {
     StepKind.Board -> when {
         // The ride has probably gone without the traveller: ask, never plan anew by itself.
         step.missed -> stringResource(R.string.step_missed)
         step.leave -> stringResource(R.string.step_leave, step.time.clock())
         // At the stop by position: waiting for the ride, never "riding" before it is seen leaving.
         // Due now or late without news (#184): never a counter stuck at "0′".
-        step.waiting && step.wait == WaitPhase.Overdue -> stringResource(R.string.r6live_wait_overdue, shortLine(step.leg?.line) ?: "", step.overdueMinutes.toInt())
-        step.waiting && step.wait == WaitPhase.AnyMoment -> stringResource(R.string.r6live_wait_any_moment, shortLine(step.leg?.line) ?: "")
-        step.waiting && step.estimated -> stringResource(R.string.step_wait_now, shortLine(step.leg?.line) ?: "")
-        step.waiting -> stringResource(R.string.step_wait, shortLine(step.leg?.line) ?: "", step.time.clock())
-        else -> stringResource(R.string.step_board, shortLine(step.leg?.line) ?: "", io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names))
+        step.waiting && step.wait == WaitPhase.Overdue -> stringResource(R.string.r6live_wait_overdue, ride, step.overdueMinutes.toInt())
+        step.waiting && step.wait == WaitPhase.AnyMoment -> stringResource(R.string.r6live_wait_any_moment, ride)
+        step.waiting && step.estimated -> stringResource(R.string.step_wait_now, ride)
+        step.waiting -> stringResource(R.string.step_wait, ride, step.time.clock())
+        else -> stringResource(R.string.step_board, ride, io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names))
     }
     StepKind.GetOff -> stringResource(R.string.step_get_off, io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names)).let {
         // On board by position and the vehicle stands: the live time holds, and it says so.
@@ -232,18 +246,42 @@ fun stepLabel(step: TripStep, names: Set<String> = emptySet()): String = when (s
     }
     StepKind.WalkToEnd -> stringResource(if (step.cycling) R.string.step_cycle else R.string.step_walk, step.place.plainStopName())
     StepKind.Arrived -> stringResource(R.string.arrived)
+    }
 }
+
+/**
+ * rv103: whether the blue box of the live trip splits the step "Take S25 → Teltow Stadt from
+ * Tegel": the ride on the first line, "from Tegel" at the head of the line below. Only a plain
+ * step to board (not missed, not "leave at", not waiting at the stop): it ran to three lines with
+ * the platform under it (walkthrough of 10.12.); split, the box keeps to two.
+ */
+internal fun heroBoardSplit(step: TripStep): Boolean =
+    step.kind == StepKind.Board && !step.missed && !step.leave && !step.waiting
+
+/** rv103: the two parts of a split step to board (see [heroBoardSplit]): "Take S25 → Teltow Stadt" and "from Tegel"; null where it does not split. */
+@Composable
+internal fun heroBoardParts(step: TripStep, names: Set<String> = emptySet(), spoken: Boolean = false): Pair<String, String>? {
+    if (!heroBoardSplit(step)) return null
+    val towards = stepDirection(step)?.let { stringResource(if (spoken) R.string.direction else R.string.direction_arrow, it) }
+    val ride = lineTowards(shortLine(step.leg?.line), towards)
+    return stringResource(R.string.widget_take_line, ride) to
+        stringResource(R.string.rv103_from_stop, io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names))
+}
+
+/** The ride to board of [step] with where it goes ("U8 → Wittenau", r58watch), outside of the interface. */
+internal fun stepRide(context: Context, step: TripStep): String =
+    lineTowards(shortLine(step.leg?.line), stepDirection(step)?.let { context.getString(R.string.direction_arrow, it) })
 
 /** The same words outside of the interface, for the notification of a followed trip. */
 fun stepLabel(context: Context, step: TripStep, names: Set<String> = emptySet()): String = when (step.kind) {
     StepKind.Board -> when {
         step.missed -> context.getString(R.string.step_missed)
         step.leave -> context.getString(R.string.step_leave, step.time.clock())
-        step.waiting && step.wait == WaitPhase.Overdue -> context.getString(R.string.r6live_wait_overdue, shortLine(step.leg?.line) ?: "", step.overdueMinutes.toInt())
-        step.waiting && step.wait == WaitPhase.AnyMoment -> context.getString(R.string.r6live_wait_any_moment, shortLine(step.leg?.line) ?: "")
-        step.waiting && step.estimated -> context.getString(R.string.step_wait_now, shortLine(step.leg?.line) ?: "")
-        step.waiting -> context.getString(R.string.step_wait, shortLine(step.leg?.line) ?: "", step.time.clock())
-        else -> context.getString(R.string.step_board, shortLine(step.leg?.line) ?: "", io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names))
+        step.waiting && step.wait == WaitPhase.Overdue -> context.getString(R.string.r6live_wait_overdue, stepRide(context, step), step.overdueMinutes.toInt())
+        step.waiting && step.wait == WaitPhase.AnyMoment -> context.getString(R.string.r6live_wait_any_moment, stepRide(context, step))
+        step.waiting && step.estimated -> context.getString(R.string.step_wait_now, stepRide(context, step))
+        step.waiting -> context.getString(R.string.step_wait, stepRide(context, step), step.time.clock())
+        else -> context.getString(R.string.step_board, stepRide(context, step), io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names))
     }
     StepKind.GetOff -> context.getString(R.string.step_get_off, io.github.jnbp.nextstop.data.pageRideStop(step.leg, step.place, names)).let {
         if (step.standing) context.getString(R.string.trip_join, it, context.getString(R.string.ride_standing)) else it
@@ -298,14 +336,25 @@ data class WalkDetour(
  * made says so, as one missed by a delay does. [nextIndex] is the index of its next ride.
  */
 fun detouredChange(change: TripChange, nextIndex: Int, detour: WalkDetour?): TripChange {
-    if (detour == null || detour.legIndex < change.keepLegs || detour.legIndex >= nextIndex) return change
-    val walked = minutesBetween(change.arriving.arrival, detour.arrival).coerceAtLeast(0)
-    val time = if (detour.late) {
-        change.time.copy(walk = maxOf(walked, change.time.minutes + 1), tightness = Tightness.VeryRisky)
-    } else {
-        change.time.copy(walk = maxOf(change.time.walk, walked))
-    }
+    val (time, walked) = detouredChangeTime(change.time, change.arriving.arrival, change.keepLegs, nextIndex, detour) ?: return change
     return change.copy(time = time, walkFloor = walked)
+}
+
+/**
+ * The [time] of a change as a re-routed walk ([detour]) changes it, with the minutes walked from
+ * getting off ([arrival] of the ride before, [keepLegs] legs up to it) to the new end of the
+ * walk; null where the detour does not belong to the change before ride [nextIndex]. The one
+ * rule of [detouredChange] and of the watch's verdict (see watchChangeVerdict).
+ */
+fun detouredChangeTime(time: ChangeTime, arrival: OffsetDateTime, keepLegs: Int, nextIndex: Int, detour: WalkDetour?): Pair<ChangeTime, Long>? {
+    if (detour == null || detour.legIndex < keepLegs || detour.legIndex >= nextIndex) return null
+    val walked = minutesBetween(arrival, detour.arrival).coerceAtLeast(0)
+    val shown = if (detour.late) {
+        time.copy(walk = maxOf(walked, time.minutes + 1), tightness = Tightness.VeryRisky)
+    } else {
+        time.copy(walk = maxOf(time.walk, walked))
+    }
+    return shown to walked
 }
 
 /** All changes of [journey] in order: every ride that has a ride before it. */
@@ -367,6 +416,13 @@ fun TripBanner(
     actions: TripActions? = null,
     menuButton: Boolean = true,
     onMissed: ((Stop) -> Unit)? = null,
+    /** r65: the small line under the arrival on board ("laut GPS ca. 17:06"), see etaExtra; the live trip only. */
+    etaExtra: io.github.jnbp.nextstop.data.EtaExtra? = null,
+    /**
+     * rv139: the live trip: under getting off, the main time (the countdown's) first and the GPS
+     * estimate after it ("an 18:42 +9′ · laut GPS ca. 18:39", see LiveArrivalLine).
+     */
+    liveArrival: Boolean = false,
 ) {
     if (step.kind == StepKind.Arrived) {
         ArrivedBanner(destination = step.place.plainStopName(), onClick = onClick, onEnd = actions?.onEnd, compact = false, modifier = modifier)
@@ -441,9 +497,11 @@ fun TripBanner(
             // The ride waited for has probably gone (see TripStep.missed): the question leads to
             // "Missed the train", which looks for the next way; only on a tap.
             val missedFrom = step.leg?.fromPlace?.takeIf { step.missed && onMissed != null }
+            val spokenLabel = stepLabel(step, spoken = true)
             FadeSwap(target = stepLabel(step)) { label ->
                 Text(
                     text = label,
+                    modifier = Modifier.semantics { contentDescription = spokenLabel },
                     color = AppColors.OnBlue,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 19.sp,
@@ -452,6 +510,9 @@ fun TripBanner(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // r65: the GPS estimate beside the provider's arrival, as in the new views; rv139: in
+            // the live trip after the main time, the one the countdown counts to.
+            if (liveArrival) LiveArrivalLine(step, etaExtra) else EtaExtraLine(stepEtaExtra(step, etaExtra))
             if (missedFrom != null && onMissed != null) {
                 SecondaryButton(
                     text = stringResource(missedRideRes(rideKindOf(step.leg?.product))),
@@ -463,7 +524,8 @@ fun TripBanner(
                 )
             }
             // Getting off a long ride: when, beside how long ("at 03:11").
-            val longRide = step.kind == StepKind.GetOff && minutesBetween(now, step.time) >= 60
+            // rv139: the live trip says it in the line of the arrival already.
+            val longRide = step.kind == StepKind.GetOff && minutesBetween(now, step.time) >= 60 && !liveArrival
             AnimatedVisibility(visible = longRide, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
                 Text(
                     text = stringResource(R.string.trip_get_off_clock, step.time.clock()),
@@ -481,9 +543,14 @@ fun TripBanner(
                 CarriageHint(
                     arriving = boarding,
                     next = boardingNext,
+                    walkMinutes = journey?.let { walkBetween(it, boarding) } ?: 0L,
                     onBlue = true,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+            }
+            // The formation of the train to board, where the setting is on (unofficial source).
+            if (boarding != null) {
+                TrainFormationStrip(leg = boarding, next = boardingNext, onBlue = true, modifier = Modifier.padding(top = 6.dp))
             }
             // The last ride to a place: where to board for the shortest way out of the station.
             if (boarding != null && boardingNext == null && journey != null) {
@@ -662,6 +729,8 @@ private fun StopRow(
     color: Color,
     estimated: Boolean = false,
     place: Stop? = null,
+    platformMoved: Boolean = false,
+    basis: io.github.jnbp.nextstop.data.EstimateBasis? = null,
 ) {
     // A tap on the stop opens its menu (#139); on a stop between a long press does too (#186).
     StopMenuBox(place = place, modifier = Modifier.fillMaxWidth(), longPress = !strong) {
@@ -694,40 +763,67 @@ private fun StopRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = name,
-                color = if (state == NodeState.Passed) AppColors.Muted else AppColors.Ink,
-                fontWeight = when {
-                    state == NodeState.Next -> FontWeight.ExtraBold
-                    strong -> FontWeight.Bold
-                    state == NodeState.Passed -> FontWeight.Normal
-                    else -> FontWeight.SemiBold
-                },
-                fontSize = if (strong || state == NodeState.Next) 15.sp else 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // The platform never squeezes the name: where both do not fit on one line, it goes under it.
+            StopNameAndPlatform(
                 modifier = Modifier.weight(1f),
+                name = {
+                    val size = if (strong || state == NodeState.Next) 15 else 13
+                    // rv79: one line; a name too long for it loses its generic words, not its end.
+                    FittedName(
+                        name = name,
+                        color = if (state == NodeState.Passed) AppColors.Muted else AppColors.Ink,
+                        fontWeight = when {
+                            state == NodeState.Next -> FontWeight.ExtraBold
+                            strong -> FontWeight.Bold
+                            state == NodeState.Passed -> FontWeight.Normal
+                            else -> FontWeight.SemiBold
+                        },
+                        fontSize = size.sp,
+                        lineHeight = (size + 2).sp,
+                        maxLines = 1,
+                    )
+                },
+                platform = platform?.let { label ->
+                    {
+                        // A platform other than the timetable's: the quiet amber mark of the details.
+                        Text(
+                            text = label,
+                            color = if (platformMoved) AppColors.AmberInk else AppColors.Muted,
+                            fontWeight = if (platformMoved) FontWeight.ExtraBold else null,
+                            fontSize = 12.sp,
+                            lineHeight = 14.sp,
+                            maxLines = 1,
+                            modifier = if (platformMoved) {
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(AppColors.AmberContainer)
+                                    .padding(horizontal = 5.dp)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                },
             )
-            if (platform != null) {
-                Text(text = platform, color = AppColors.Muted, fontSize = 12.sp, maxLines = 1)
-            }
             if (time != null) {
-                // A time the app estimated is blue with "ca." (#277): it is a guess, not the provider's prognosis.
+                // A time the app estimated is "~09:20" in italics and blue (#277, rv110): a guess, not the provider's prognosis.
                 val display = LocalDelayDisplay.current
-                val about = stringResource(R.string.estimated_prefix)
-                Text(
-                    text = when {
-                        estimated && state != NodeState.Passed -> buildAnnotatedString { appendEstimatedTime(about, time) }
-                        estimated -> AnnotatedString(stringResource(R.string.estimated_prefix) + " " + time.clock())
+                val timeText = when {
+                        estimated && state != NodeState.Passed -> buildAnnotatedString { appendEstimatedTime(time) }
+                        estimated -> buildAnnotatedString { appendEstimatedTime(time, AppColors.Muted) }
                         state == NodeState.Passed -> AnnotatedString(display.clockOf(time, live.planned).clock())
                         else -> buildAnnotatedString {
                             appendDelayedTime(display, time, live.planned, live.delayMinutes, live.realtime, AppColors.Muted)
                         }
-                    },
+                    }
+                Text(
+                    text = timeText,
                     color = AppColors.Muted,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     maxLines = 1,
+                    // Read out "ca. 09:20" as before the mark; rv111: a tap says why it is estimated, the sheet follows the live trip.
+                    modifier = io.github.jnbp.nextstop.ui.estimatesSpoken(timeText).estimateWhy(time, basis, estimated, live = true),
                 )
             }
         }
@@ -841,12 +937,12 @@ private fun RideHead(
 @Composable
 private fun badgeWidth(leg: Leg): Dp {
     val replacement = leg.railReplacement
-    val line = replacement?.let { listOfNotNull(SEV_MARK, it.replaced).joinToString(" ") } ?: badgeLine(leg.line)
+    val line = replacement?.let { listOfNotNull(SEV_MARK, it.replaced).joinToString(" ") } ?: rideBadge(leg.line, leg.product)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val style = LocalTextStyle.current.merge(TextStyle(fontWeight = FontWeight.ExtraBold, fontSize = 15.sp))
     return remember(line, style, density) {
-        val text = with(density) { measurer.measure(line ?: "?", style).size.width.toDp() }
+        val text = with(density) { measurer.measure(line, style).size.width.toDp() }
         (text + 16.dp).coerceIn(38.dp, BADGE_MAX_WIDTH)
     }
 }
@@ -891,6 +987,8 @@ private fun RideSection(
     boardingHint: (@Composable () -> Unit)? = null,
 ) {
     val color = if (leg.cancelled) AppColors.Rail else lineColor(leg)
+    // The changes of platform of the followed trip, for the quiet mark at the ends (see rowPlatformMoved).
+    val platformShifts by PlatformAlerts.shifts.collectAsState()
     val clock = remember(stops) { StopClock(stops) }
     val nowMillis = now.toInstant().toEpochMilli()
     // The stop the vehicle reached last, while the traveller is on board, and whether it stands there.
@@ -1018,6 +1116,7 @@ private fun RideSection(
                         strong = true,
                         color = color,
                         place = leg.fromPlace,
+                        platformMoved = rowPlatformMoved(leg, departure = true, shifts = platformShifts),
                     )
                     if (middle.isNotEmpty()) {
                         AnimatedVisibility(
@@ -1061,6 +1160,7 @@ private fun RideSection(
                                         color = color,
                                         estimated = stop.estimated,
                                         place = stop.place,
+                                        basis = stop.basis,
                                     )
                                 }
                             }
@@ -1075,7 +1175,9 @@ private fun RideSection(
                         strong = true,
                         color = color,
                         estimated = leg.arrivalEstimated,
+                        basis = leg.arrivalBasis,
                         place = leg.toPlace,
+                        platformMoved = rowPlatformMoved(leg, departure = false, shifts = platformShifts),
                     )
                 }
                 if (phase == RidePhase.Riding) {
@@ -1348,6 +1450,8 @@ private fun WalkEntry(
     maps: Boolean = true,
     // The last leg of the journey: its small map ends in the destination flag (#181b).
     toDestination: Boolean = false,
+    // The legs of its journey: a walk of a change goes by the measured way through its station (see ChangeWalkWays.kt).
+    legs: List<Leg> = emptyList(),
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -1394,12 +1498,13 @@ private fun WalkEntry(
                     stringResource(R.string.walk_rerouted, detour.minutes, target)
                 } else {
                     stringResource(
-                        if (leg.cycling) R.string.cycle_to else R.string.walk_to,
-                        shownWalkMinutes(leg),
+                        // "ca." where the router's way was not believed and the walk is timed by its straight line.
+                        if (leg.cycling) R.string.cycle_to else if (walkMinutesAbout(leg, legs)) R.string.r57_walk_to_about else R.string.walk_to,
+                        shownWalkMinutes(leg, legs),
                         target,
                     )
                 },
-                onClick = { onFocusWalk(leg) },
+                onClick = { openWalkWay(legWalkWay(leg, changeRidesOf(legs, leg)), leg, onFocusWalk) },
                 onNavigate = when {
                     end == null || !offersWalkNavigation(end, over) -> null
                     else -> ({
@@ -1409,7 +1514,7 @@ private fun WalkEntry(
                         }
                     })
                 },
-                map = if (!maps || over || !hasWalkMap(leg)) null else ({ WalkMap(leg, onFocusWalk, toDestination) }),
+                map = if (!maps || over || !hasWalkMap(leg)) null else ({ WalkMap(leg, onFocusWalk, toDestination, change = changeRidesOf(legs, leg)) }),
                 cycling = leg.cycling,
                 done = over,
             )
@@ -1426,7 +1531,7 @@ private fun WalkEntry(
     }
 }
 
-/** Where a walk leads by OpenStreetMap: "Pos. 3", "Eingang H" or "Zugang über …"; null where it is not known. */
+/** Where a walk leads by OpenStreetMap: "Pos. 3", "Eingang H" or "Zugang über …"; null where it is not known or the entrance has no name. */
 @Composable
 internal fun walkTargetText(target: WalkTarget?): String? {
     target ?: return null
@@ -1438,9 +1543,8 @@ internal fun walkTargetText(target: WalkTarget?): String? {
         target.throughBuilding && label != null -> stringResource(R.string.walk_target_building, label)
         target.throughBuilding -> stringResource(R.string.walk_target_building_plain)
         // OSM names often start with the word themselves ("Eingang Nord"): said once (#240).
-        label != null && io.github.jnbp.nextstop.data.doorLabelWithoutWord(label).isNotEmpty() ->
-            stringResource(R.string.walk_target_entrance, io.github.jnbp.nextstop.data.doorLabelWithoutWord(label))
-        else -> stringResource(R.string.walk_target_entrance_plain)
+        // An entrance without a name or letter is not announced: a bare "Eingang" says nothing to look for.
+        else -> io.github.jnbp.nextstop.data.doorNameToSay(label)?.let { stringResource(R.string.walk_target_entrance, it) }
     }
 }
 
@@ -1454,8 +1558,8 @@ internal fun walkExitText(exit: WalkTarget?): String? {
     val label = exit?.label ?: return null
     if (exit.throughBuilding) return stringResource(R.string.walk_exit_building, label)
     // OSM names often start with the word themselves ("Ausgang Richtung …"): said once (#240).
-    val name = io.github.jnbp.nextstop.data.doorLabelWithoutWord(label)
-    return if (name.isEmpty()) stringResource(R.string.r8fix_walk_exit_plain) else stringResource(R.string.walk_exit, name)
+    // An exit whose name is only the word is not announced either ("über den Ausgang" names none).
+    return io.github.jnbp.nextstop.data.doorNameToSay(label)?.let { stringResource(R.string.walk_exit, it) }
 }
 
 /** [text] with the exit [exitText] the walk leaves its station by, where known. */
@@ -1465,12 +1569,15 @@ internal fun withExit(text: String, exitText: String?): String = if (exitText ==
  * The stop and platform a walk leads to for the timeline: [name], then the stop position the
  * walk ends at (in place of the platform the provider names) or the platform and the entrance.
  */
-internal fun walkTargetName(name: String, platform: String?, target: WalkTarget?, targetText: String?): String =
-    when {
-        target == null || targetText == null -> listOfNotNull(name, platform)
-        target.kind == WalkTargetKind.StopPosition -> listOf(name, targetText)
-        else -> listOfNotNull(name, platform, targetText)
+internal fun walkTargetName(name: String, platform: String?, target: WalkTarget?, targetText: String?): String {
+    // rv132: "Gleis 2" and "Pos. 3" are never broken over two lines (see platformWhole).
+    val shownPlatform = platform?.let(::platformWhole)
+    return when {
+        target == null || targetText == null -> listOfNotNull(name, shownPlatform)
+        target.kind == WalkTargetKind.StopPosition -> listOf(name, platformWhole(targetText))
+        else -> listOfNotNull(name, shownPlatform, targetText)
     }.joinToString(", ")
+}
 
 /**
  * Before the first ride, where it leaves from one of many stop positions of its stop: a short
@@ -1499,7 +1606,7 @@ private fun PositionWalkEntry(ride: Leg, onFocusWalk: (Leg) -> Unit, modifier: M
     ) {
         WalkCard(
             text = stringResource(R.string.walk_to_position, label),
-            onClick = { onFocusWalk(walk) },
+            onClick = { openWalkWay(boardingWay(ride, null), walk, onFocusWalk) },
             onNavigate = { openWalkNavigation(context, spot.position) },
             map = { BoardingPositionMap(ride, null, onFocusWalk) },
         )
@@ -1550,6 +1657,7 @@ internal fun CompanionWalkPart(
         endsTrip = endsTrip,
         maps = maps,
         toDestination = walkEndsAtDestination(index, legs.size, leg.walking),
+        legs = legs,
     )
 }
 
@@ -1657,7 +1765,7 @@ internal fun PlatformWalkPart(ride: Leg, onFocusWalk: (Leg) -> Unit, maps: Boole
     ) {
         WalkCard(
             text = if (label != null) stringResource(R.string.r5c_platform_walk, label) else stringResource(R.string.r5c_platform_walk_plain),
-            onClick = { onFocusWalk(walk) },
+            onClick = { openWalkWay(legWalkWay(walk, null), walk, onFocusWalk) },
             // The way to the platform leads to a point too: Google Maps can walk it (#131).
             onNavigate = { openWalkNavigation(context, end) },
             map = if (!maps) null else ({ WalkMap(walk, onFocusWalk) }),
@@ -1824,7 +1932,15 @@ private fun ChangeEntry(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = ratingText, color = rating, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                    // The level pops when the page opens and when it changes (see levelPop).
+                    Text(
+                        text = ratingText,
+                        color = rating,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        modifier = Modifier.levelPop(if (time.possible) time.tightness.ordinal else -1, enabled = !made),
+                    )
                     if (platforms != null) {
                         Text(
                             text = platforms,
@@ -1863,7 +1979,7 @@ private fun ChangeEntry(
             val end = walkNavigationTarget(walk, change.next)
             WalkCard(
                 text = way,
-                onClick = { onFocusWalk(walk) },
+                onClick = { openWalkWay(changeCardWay(mapKind, change.arriving, change.next, walk), walk, onFocusWalk) },
                 // Also a walk of 0 minutes to another stop position of the station (#131).
                 onNavigate = if (end == null || !offersWalkNavigation(end, over)) null else ({ openWalkNavigation(context, end, walk.cycling) }),
                 // The walk's own map, else (a walk of no minutes or without a way, as to another stop
@@ -2156,7 +2272,7 @@ fun ConnectionChips(change: TripChange, options: List<Journey>, onSwitch: (Journ
     SideEffect { rowShown[0] = true }
     // What every tile says, worked out first, so that all tiles can be made wide enough for the
     // longest of them: no tile cuts its text off, also on a small phone with large text.
-    val lineTexts = offered.map { badgeLine(it.rides.first().line) ?: "?" }
+    val lineTexts = offered.map { it.rides.first().let { ride -> rideBadge(ride.line, ride.product) } }
     val deltaTexts = offered.mapIndexed { index, option ->
         if (index == chosen - from) {
             null
@@ -2651,6 +2767,10 @@ internal fun StageSheet(
     onSheetTop: ((Float) -> Unit)? = null,
     noGrip: Boolean = false,
     restTop: Dp = 0.dp,
+    // rv99: fits the content height of the middle stage, in pixels, to what lies there (see halfStageFit).
+    halfFit: ((Float) -> Float)? = null,
+    // rv113: the test tag of the edge that opens and puts away the sheet (UiTags), for the walkthrough.
+    handleTag: String? = null,
     content: @Composable () -> Unit,
 ) {
     // How far the finger has pulled the sheet, in pixels (up is negative).
@@ -2673,7 +2793,9 @@ internal fun StageSheet(
         val stageHeights = SheetStage.entries.map { each ->
             when (each) {
                 SheetStage.Away -> peek.coerceAtMost(room)
-                SheetStage.Half -> maxOf(restRoom * 0.48f, peek).coerceAtMost(room)
+                SheetStage.Half -> maxOf(restRoom * 0.48f, peek).coerceAtMost(room).let { half ->
+                    if (halfFit == null) half else with(density) { halfFit(half.toPx()).toDp() }.coerceIn(peek.coerceAtMost(half), half)
+                }
                 SheetStage.Full -> room
             }
         }
@@ -2782,6 +2904,7 @@ internal fun StageSheet(
                         .height(grip)
                         .semantics { contentDescription = handleLabel }
                         .clickable { onStage(if (stage == SheetStage.Away) SheetStage.Half else SheetStage.Away) }
+                        .then(if (handleTag != null) Modifier.testTag(handleTag) else Modifier)
                         .then(sheetDrag),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -2942,9 +3065,11 @@ fun TripBand(
             }
         }
         // The next step in place of the last one cross-fades.
+        val spokenLabel = stepLabel(step, spoken = true)
         FadeSwap(target = stepLabel(step), modifier = Modifier.weight(1f)) { label ->
             Text(
                 text = label,
+                modifier = Modifier.semantics { contentDescription = spokenLabel },
                 color = AppColors.OnBlue,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
@@ -3322,7 +3447,11 @@ fun CompanionScreen(
     val rideNow = currentRideState(provided, now)
     // "Automatisch" follows where the traveller stands: the map on foot, calm on board.
     SideEffect { io.github.jnbp.nextstop.ui.companion.CompanionLayout.follow(rideNow.journeyId, rideNow.stage, rideNow.legIndex) }
-    val journey = remember(plain, rideNow) { plain.byRide(rideNow, now) }
+    // rv78: the re-routed walk for the watch, so its change card reads the phone's verdict (see LiveWalkDetour).
+    SideEffect { LiveWalkDetour.publish(provided.id, walkDetour) }
+    // Shown: the provider's arrival on board unless there is a reason for the own estimate
+    // (variant A, see RideState.shown); the reminders and the alarm keep the own one (rideJourney).
+    val journey = remember(plain, rideNow) { plain.byRide(rideNow.shown(), now) }
     val courses = remember(courses) { courses.mapValues { it.value.plausible() } }
     val feeders = remember(feeders) { feeders.mapValues { it.value.plausible() } }
     val legs = journey.legs
@@ -3369,12 +3498,19 @@ fun CompanionScreen(
     // Notices about lifts raise the sign only for step-free travel (see warningAlerts); for
     // everyone else they are listed quietly below it, as in the detail of a journey.
     val stepFree = rememberStepFree()
-    val rideWarnings = rides.filter { now.isBefore(it.arrival) }.flatMap { it.warnings }.distinctBy { it.summary to it.text }
+    val rideWarnings = rides.filter { now.isBefore(it.arrival) }.flatMap { it.warnings }.distinctBy { Triple(it.summary, it.text, it.original) }
     val warnings = alertingWarnings(rideWarnings, stepFree)
-    val quiet = quietWarnings(rideWarnings, stepFree)
+    val quiet = quietWarnings(rideWarnings, stepFree, shown = rememberAccessNoticesShown())
+    // r65: the GPS estimate beside the provider's time (variant A) and "Anschluss neu berechnen",
+    // the same for the new views and "Klassisch".
+    val etaExtra = io.github.jnbp.nextstop.data.etaExtra(rideNow)
+    val gpsReplan = remember(plain, rideNow, journey) { gpsReplanAt(plain, rideNow, journey, now) }
     // The new views of the companion (calm, or with the map; see ui/companion), chosen in the
     // settings; the classic view below stays as it is for "Klassisch" and for other screens.
+    // rv160: the notices at their rides in the new views (the classic one tells them all at the top).
+    val noticeHost = rememberLegNoticeHost(journey.id, legs, warnings)
     if (companionModernHere()) {
+        CompositionLocalProvider(LocalLegNotices provides noticeHost) {
         ModernCompanion(
             journey = journey,
             now = now,
@@ -3388,7 +3524,7 @@ fun CompanionScreen(
             // The bottom bar of the new views offers these itself (#116).
             actions = tripActions,
             // The leg of the provider's journey, which the map finds among its legs.
-            onFocusWalk = { leg -> onFocusWalk(provided.legs.getOrNull(journey.legs.indexOfFirst { it === leg }) ?: leg) },
+            onFocusWalk = { leg -> onFocusWalk(providedLeg(provided, journey, leg)) },
             onSwitch = onSwitch,
             onContinueTo = onContinueTo,
             onRecentre = onRecentre,
@@ -3403,7 +3539,11 @@ fun CompanionScreen(
             // The live times of the provider's journey, for the quiet start of shortcuts (#75).
             ownTimes = remember(provided) { io.github.jnbp.nextstop.ui.companion.shortcutOwn(provided) },
             ownId = provided.id,
+            // r65: the GPS estimate beside the provider's time, or why it leads (variant A).
+            etaExtra = etaExtra,
+            gpsReplan = gpsReplan,
         )
+        }
         return
     }
     var stage by remember { mutableStateOf(SheetStage.Half) }
@@ -3425,7 +3565,7 @@ fun CompanionScreen(
         // The map has to be free to show the walk.
         stage = SheetStage.Away
         // The leg of the provider's journey, which the map finds among its legs.
-        onFocusWalk(provided.legs.getOrNull(journey.legs.indexOfFirst { it === leg }) ?: leg)
+        onFocusWalk(providedLeg(provided, journey, leg))
     }
     val upcomingIndex = legs.indexOfFirst { it === upcoming }
     // A journey to a place (not a station) that ends on foot: its last ride gets the hint for the way out.
@@ -3461,6 +3601,17 @@ fun CompanionScreen(
         // (always reachable), the bars are lower and the timeline takes what is left.
         val short = wide && isShortWide(maxWidth, maxHeight)
         val buttonHeight = if (short) SHORT_BUTTON_HEIGHT else 56.dp
+        // Held sideways the parts do not fit below each other: the panel scrolls as a whole and
+        // the tab bar gives it its room (see tripPanelLayout); "Back" stays in the bar on top.
+        val panel = tripPanelLayout(short, maxHeight, LocalNavInset.current)
+        val panelScroll = rememberScrollState()
+        val pageInFront = LocalPageInFront.current
+        if (panel.hidesTabBar) {
+            DisposableEffect(pageInFront) {
+                io.github.jnbp.nextstop.ui.companion.CompanionLayout.onScreen = pageInFront
+                onDispose { io.github.jnbp.nextstop.ui.companion.CompanionLayout.onScreen = false }
+            }
+        }
         val mapCovers = LocalMapCover.current
         // Without the sheet nothing covers the bottom of the map.
         if (room != ScreenRoom.Phone && mapCovers != null) SideEffect { mapCovers[1] = Float.NaN }
@@ -3492,7 +3643,8 @@ fun CompanionScreen(
                     .fillMaxHeight()
                     .widthIn(max = if (short) SHORT_SIDE_PANEL_MAX else SIDE_PANEL_MAX)
                     .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = LocalNavInset.current)
+                    .then(if (panel.scrolls) Modifier.verticalScroll(panelScroll) else Modifier)
+                    .padding(start = 12.dp, end = 12.dp, bottom = panel.bottomInset)
             } else {
                 Modifier
                     .fillMaxSize()
@@ -3500,6 +3652,8 @@ fun CompanionScreen(
             },
         ) {
             Spacer(modifier = Modifier.height(if (short) 4.dp else 8.dp))
+            // rv116: a simulated trip says so, calmly, on top (see TripSimulationUi.kt).
+            SimulationBanner(provided, Modifier.padding(bottom = 6.dp))
             GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(30.dp)) {
                 Row(
                     modifier = Modifier.padding(6.dp),
@@ -3613,6 +3767,8 @@ fun CompanionScreen(
                     actions = tripActions,
                     menuButton = false,
                     onMissed = onMissed,
+                    etaExtra = etaExtra,
+                    liveArrival = true,
                 )
             }
             // At the destination the banner gives way to the card of the arrival, which holds the buttons.
@@ -3649,6 +3805,8 @@ fun CompanionScreen(
             // Position, a change of platform and the wake-up alarm of the trip, below the banner.
             if (!arrived) CompanionExtrasStrip(journey = journey, now = now, modifier = Modifier.padding(top = 6.dp))
             if (!arrived && short) tripButtons()
+            // r65: "Anschluss neu berechnen (ab ca. 17:06 laut GPS)", with the ways found below it.
+            if (gpsReplan != null && !arrived) ClassicGpsReplan(gpsReplan, journey, now, Modifier.padding(top = 8.dp))
             // A faster way found on the way: offered until it is taken or put aside, never taken by itself.
             if (faster != null && (everyMinute || shortcutAlert)) {
                 FasterCard(
@@ -3695,8 +3853,7 @@ fun CompanionScreen(
             }
             if (entries.isEmpty() && warnings.isEmpty()) {
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
+                    modifier = (if (panel.scrolls) Modifier else Modifier.weight(1f))
                         .fillMaxWidth(),
                     contentAlignment = Alignment.TopEnd,
                 ) {
@@ -3722,7 +3879,7 @@ fun CompanionScreen(
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        WarningSummary(warnings)
+                        CompanionNotices(legs, warnings)
                         QuietNotices(quiet)
                         if (entries.isNotEmpty()) {
                             Column(
@@ -3765,6 +3922,7 @@ fun CompanionScreen(
                                                 detour = walkDetour?.takeIf { it.legIndex == entry.index },
                                                 endsTrip = entry.leg === legs.last(),
                                                 toDestination = entry.leg === legs.last() && entry.leg.walking,
+                                                legs = legs,
                                             )
 
                                             is TimelineEntry.Ride -> {
@@ -3810,6 +3968,7 @@ fun CompanionScreen(
                                                             CarriageHint(
                                                                 arriving = leg,
                                                                 next = following,
+                                                                walkMinutes = walkBetween(journey, leg),
                                                                 arrivingStops = stops,
                                                                 nextStops = followingStops,
                                                                 arrivingBeyond = remember(leg, course) { runNeighbour(leg, course, after = true) },
@@ -3881,7 +4040,8 @@ fun CompanionScreen(
                     GlassSurface(
                         modifier = Modifier
                             .padding(top = 8.dp)
-                            .weight(1f)
+                            // In a panel that scrolls as a whole the timeline has a height of its own.
+                            .then(panel.timelineHeight?.let { Modifier.height(it) } ?: Modifier.weight(1f))
                             .fillMaxWidth(),
                         shape = RoundedCornerShape(30.dp),
                     ) {
@@ -4172,3 +4332,14 @@ private val COMPANION_HERO_SIZES = HeroCountSizes(
     hoursPrime = 22.sp,
     unitGap = 4.dp,
 )
+
+/**
+ * The leg of the provider's journey [provided] for [leg] of the shown [journey], which the map
+ * finds among its legs; the way its small map handed over goes with it (see WalkWayHandoff).
+ */
+internal fun providedLeg(provided: Journey, journey: Journey, leg: Leg): Leg {
+    val mapped = provided.legs.getOrNull(journey.legs.indexOfFirst { it === leg }) ?: leg
+    WalkWayHandoff.moved(leg, mapped)
+    return mapped
+}
+

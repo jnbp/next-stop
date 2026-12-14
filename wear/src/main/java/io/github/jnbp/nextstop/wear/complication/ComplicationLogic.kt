@@ -3,6 +3,7 @@ package io.github.jnbp.nextstop.wear.complication
 import io.github.jnbp.nextstop.wear.data.Departure
 import io.github.jnbp.nextstop.wear.data.WATCH_CLOCK_FROM_MINUTES
 import io.github.jnbp.nextstop.wear.data.watchMinutesLeft
+import io.github.jnbp.nextstop.wear.data.watchCountdownMinutes
 
 /*
  * The decisions of the complications that need no Android: which mode the automatic one shows,
@@ -71,13 +72,13 @@ fun slideStarts(times: List<Long>): List<Long> =
     times.indices.map { index -> if (index == 0) Long.MIN_VALUE else times[index - 1] }
 
 /**
- * The value of a ring (RANGED_VALUE, 0..1) for a departure at [time] whose slide is shown from
- * [shownFrom] (epoch ms): full when it leaves, empty [RING_WINDOW_MILLIS] or more before. The
- * face draws the value as it was given, so it is right when the slide appears and a little
- * behind until the next one; the countdown text beside it stays exact.
+ * The value of a ring (RANGED_VALUE, 0..1) for a departure at [time] at [shownFrom] (epoch ms):
+ * the time left, so the ring drains until the departure (r48tile): full [RING_WINDOW_MILLIS]
+ * or more before, empty when it leaves. The face draws the value as it was given; it is given
+ * anew with every minute of the countdown (countdownSegments), so the ring drains with the text.
  */
 fun departureRingValue(time: Long, shownFrom: Long, window: Long = RING_WINDOW_MILLIS): Float =
-    (1f - (time - shownFrom).toFloat() / window).coerceIn(0f, 1f)
+    ((time - shownFrom).toFloat() / window).coerceIn(0f, 1f)
 
 /**
  * [text] cut to at most [max] characters for a small slot of a watch face: words that do not
@@ -133,14 +134,14 @@ fun disruptionSummary(departures: List<Departure>): DisruptionSummary {
 
 /**
  * One stretch of a countdown in a short slot or a ring: from [start] to [end] (epoch ms, end
- * excluded) it shows [minutes] (0: "now"), or the clock time where [minutes] is null (an hour
- * or more ahead, as the app shows it, see watchShowsClock).
+ * excluded) it shows [minutes] (0: "now"); where [minutes] is null (an hour or more ahead) the
+ * full hours left at [start] (slotHours), which stay the same for the whole stretch.
  */
 data class CountdownSegment(val start: Long, val end: Long, val minutes: Long?)
 
 /**
  * The stretches of a countdown to [target] shown from [from] to [until] (epoch ms): one per
- * minute as the app counts them (watchMinutesLeft: the full minutes left), the clock time
+ * minute as the app counts them (watchMinutesLeft: the full minutes left), one per full hour
  * while an hour or more is left, "now" for the last minute. A short slot has no room for the unit the
  * system's own countdown adds ("12 Min." in German, cut on the face), so the minutes go into
  * a timeline the face moves along by itself, without waking the app. At most [max] stretches;
@@ -153,8 +154,9 @@ fun countdownSegments(from: Long, until: Long, target: Long, max: Int = COUNTDOW
     while (start < until) {
         val left = watchMinutesLeft(target - start)
         val minutes = left.takeIf { it < WATCH_CLOCK_FROM_MINUTES }
-        // The full minutes left drop below `shown` just after target - shown minutes.
-        val shown = minutes ?: WATCH_CLOCK_FROM_MINUTES
+        // The full minutes left drop below `shown` just after target - shown minutes; from an
+        // hour on the stretch lasts while the full hours stay the same (r48tile).
+        val shown = minutes ?: (left / WATCH_CLOCK_FROM_MINUTES * WATCH_CLOCK_FROM_MINUTES)
         val change = if (minutes == 0L) Long.MAX_VALUE else target - shown * MINUTE + 1
         val last = segments.size == max - 1
         val end = if (last) until else minOf(change, until)
@@ -165,8 +167,7 @@ fun countdownSegments(from: Long, until: Long, target: Long, max: Int = COUNTDOW
 }
 
 /** The minutes to [target] at [at] as the app counts them (the full minutes left); null from an hour on (then the clock time is shown). */
-fun countdownMinutes(target: Long, at: Long): Long? =
-    watchMinutesLeft(target - at).takeIf { it < WATCH_CLOCK_FROM_MINUTES }
+fun countdownMinutes(target: Long, at: Long): Long? = watchCountdownMinutes(target, at)
 
 /**
  * The text of a countdown in a short slot: [now] at 0 minutes, the [clock] time where
@@ -180,15 +181,22 @@ fun countdownLabel(minutes: Long?, clock: String, now: String, minutesPattern: S
 }
 
 /**
- * The countdown of a short slot or a ring (#235): as [countdownLabel], but "now" as zero minutes
- * in the same short form ("0'"), as wide as the minutes before it. "Jetzt" beside a line in a
- * round slot was cut at its first letter on the face ("letzt"); the long slot, the tile and the
- * app keep the word.
+ * The countdown of a short slot or a ring (r48tile): never a clock time, which read as a second
+ * clock on the face. The minutes with the app's minute sign ([minutesPattern], "4′"), zero
+ * minutes ("0′") in the last minute and after it, and from an hour on ([minutes] null) the full
+ * [hours] left ([hoursPattern], "2h"). "Jetzt" beside a line in a round slot was cut at its
+ * first letter on the face ("letzt", #235), so the word stays in the long slot, the tile and
+ * the app. The departure's clock time stays in what a screen reader says and in the long slot.
  */
-fun slotCountdownLabel(minutes: Long?, clock: String, minutesPattern: String): String =
-    countdownLabel(minutes?.coerceAtLeast(0L), clock, minutesPattern.format(0), minutesPattern)
+fun slotCountdownLabel(minutes: Long?, hours: Long, minutesPattern: String, hoursPattern: String): String = when {
+    minutes == null -> hoursPattern.format(hours.coerceAtLeast(1L).toInt())
+    else -> minutesPattern.format(minutes.coerceAtLeast(0L).toInt())
+}
 
-/** The most characters of a countdown in a short slot beside a line, minutes up to an hour ("59'"). */
+/** The full hours left to [target] at [at] (epoch ms), for a countdown an hour or more ahead (see slotCountdownLabel). */
+fun slotHours(target: Long, at: Long): Long = watchMinutesLeft(target - at) / WATCH_CLOCK_FROM_MINUTES
+
+/** The most characters of a countdown in a short slot beside a line, minutes up to an hour ("59′"). */
 const val SLOT_COUNTDOWN_MAX = 3
 
 /**
@@ -196,8 +204,11 @@ const val SLOT_COUNTDOWN_MAX = 3
  * never both, as a face either drops one of them or runs out of room. An icon that tells what
  * the slot is about (home, a warning) wins over the title; the app's own icon ([appIcon])
  * only stands where there is no title (the face may draw the app's icon itself already).
+ * With [titleFirst] the title wins over every icon: the text is a clock time, which must never
+ * stand without its word (r48tile).
  */
-fun <I> textSlotExtras(icon: I?, title: String?, appIcon: I): Pair<I?, String?> = when {
+fun <I> textSlotExtras(icon: I?, title: String?, appIcon: I, titleFirst: Boolean = false): Pair<I?, String?> = when {
+    titleFirst && title != null -> null to title
     icon != null && icon != appIcon -> icon to null
     title != null -> null to title
     else -> icon to null

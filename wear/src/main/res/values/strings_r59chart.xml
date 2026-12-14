@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r59: journey details, small: the same connection started one run earlier has a more relaxed change. rv104: the time to leave for it (its first walk included). -->
+    <string name="r59w_relaxed_from">Relaxed: leave at %1$s</string>
+</resources>

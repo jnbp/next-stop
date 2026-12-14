@@ -27,6 +27,18 @@ fun underHeadZero(headTop: Float, headBottom: Float): Float = (headTop + headBot
 fun underHeadOne(headBottom: Float, clear: Float): Float = headBottom + clear.coerceAtLeast(0f)
 
 /**
+ * r62: the opacity of a row that fades beneath a pinned head as one piece, never cut by it (the
+ * link to an earlier start under a change, two lines long: its first line behind the head and its
+ * second below it read as a stray fragment). [top] is the row's top edge and [headBottom] the
+ * head's lower edge, in the coordinates of the list: 1 while the row's top is [clear] or more
+ * below the head, 0 once it reaches the head's lower edge, linear in between.
+ */
+fun wholeUnderHeadAlpha(top: Float, headBottom: Float, clear: Float): Float {
+    if (clear <= 0f) return if (top >= headBottom) 1f else 0f
+    return ((top - headBottom) / clear).coerceIn(0f, 1f)
+}
+
+/**
  * #245: whether the content of a scrolled column fades beneath a line pinned over its top (the
  * status line of the Live-Fahrt sheet, the sticky blue box of the calm view) that ends
  * [pinBottom] below the column's top: only while the line is there and the content is scrolled
@@ -44,6 +56,31 @@ fun pinCoversContent(pinBottom: Float, scrolled: Int): Boolean = pinBottom > 0f 
  */
 fun pinClipTop(pinTop: Float, pinBottom: Float): Float? =
     if (pinBottom > 0f && pinBottom > pinTop) underHeadZero(pinTop, pinBottom) else null
+
+/*
+ * r45fb: beneath the sticky blue box of the Live-Fahrt (and the pinned status line over the
+ * map) the content no longer fades from the box's middle: there it was still three quarters
+ * opaque at the box's lower edge, so a row scrolled up to it looked cut off by the box ("Maps"
+ * half visible beside its rounded corners). While scrolled, nothing of the content draws above
+ * the box's lower edge, and it fades in from that edge over a band below it.
+ */
+
+/** Where the content under a pinned line from [pinTop] to [pinBottom] is fully transparent: the line's lower edge. */
+fun pinFadeZero(pinTop: Float, pinBottom: Float): Float = maxOf(pinTop, pinBottom)
+
+/** Where the content under a pinned line ending at [pinBottom] is fully opaque again: [clear] below its lower edge. */
+fun pinFadeOne(pinBottom: Float, clear: Float): Float = pinBottom + clear.coerceAtLeast(1f)
+
+/**
+ * Above which line (pixels below the column's top) nothing of the column draws under a line
+ * pinned from [pinTop] to [pinBottom], with the content scrolled by [scrolled] pixels: the
+ * line's lower edge while scrolled (nothing shows beside its rounded corners); at rest its
+ * middle, as #258 had it, so content settling into its room below is never cut. Null with no line.
+ */
+fun pinContentClipTop(pinTop: Float, pinBottom: Float, scrolled: Int): Float? {
+    val middle = pinClipTop(pinTop, pinBottom) ?: return null
+    return if (scrolled > 0) pinFadeZero(pinTop, pinBottom) else middle
+}
 
 /**
  * Whether the head of the item [headIndex], placed at [headOffset] in the list, covers content:

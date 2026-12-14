@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r30wear_accent_title">Watch accent colour</string>
+    <string name="r30wear_accent_text">The colour of the main buttons and highlights on the watch.</string>
+    <string name="r30wear_accent_phone">As on the phone</string>
+    <string name="r30wear_accent_next_stop">Next Stop blue</string>
+    <string name="r30wear_accent_custom">Own</string>
+</resources>

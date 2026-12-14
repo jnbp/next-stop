@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rr144 review: the chip "Connection" of a change where the full word does not fit (a shorter word before any shrinking). -->
+    <string name="rr144_connection_short">Transfer</string>
+</resources>

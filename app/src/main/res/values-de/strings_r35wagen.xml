@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Wagenreihung aus inoffizieller Quelle; Einstellungen > Erweitert > Datenquellen. -->
+    <string name="r35wagen_group">Wagenreihung</string>
+    <string name="r35wagen_title">Wagenreihung (inoffiziell)</string>
+    <string name="r35wagen_setting_text">Zeigt bei ICE, IC, EC und RE, wo welcher Wagen hält: Abschnitte, 1. Klasse, Bistro. Quelle ist die Website der Deutschen Bahn, keine offizielle Schnittstelle: Die Wagenreihung kann fehlen, falsch sein oder jederzeit wegfallen. Wird nur geladen, während du die Fahrt ansiehst.</string>
+    <string name="r35wagen_credit">Deutsche Bahn · bahn.de · inoffiziell, keine offene Lizenz</string>
+    <string name="r35wagen_sources_use">Wagenreihung von ICE, IC, EC und RE (nur wenn eingeschaltet)</string>
+    <!-- Der Streifen unter einer Fahrt. -->
+    <string name="r35wagen_note">Wagenreihung · inoffiziell, kann fehlen</string>
+    <string name="r35wagen_changed">Wagenreihung weicht vom Plan ab</string>
+    <string name="r35wagen_first">1. Klasse %1$s</string>
+    <string name="r35wagen_bistro">Bistro %1$s</string>
+    <string name="r35wagen_board">Einstieg %1$s: Abschnitt %2$s</string>
+    <string name="r35wagen_part_front">vorne</string>
+    <string name="r35wagen_part_middle">in der Mitte</string>
+    <string name="r35wagen_part_rear">hinten</string>
+    <string name="r35wagen_direction">Fahrtrichtung Abschnitt %1$s</string>
+    <string name="r35wagen_cars">Wagenreihung: %1$d Wagen</string>
+</resources>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Die Verbindung als Text zum Teilen (journeyPlainText): Datum, Dauer, Umstiege, Fahrten und Fußwege. -->
+    <string name="share_text_date_pattern">EEEE, dd.MM.</string>
+    <string name="share_text_minutes">%1$d Min.</string>
+    <string name="share_text_hours">%1$d Std.</string>
+    <string name="share_text_hours_minutes">%1$d Std. %2$d Min.</string>
+    <string name="share_text_no_change">ohne Umstieg</string>
+    <string name="share_text_one_change">1 Umstieg</string>
+    <string name="share_text_changes">%1$d Umstiege</string>
+    <string name="share_text_departs">%1$s ab %2$s</string>
+    <string name="share_text_arrives">%1$s an %2$s</string>
+    <string name="share_text_walk_to_stop">%1$s zu Fuß zu %2$s</string>
+    <string name="share_text_walk_to_line">%1$s zu Fuß zur %2$s</string>
+    <string name="share_text_walk_to_end">%1$s zu Fuß zum Ziel</string>
+    <string name="share_text_cycle_to_stop">%1$s mit dem Rad zu %2$s</string>
+    <string name="share_text_cycle_to_line">%1$s mit dem Rad zur %2$s</string>
+    <string name="share_text_cycle_to_end">%1$s mit dem Rad zum Ziel</string>
+    <string name="share_text_stay_seated">Sitzen bleiben, weiter als %1$s</string>
+    <string name="share_text_rail_replacement_for">Ersatzverkehr statt %1$s</string>
+</resources>

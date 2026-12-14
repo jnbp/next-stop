@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv104_level_colon">%1$s:</string>
+    <string name="rv104_leave_short">%1$s los</string>
+    <string name="rv104_level_if_leave">%1$s, wenn du um %2$s losgehst</string>
+    <string name="rv104_level_offer">%1$s: %2$s schon um %3$s nehmen · %4$d min zum Umsteigen</string>
+    <string name="rv104_rt_modes">Echtzeit: Fernverkehr %1$s · Regionalverkehr %2$s · Nahverkehr %3$s</string>
+    <string name="rv104_rt_modes_all">Echtzeit: Fern-, Regional- und Nahverkehr</string>
+    <string name="rv104_rt_modes_short">Echtzeit: Fernverkehr, teils Regional- und Nahverkehr</string>
+    <string name="rv104_rt_modes_long_only">Echtzeit: Fernverkehr</string>
+    <string name="rv104_rt_names">Echtzeit: %1$s</string>
+    <string name="rv104_rt_names_more">Echtzeit: %1$s u. a.</string>
+    <string name="rv104_rt_datasets">Echtzeit in %1$d von %2$d Datensätzen</string>
+    <string name="rv104_rt_everywhere">Echtzeit bei allen Datenquellen</string>
+    <string name="rv104_rt_some">Echtzeit bei einem Teil der Betreiber</string>
+    <string name="rv104_rt_timetable">Alle Verbindungen nach Fahrplan</string>
+</resources>

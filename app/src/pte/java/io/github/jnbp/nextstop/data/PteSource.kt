@@ -39,14 +39,16 @@ import org.json.JSONObject
  * Only compiled with `nextstop.pte=true` (gradle.properties); otherwise src/nopte holds a
  * stand-in of the same name, so the app builds without the library from JitPack.
  */
-class PteSource(private val authorization: String) : TransitSource {
+class PteSource(private val authorization: String, private val custom: NetworkProvider? = null) : TransitSource {
 
     companion object {
         /** True: this build has public-transport-enabler (see src/nopte for builds without it). */
         const val INCLUDED = true
     }
 
-    private val provider: NetworkProvider by lazy { BvgProvider(authorization) }
+    // [custom]: another provider of the library that needs no authorization (an EFA server of a
+    // transit association for the realtime overlays, see PteEfa); BVG's HAFAS otherwise.
+    private val provider: NetworkProvider by lazy { custom ?: BvgProvider(authorization) }
 
     // Contexts of further pages by their reference (see [contextRef]); a few hundred at most.
     private val contexts = object : LinkedHashMap<String, QueryTripsContext>(64, 0.75f, true) {
@@ -55,7 +57,7 @@ class PteSource(private val authorization: String) : TransitSource {
     private val nextContext = AtomicLong()
 
     private fun ensureSetUp() {
-        if (authorization.isBlank()) throw NotConfiguredException(Backend.Pte)
+        if (custom == null && authorization.isBlank()) throw NotConfiguredException(Backend.Pte)
     }
 
     override suspend fun nearbyStops(latitude: Double, longitude: Double, results: Int): List<Stop> =
@@ -134,6 +136,8 @@ class PteSource(private val authorization: String) : TransitSource {
                     cancelled = false,
                     destination = departure.destination?.let { stopOf(it) },
                     at = at,
+                    // The provider's message of the run, where it sends one (see efaNotice).
+                    warnings = listOfNotNull(efaNotice(departure.message, PTE_NOTICE)),
                 )
             }
         }
@@ -295,6 +299,8 @@ class PteSource(private val authorization: String) : TransitSource {
                     path = path,
                     fromPlace = stopOf(departure.location),
                     toPlace = stopOf(arrival.location),
+                    // The provider's message of the ride (an EFA info link, see efaNotice).
+                    warnings = listOfNotNull(efaNotice(leg.message, PTE_NOTICE)),
                     stopovers = leg.intermediateStops.orEmpty().map { stop ->
                         Stopover(
                             name = nameOf(stop.location),
@@ -388,6 +394,9 @@ class PteSource(private val authorization: String) : TransitSource {
 }
 
 private val BERLIN_ZONE: ZoneId = ZoneId.of("Europe/Berlin")
+
+// The first part of the ids of the notices of public-transport-enabler (see efaNotice).
+private const val PTE_NOTICE = "pte"
 
 private fun offsetOf(date: Date): OffsetDateTime = date.toInstant().atZone(BERLIN_ZONE).toOffsetDateTime()
 

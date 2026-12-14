@@ -56,7 +56,6 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.ui.theme.AppColors
-import io.github.jnbp.nextstop.ui.theme.MapStyleChoice
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -66,21 +65,7 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 
-// OpenStreetMap styles served by OpenFreeMap: calm light, colourful and dark. No API key needed.
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/positron"
-private const val COLORFUL_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-private const val DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
-
-/** The style of the map for the [choice] of the user; automatic follows the light or dark look of the app ([appDark]). */
-fun mapStyleUrl(choice: MapStyleChoice, appDark: Boolean): String = when (choice) {
-    MapStyleChoice.Light -> STYLE_URL
-    MapStyleChoice.Colorful -> COLORFUL_STYLE_URL
-    MapStyleChoice.Dark -> DARK_STYLE_URL
-    MapStyleChoice.Auto -> if (appDark) DARK_STYLE_URL else STYLE_URL
-}
-
-/** True when the map of [styleUrl] is dark, so what the app draws on it can use light ink. */
-fun isDarkMapStyle(styleUrl: String): Boolean = styleUrl == DARK_STYLE_URL
+// The styles of the map, their addresses and the slant of the 3D map: see MapStyles.kt.
 
 // After the last change two more pictures are taken, so the final frame is not missed. The
 // pause between them comes from backdropPause (see MapPacing.kt).
@@ -188,8 +173,11 @@ fun MapBackground(
     visible: Boolean = true,
     follow: Boolean = true,
     followSlackMetres: Double = 0.0,
-    styleUrl: String = STYLE_URL,
+    styleUrl: String = LIGHT_MAP_STYLE_URL,
     logo: Boolean = true,
+    // The tilt of the camera in degrees: given when the map is placed, eased to when it changes
+    // (the 3D map, see mapBaseTilt); a tilt by hand stays until then.
+    tilt: Double = 0.0,
     onMapReady: (MapLibreMap) -> Unit = {},
     onStyleLoaded: (Style) -> Unit = {},
 ) {
@@ -197,6 +185,10 @@ fun MapBackground(
     // battery saver, the calm companion): no view, no style, no tiles. Once made it stays and
     // rests while hidden, so showing it again costs no new start.
     val made = remember { booleanArrayOf(false) }
+    // rv98: hidden too while the setup or the screen after an update is asked for in place of the
+    // app: the map goes with the app then and must rest before its view is detached (#284).
+    @Suppress("NAME_SHADOWING")
+    val visible = visible && !mapRestsFor(wantedAppScreen())
     if (visible) made[0] = true
     if (!made[0]) {
         // A start without the map: nothing to wait for, the rest of the start begins once
@@ -211,7 +203,7 @@ fun MapBackground(
     }
     MapBackgroundView(
         latitude, longitude, interactive, modifier, zoom, backdrop, visible, follow, followSlackMetres,
-        styleUrl, logo, onMapReady, onStyleLoaded,
+        styleUrl, logo, tilt, onMapReady, onStyleLoaded,
     )
 }
 
@@ -229,6 +221,7 @@ private fun MapBackgroundView(
     followSlackMetres: Double,
     styleUrl: String,
     logo: Boolean,
+    tilt: Double,
     onMapReady: (MapLibreMap) -> Unit,
     onStyleLoaded: (Style) -> Unit,
 ) {
@@ -420,7 +413,7 @@ private fun MapBackgroundView(
         factory = {
             mapView.getMapAsync { readyMap ->
                 shownStyle[0] = wantedStyle
-                readyMap.setStyle(Style.Builder().fromUri(wantedStyle)) { style -> styleLoaded(style) }
+                readyMap.setStyleTimed(wantedStyle) { style -> styleLoaded(style) }
                 readyMap.uiSettings.isCompassEnabled = false
                 // Images the map asks for that are made only when first shown: the stop positions
                 // with the chips of their lines (see provideStationDetailImage).
@@ -467,6 +460,8 @@ private fun MapBackgroundView(
             },
         update = { view -> view.visibility = if (visible) View.VISIBLE else View.INVISIBLE },
     )
+    // rv135: the labels of the map recede under the status bar (see MapStatusScrim).
+    if (visible) MapStatusScrim(dark = StatusBarMap.dark)
     if (visible && loading) MapLoading(entered = { enter.value }, animate = animate, logo = logo)
     // A map that rested comes back (the map switched off for the start page, then a search
     // or a journey that is about the map): it loaded nothing meanwhile, so its surface first
@@ -518,13 +513,14 @@ private fun MapBackgroundView(
         // No place on the earth: LatLng itself would throw (#284).
         if (!mapPointOk(latitude, longitude)) return@LaunchedEffect
         // Never a zoom MapLibre must not be given (#284); the map is placed once one is fine.
-        if (!placed[0] && !cameraOk(latitude, longitude, zoom, 0.0, 0.0)) return@LaunchedEffect
+        if (!placed[0] && !cameraOk(latitude, longitude, zoom, 0.0, tilt)) return@LaunchedEffect
         val target = LatLng(latitude, longitude)
         if (!placed[0]) {
             placed[0] = true
             readyMap.cameraPosition = CameraPosition.Builder()
                 .target(target)
                 .zoom(zoom)
+                .tilt(tilt)
                 .build()
             cameraSet.set(true)
             // A map whose picture is already complete there draws it again; that frame counts.
@@ -544,11 +540,22 @@ private fun MapBackgroundView(
             readyMap.moveCameraSafely(CameraUpdateFactory.newLatLng(target))
         }
     }
+    // Another tilt (the 3D map chosen or left): the camera eases there where it stands. A map
+    // that follows gets it when it is placed (above); one that shows something else (a trip
+    // from a link) at once, so the frame put on it keeps the tilt.
+    LaunchedEffect(map, tilt) {
+        val readyMap = map ?: return@LaunchedEffect
+        if ((!placed[0] && follow) || !MapAlive.alive(readyMap)) return@LaunchedEffect
+        val camera = readyMap.cameraPosition
+        if (camera.tilt == tilt) return@LaunchedEffect
+        val update = CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).tilt(tilt).build())
+        if (visible && placed[0]) readyMap.animateCameraScaled(update) else readyMap.moveCameraSafely(update)
+    }
     LaunchedEffect(map, styleUrl) {
         val readyMap = map ?: return@LaunchedEffect
         if (shownStyle[0] != styleUrl) {
             shownStyle[0] = styleUrl
-            readyMap.setStyle(Style.Builder().fromUri(styleUrl)) { style -> styleLoaded(style) }
+            readyMap.setStyleTimed(styleUrl) { style -> styleLoaded(style) }
         }
     }
     LaunchedEffect(map, interactive) {
@@ -872,3 +879,24 @@ private fun MapView.textureChild(): TextureView? {
     }
     return null
 }
+
+/**
+ * Gives the map the style [url] and calls [loaded] once it is there, with timings in the log
+ * (tag PERF_LOG_TAG): how long the call itself held the main thread, how long the style took to load,
+ * and how long [loaded] (the app's own layers) held the main thread. For ANRs around a change
+ * of the map style; the url is a public style of OpenFreeMap.
+ */
+internal fun MapLibreMap.setStyleTimed(url: String, loaded: (Style) -> Unit) {
+    val asked = SystemClock.uptimeMillis()
+    setStyle(Style.Builder().fromUri(url)) { style ->
+        val start = SystemClock.uptimeMillis()
+        loaded(style)
+        val end = SystemClock.uptimeMillis()
+        DiagLog.i(PERF_LOG_TAG) { "map style ${url.substringAfterLast('/')}: loaded after ${start - asked} ms, own layers ${end - start} ms on the main thread" }
+    }
+    val called = SystemClock.uptimeMillis() - asked
+    if (called > PERF_SLOW_MILLIS) DiagLog.i(PERF_LOG_TAG) { "map style ${url.substringAfterLast('/')}: setStyle held the main thread $called ms" }
+}
+
+// A call on the main thread longer than this is logged.
+private const val PERF_SLOW_MILLIS = 16L

@@ -7,10 +7,6 @@ import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
-import io.github.jnbp.nextstop.wear.complication.Complications
-import io.github.jnbp.nextstop.wear.complication.NextComplicationService
-import io.github.jnbp.nextstop.wear.tile.FavoriteTileService
-import io.github.jnbp.nextstop.wear.tile.NextTileService
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -25,6 +21,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class WatchDataService : WearableListenerService() {
     override fun onDataChanged(events: DataEventBuffer) {
+        // rv128 review: the watch walkthrough runs without the phone (see WatchStore.phoneIsolated).
+        if (WatchStore.phoneIsolated) return
         // The map pictures go to the open map only (MapImages listens for them); nothing to store.
         if (events.all { it.dataItem.uri.path?.startsWith(Protocol.PATH_MAP_IMAGE) == true }) return
         WatchStore.load(this)
@@ -44,54 +42,12 @@ class WatchDataService : WearableListenerService() {
         var changed = false
         for ((path, node, json) in items) {
             try {
-                if (take(path, node, json)) changed = true
+                if (PhoneItems.take(this, path, node, json)) changed = true
             } catch (e: RuntimeException) {
                 Log.w(LOG_TAG, "data item $path not taken: ${e.javaClass.simpleName}")
             }
         }
-        if (changed) {
-            NextTileService.requestUpdate(this)
-            NextComplicationService.requestUpdate(this)
-        }
-    }
-
-    // Takes one item of the phone; true when the trip or the places changed.
-    private fun take(path: String, node: String?, json: String): Boolean {
-        when (path) {
-            Protocol.PATH_PLACES -> {
-                WatchStore.savePlaces(this, json)
-                // Favourite stop and home may be others now.
-                Complications.onPlacesChanged(this)
-                return true
-            }
-            Protocol.PATH_WATCH_SETTINGS -> {
-                // The phone edited the watch's settings: the tile "To a favourite" may have a new destination.
-                if (WatchStore.takePhoneSettings(this, json)) {
-                    FavoriteTileService.requestUpdate(this)
-                    Complications.onHomeChanged(this)
-                }
-            }
-            // The wake-up alarm of the phone rings (again) or stopped.
-            Protocol.PATH_WAKE -> WakeRing.take(this, json)
-            Protocol.PATH_TRIP -> {
-                val snapshot = TripSnapshot.parse(json).copy(node = node)
-                val before = WatchStore.trip.value
-                val changed = WatchStore.takePhoneTrip(this, snapshot)
-                // Only for a trip of the phone the watch took (not a stale or an ended one).
-                val taken = WatchStore.trip.value == snapshot
-                // A trip just started on the phone: the companion opens by itself, if so chosen.
-                if (taken) CompanionAutoOpen.onPhoneTrip(this, before, snapshot)
-                if (taken && snapshot.alert && WatchStore.takeAlert(this, snapshot.alertKey)) {
-                    alertGetOff(this, snapshot.place, snapshot.change, snapshot.alertKey)
-                }
-                // The alert of a ride the trip has moved on from goes (#183).
-                clearOutlivedAlert(this, WatchStore.trip.value)
-                // The map pictures of its walk and next change, before their card is shown.
-                if (taken) TripMapPrefetch.onTrip(this, snapshot)
-                return changed
-            }
-        }
-        return false
+        if (changed) PhoneItems.onChanged(this)
     }
 
     /** The test of the phone's developer options: open the companion now (see [Protocol.MSG_COMPANION_TEST]). */
@@ -109,6 +65,7 @@ class WatchDataService : WearableListenerService() {
      */
     override fun onCapabilityChanged(capabilityInfo: CapabilityInfo) {
         if (capabilityInfo.name != Protocol.CAPABILITY_PHONE || capabilityInfo.nodes.isEmpty()) return
+        if (WatchStore.phoneIsolated) return
         WatchStore.load(this)
         val shown = WatchStore.trip.value
         if (!shown.active || !shown.fromPhone) return

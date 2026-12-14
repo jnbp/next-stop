@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -69,10 +70,17 @@ private class HeadPushProbe(
                 break
             }
         }
-        val pinned = ownIndex >= 0 && nextOffset != Int.MIN_VALUE &&
-            headCoversContent(ownIndex, ownOffset, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        val covers = ownIndex >= 0 && headCoversContent(ownIndex, ownOffset, list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
+        // rv99: the end of the ride's card takes its pinned head up with it (the change below is never under it).
+        val cardEnd = if (covers) cardEndLift(items, ownIndex, ownOffset + ownSize, headType) else 0f
+        val pinned = covers && nextOffset != Int.MIN_VALUE
         if (!pinned) {
-            lift = 0f
+            lift = cardEnd
+            bottomRadius = 0f
+            return
+        }
+        if (cardEnd > 0f) {
+            lift = cardEnd
             bottomRadius = 0f
             return
         }
@@ -102,6 +110,31 @@ private class HeadPushProbe(
         path.close()
         return path
     }
+}
+
+/*
+ * rv99 (walkthrough of 10.12.: the pinned S25 head lay over "Umstieg · 17′"): a head is pinned
+ * while the rows of its own card scroll beneath it (its hints, stops and foot); the first row
+ * after them (the change, a walk, the next ride's way to its platform) takes it up with it, so
+ * nothing outside the ride is ever under its head. The next ride's head still pushes as #251.
+ */
+
+// The content types of the rows of a ride's card below its head (see contentTypeOf in DetailTimeline.kt).
+private val RIDE_CARD_TYPES = setOf("info", "stop", "foot")
+
+/**
+ * How far a pinned head (the item [headIndex] of [items], its bottom at [headBottom]) goes up
+ * with the end of its ride's card: by as much as the first row after the card is above that
+ * bottom; 0 where that row is lower, not in view, or is the next head (see HeadPushProbe).
+ */
+internal fun cardEndLift(items: List<LazyListItemInfo>, headIndex: Int, headBottom: Int, headType: Any): Float {
+    for (item in items) {
+        if (item.index <= headIndex) continue
+        if (item.contentType == headType) return 0f
+        if (item.contentType in RIDE_CARD_TYPES) continue
+        return (headBottom - item.offset).coerceAtLeast(0).toFloat()
+    }
+    return 0f
 }
 
 /**

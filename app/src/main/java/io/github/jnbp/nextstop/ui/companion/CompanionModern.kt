@@ -150,21 +150,29 @@ internal fun ModernCompanion(
     ownTimes: ShortcutOwn? = null,
     ownId: String = journey.id,
     actions: io.github.jnbp.nextstop.ui.TripActions? = null,
+    /** r65: the small line under the arrival on board (see etaExtra), of the provider's journey. */
+    etaExtra: io.github.jnbp.nextstop.data.EtaExtra? = null,
+    /** r65: "Anschluss neu berechnen (ab ca. 17:06 laut GPS)", see gpsReplanAt; null without the offer. */
+    gpsReplan: io.github.jnbp.nextstop.ui.GpsReplanAt? = null,
 ) {
     val context = LocalContext.current
     // Read so a new position composes anew; fixFor checks that it is fresh and of this journey.
     val fixSeen by CompanionPosition.fix.collectAsState()
     val rescueShown by ConnectionRescue.suggestion.collectAsState()
-    val fix = remember(fixSeen, now, journey) { CompanionPosition.fixFor(journey, now.toInstant().toEpochMilli()) }
-    val model = remember(journey, now, courses, fix) { companionModel(journey, now, courses, fix) }
+    // rv81: the traveller's own word ("Wo bin ich?") counts at once, not at the next tick.
+    val pinSeen by io.github.jnbp.nextstop.data.TripProgressPin.pin.collectAsState()
+    val fix = remember(fixSeen, pinSeen, now, journey) { CompanionPosition.fixFor(journey, now.toInstant().toEpochMilli()) }
+    val model = remember(journey, now, courses, fix, walkDetour) { companionModel(journey, now, courses, fix, walkDetour) }
     // When the wake-up alarm of the ride rings, for its chip (#64).
     val forTrip by WakeAlarm.forTrip.collectAsState()
     val wakeLeadForTrip by WakeAlarm.leadForTrip.collectAsState()
     val prefs = remember(context) { AppPrefs(context) }
     val wakeMode = remember(context) { prefs.wakeAlarmMode }
     val wakeLead = remember(context) { prefs.wakeAlarmMinutes }
-    val wakeTimes = remember(journey, forTrip, wakeMode, wakeLead, wakeLeadForTrip) {
-        wakeTargets(journey, wakeMode, wakeLead, forTrip, lead = wakeLeadForTrip)
+    // When the alarm really rings: by the own estimate on board (rideJourney), as WakeAlarm rings it,
+    // not by the provider's time the trip shows (variant A).
+    val wakeTimes = remember(journey, now, forTrip, wakeMode, wakeLead, wakeLeadForTrip) {
+        wakeTargets(io.github.jnbp.nextstop.ui.rideJourney(journey, now), wakeMode, wakeLead, forTrip, lead = wakeLeadForTrip)
     }
     val rideIndex = model.ride?.legIndex
     val wakeAt = wakeTimes.firstOrNull { it.legIndex == rideIndex && it.at.isAfter(now) }?.at
@@ -270,6 +278,8 @@ internal fun ModernCompanion(
                     everyMinute = actions?.everyMinute ?: false,
                     onEveryMinute = actions?.onEveryMinute,
                 )
+                // rv116: a simulated trip says so, calmly, under the bar (see TripSimulationUi.kt).
+                io.github.jnbp.nextstop.ui.SimulationBanner(journey, Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp))
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = showsMap,
@@ -294,6 +304,7 @@ internal fun ModernCompanion(
                                     wake = wakeChip,
                                     progress = !withMap,
                                     modifier = with(scope) { Modifier.animateEnterExit(enter = heroEnter(withMap, animate), exit = heroExit(animate)) },
+                                    etaExtra = etaExtra,
                                 )
                             }
                         }
@@ -310,8 +321,17 @@ internal fun ModernCompanion(
                             // The chosen connection broke by a delay: the best one that works, one tap away (#98).
                             val rescue = rescueShown?.takeIf { it.journeyId == journey.id }
                             if (rescue != null) RescueOffer(rescue.option, onSwitch)
+                            // r65: the ways on from the GPS arrival at the change, shown there as "Andere Wege" (#164).
+                            if (gpsReplan != null && !model.arrived) {
+                                io.github.jnbp.nextstop.ui.GpsReplanCard(gpsReplan) {
+                                    io.github.jnbp.nextstop.ui.startGpsReplan(context, journey, gpsReplan)
+                                    CompanionOffers.choose(journey, gpsReplan.change.keepLegs)
+                                    ChangeReveal.ask(journey, gpsReplan.change.keepLegs)
+                                }
+                            }
                             if (notificationsOff) NotificationsNote(onNotificationsNoteSeen)
-                            WarningSummary(warnings)
+                            // rv160: one calm row; the notices of rides are told at their rides.
+                            io.github.jnbp.nextstop.ui.CompanionNotices(journey.legs, warnings)
                             QuietNotices(quiet)
                             // Lifts out of order on the way, for step-free travel (as in the detail).
                             io.github.jnbp.nextstop.ui.JourneyLiftWarning(journey)
@@ -364,7 +384,15 @@ internal fun ModernCompanion(
                         }
                         // The change ahead, where "Anschluss verpasst" and "Anderen Anschluss wählen" lead.
                         val changeAhead = CompanionOffers.changeFor(journey, now)
-                        val chooseConnection = changeAhead?.let { ahead -> { CompanionOffers.choose(journey, ahead.keepLegs) } }
+                        // Each opens the choice there and glides the list to it (ChangeReveal.kt).
+                        // rv76: both open Plan B there, unfolded, with its other ways searched.
+                        val chooseConnection = changeAhead?.let { ahead ->
+                            {
+                                OtherWaysSearch.search(context, journey, ahead)
+                                CompanionOffers.choose(journey, ahead.keepLegs)
+                                ChangeReveal.ask(journey, ahead.keepLegs)
+                            }
+                        }
                         CompanionBottomBar(
                             actions = CompanionBarActions(
                                 missedFrom = missedFrom,
@@ -373,13 +401,8 @@ internal fun ModernCompanion(
                                 onReplan = actions?.onReplan,
                                 onChangeDestination = actions?.onChangeDestination,
                                 onOtherConnection = chooseConnection,
-                                // Other ways from the change ahead: searched, and shown at that change (#164).
-                                onOtherWays = changeAhead?.let { ahead ->
-                                    {
-                                        OtherWaysSearch.search(context, journey, ahead)
-                                        CompanionOffers.choose(journey, ahead.keepLegs)
-                                    }
-                                },
+                                // rv76: the other ways are part of Plan B now ("Anderen Anschluss" opens it).
+                                onOtherWays = null,
                                 onShare = onShare,
                                 shortcutAlert = actions?.shortcutAlert ?: false,
                                 onShortcutAlert = actions?.onShortcutAlert,

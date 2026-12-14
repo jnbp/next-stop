@@ -83,6 +83,7 @@ object PerfLab {
     /** Follows the developer options: unlocked, the lab can be opened in a release build too. */
     fun unlock(developerOptions: Boolean) {
         available = labBuild || developerOptions
+        ChartPerf.switch(developerOptions)
         if (!available) shown = false
     }
 
@@ -453,6 +454,10 @@ fun PerfLabOverlay() {
                     // Drives a back gesture on the page in front and logs it frame by frame (see BackProbe).
                     LabAction(if (BackProbe.running) "Back probe running..." else "Back probe (current page)") {
                         if (!BackProbe.running) scope.launch { BackProbe.run(context) }
+                    }
+                    // The same, let go instead of called off: counts the frames the page let go of flashes in.
+                    LabAction(if (BackProbe.running) "Back probe running..." else "Back probe, let go (current page)") {
+                        if (!BackProbe.running) scope.launch { BackProbe.run(context, letGo = true) }
                     }
                     LabAction("Clear back log") { BackLog.clear() }
                     // Back probe: where the back gesture comes from (see BackSource), kept over restarts.

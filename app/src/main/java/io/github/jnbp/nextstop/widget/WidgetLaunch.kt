@@ -4,14 +4,19 @@ import android.content.Intent
 import kotlinx.coroutines.flow.MutableStateFlow
 import io.github.jnbp.nextstop.data.Stop
 
-/** "Start" on a widget: the journey from [from] to [to] with [key] that leaves at [departure]. */
-data class WidgetTripRequest(val from: Stop, val to: Stop, val key: String, val departure: Long)
+/**
+ * "Start" on a widget: the journey from [from] to [to] with [key] that leaves at [departure].
+ * [waysOnly] ("Andere Wege") opens the search between the two places instead of a trip;
+ * rv119: with [at] (an imported trip, "Andere Verbindung wählen") for that time of leaving.
+ */
+data class WidgetTripRequest(val from: Stop, val to: Stop, val key: String, val departure: Long, val waysOnly: Boolean = false, val at: Long? = null)
 
 /**
  * A tap on an appointment: the journey search to [to] (or to what [location] resolves to
- * when it was not found yet), to arrive by [arrival].
+ * when it was not found yet), to arrive by [arrival]; leaving now once [leaveAt], the time to
+ * leave the widget showed, has passed (appointmentLate).
  */
-data class WidgetSearchRequest(val to: Stop?, val location: String, val arrival: Long)
+data class WidgetSearchRequest(val to: Stop?, val location: String, val arrival: Long, val leaveAt: Long? = null)
 
 /**
  * What a tap on a widget asks of the app, handed from the activity to the page. Each is
@@ -46,12 +51,19 @@ object WidgetLaunch {
                 )
                 return true
             }
+            ACTION_WIDGET_WAYS -> {
+                val from = intent.getStringExtra(EXTRA_FROM)?.let { placeFromText(it) } ?: return false
+                val to = intent.getStringExtra(EXTRA_TO)?.let { placeFromText(it) } ?: return false
+                startTrip.value = WidgetTripRequest(from, to, key = "", departure = intent.getLongExtra(EXTRA_DEPARTURE, 0L), waysOnly = true)
+                return true
+            }
             ACTION_WIDGET_SEARCH -> {
                 val arrival = intent.getLongExtra(EXTRA_ARRIVAL, 0L)
                 val to = intent.getStringExtra(EXTRA_TO)?.let { placeFromText(it) }
                 val location = intent.getStringExtra(EXTRA_LOCATION).orEmpty()
                 if (arrival <= 0L || (to == null && location.isBlank())) return false
-                searchTo.value = WidgetSearchRequest(to = to, location = location, arrival = arrival)
+                val leaveAt = intent.getLongExtra(EXTRA_LEAVE, 0L).takeIf { it > 0L }
+                searchTo.value = WidgetSearchRequest(to = to, location = location, arrival = arrival, leaveAt = leaveAt)
                 return true
             }
         }

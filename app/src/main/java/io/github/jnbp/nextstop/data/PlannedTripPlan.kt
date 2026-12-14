@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.data
 
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +21,18 @@ data class PlannedTrip(
     val leadMinutes: Int,
     val reminded: Boolean = false,
     val offered: Boolean = false,
+    /** rv74: what the traveller was last told of this trip (see plannedNews); null: nothing yet, the look at planning counts. */
+    val told: PlannedLook? = null,
+    /** rv74: the best other way, found for a cancelled ride or a broken change ("Plan B"); null without one. */
+    val planB: Journey? = null,
+    /** rv74: what [planB] was found for (the cancelled ride or broken change), so one search serves until that changes. */
+    val planBFor: String? = null,
+    /** rv74: when the last background check ran; the next comes at least [PLANNED_CHECK_GAP_MINUTES] later. */
+    val checkedAt: OffsetDateTime? = null,
+    /** rv88plan: the recurring trip (see PlannedRepeat.id) this trip was planned for; null for one planned by hand. */
+    val repeatId: String? = null,
+    /** rv88plan: the day of the recurring trip's occurrence this trip is for (with [repeatId]: never planned twice). */
+    val repeatDay: LocalDate? = null,
 ) {
     val remindAt: OffsetDateTime get() = leaveAt.minusMinutes(leadMinutes.toLong())
 
@@ -77,7 +90,13 @@ fun plannedTripsJson(trips: List<PlannedTrip>): String = JSONArray().apply {
                 .put("leave", trip.leaveAt.toString())
                 .put("lead", trip.leadMinutes)
                 .put("reminded", trip.reminded)
-                .put("offered", trip.offered),
+                .put("offered", trip.offered)
+                .putOpt("told", trip.told?.let { plannedLookJson(it) })
+                .putOpt("planB", trip.planB?.let { keptJourneyJson(it) })
+                .putOpt("planBFor", trip.planBFor)
+                .putOpt("checked", trip.checkedAt?.toString())
+                .putOpt("repeat", trip.repeatId)
+                .putOpt("repeatDay", trip.repeatDay?.toString()),
         )
     }
 }.toString()
@@ -100,6 +119,12 @@ fun plannedTripsOf(text: String?): List<PlannedTrip> {
                     leadMinutes = json.optInt("lead", PLANNED_DEFAULT_LEAD_MINUTES),
                     reminded = json.optBoolean("reminded"),
                     offered = json.optBoolean("offered"),
+                    told = plannedLookOf(json.optJSONObject("told")),
+                    planB = json.optJSONObject("planB")?.let { keptJourneyOf(it) },
+                    planBFor = json.optString("planBFor").takeIf { it.isNotEmpty() },
+                    checkedAt = json.optString("checked").takeIf { it.isNotEmpty() }?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() },
+                    repeatId = json.optString("repeat").takeIf { it.isNotEmpty() },
+                    repeatDay = json.optString("repeatDay").takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
                 )
             } catch (e: Exception) {
                 null

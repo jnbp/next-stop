@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv110: die eingeklappte Legende der Zeiten am Ende einer Verbindung und der Live-Fahrt. -->
+    <string name="rv110_legend_title">So liest du die Zeiten</string>
+    <string name="rv110_legend_show">Erklärung zeigen</string>
+    <string name="rv110_legend_hide">Erklärung ausblenden</string>
+    <string name="rv110_legend_planned">laut Fahrplan</string>
+    <string name="rv110_legend_on_time">live, pünktlich</string>
+    <string name="rv110_legend_late">live, verspätet</string>
+    <!-- In der Live-Fahrt: meist aus dem Standort des Handys; sonst wo Live-Daten fehlen oder nicht passen. -->
+    <string name="rv110_legend_estimated_live">geschätzt – meist aus deinem Standort (GPS)</string>
+    <!-- Auf der Seite einer Verbindung: Schätzung der App, wo Live-Daten fehlen oder nicht passen. -->
+    <string name="rv110_legend_estimated">von der App geschätzt, weil Live-Daten fehlen oder nicht passen</string>
+</resources>

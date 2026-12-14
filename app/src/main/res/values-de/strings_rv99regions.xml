@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv99regions: under the legend of the coverage map, what the two best levels mean. -->
+    <string name="rv99_map_levels">Sehr gut: Echtzeit überall und gemessene Umstiegswege. Gut: Echtzeit, aber nur zum Teil oder ohne gemessene Umstiegswege.</string>
+</resources>

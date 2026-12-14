@@ -26,13 +26,19 @@ Source language level is Java 11 (`compileOptions`), Kotlin official code style
 ## Building
 
 ```bash
-./gradlew assembleDebug            # phone and watch debug APKs
-./gradlew :app:assembleDebug       # phone only
+./gradlew assembleDebug            # phone (both flavours) and watch debug APKs
+./gradlew :app:assemblePlayDebug   # phone only, the Play build
 ./gradlew :wear:assembleDebug      # watch only
-./gradlew :app:installDebug        # build and install the phone app on a connected device
+./gradlew :app:installPlayDebug    # build and install the phone app on a connected device
 ```
 
-Outputs are under `app/build/outputs/apk/debug/` and `wear/build/outputs/apk/debug/`.
+Outputs are under `app/build/outputs/apk/play/debug/` (`app-play-debug.apk`; the GitHub build
+under `apk/github/debug/`) and `wear/build/outputs/apk/debug/`.
+
+The phone app has two product flavours (rv145): `play` (the default variant `playDebug`, with
+Google Play's In-App Updates) and `github` (the APK of the GitHub releases, with its own update
+check and no library of Google Play of its own). Both have the same application id; see
+[github-release.md](github-release.md). In Android Studio pick the variant under *Build Variants*.
 
 ### Without public-transport-enabler
 
@@ -50,6 +56,13 @@ can come from environment variables named `NEXTSTOP_<KEY_IN_SNAKE_CASE>` (for ex
 `NEXTSTOP_VBB_ACCESS_ID`). A key the user enters in the settings always wins over the built-in one.
 Never commit `secrets.properties`, never paste a key into an issue, log or screenshot, and do not
 publish builds with keys built in. Details and the list of keys: [keys.md](keys.md).
+
+The official VBB API: put the line `vbbAccessId=<your id>` into `secrets.properties` (or
+`nextstop.vbbAccessId=<your id>` into your own `~/.gradle/gradle.properties`, never into the
+project's `gradle.properties`). The build then asks the VBB's demo system unless `vbbBaseUrl`
+(`nextstop.vbbBaseUrl`) names another one. Check the access under developer options >
+"VBB-Zugang prüfen", and switch the source on under Advanced > "VBB (offiziell, Testsystem)";
+see "The official VBB API: demo system first" in [keys.md](keys.md).
 
 ### Release builds and signing
 
@@ -88,15 +101,16 @@ Rules:
 
 ```bash
 ./gradlew test                                  # phone and watch
-./gradlew :app:testDebugUnitTest                # phone only
+./gradlew :app:testPlayDebugUnitTest            # phone only (the GitHub build: testGithubDebugUnitTest)
 ./gradlew :wear:testDebugUnitTest               # watch only
-./gradlew :app:testDebugUnitTest --tests 'io.github.jnbp.nextstop.data.DisruptionsTest'
+./gradlew :app:testPlayDebugUnitTest --tests 'io.github.jnbp.nextstop.data.DisruptionsTest'
 ```
 
 Phone tests live in `app/src/test/java/io/github/jnbp/nextstop/{data,ui,widget}/`, watch tests in
 `wear/src/test/`. They are plain JUnit 4 tests of pure logic (the rules of the map, the board, the
 disruptions, the walks); keep logic that needs a test free of Android classes so it runs here.
-`app/src/androidTest` holds only the template instrumented test.
+`app/src/androidTest` holds the template instrumented test and the UI walkthrough, which drives the
+app on an emulator and leaves screenshots and a report: see [ui-walkthrough.md](ui-walkthrough.md).
 
 ### Web pages
 
@@ -117,7 +131,7 @@ for t in tools/test_*.py; do python3 $t || break; done
 
 They use small synthetic data and need no download: `test_build_station_asset.py`,
 `test_build_transfer_walks.py`, `test_extract_osm_pbf.py`, `test_stop_positions.py`,
-`test_stop_signs.py`, `test_sign_merges.py`. Run them after any change to `tools/` and after any
+`test_stop_signs.py`, `test_sign_merges.py`, `test_build_packs.py`. Run them after any change to `tools/` and after any
 change to a rule that exists in both Kotlin and Python (see [conventions.md](conventions.md#keep-twin-implementations-alike)).
 
 ## Running the phone app
@@ -127,13 +141,13 @@ setup wizard once. With several devices attached, pick one explicitly:
 
 ```bash
 adb devices -l
-ANDROID_SERIAL=emulator-5554 ./gradlew :app:installDebug
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:installPlayDebug
 # or
-adb -s emulator-5554 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5554 install -r app/build/outputs/apk/play/debug/app-play-debug.apk
 ```
 
 `ANDROID_SERIAL` is honoured by Gradle's install tasks as it is by every adb command; without it
-`installDebug` goes to **all** connected devices.
+`installPlayDebug` goes to **all** connected devices.
 
 ## Running the watch app
 
@@ -242,6 +256,10 @@ works but asks public servers; prefer the file.)
 Build the pack and its walks from the **same** extract: walks match platforms to the pack by
 their axis. Memory: the station build holds the whole extract in memory; the per-state route
 exists for machines with little RAM.
+
+**Other countries and downloadable packs**: one command per folder of Geofabrik extracts,
+`tools/build_packs.sh <folder> <output folder>`; format, hosting and build settings
+(`nextstop.regionPacksUrl`, `nextstop.bundledRegions`) are in [regions.md](regions.md).
 
 ## Audits: when to run them
 

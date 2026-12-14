@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r39wui: the search button of the route search, short enough for a round screen -->
+    <string name="r39wui_search">Suchen</string>
+    <string name="r39wui_type_or_speak_short">Tippen · Sprechen</string>
+    <!-- r39wui: the header of the nearby departures below the card of a running trip -->
+    <string name="r39wui_nearby_section">In der Nähe</string>
+    <!-- r39wui: the small (i) on the watch map that shows the credit of the map data again -->
+    <string name="r39wui_map_credit_show">Kartenquelle zeigen</string>
+</resources>

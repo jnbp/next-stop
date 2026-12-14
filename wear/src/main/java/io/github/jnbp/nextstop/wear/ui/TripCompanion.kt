@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
@@ -51,6 +53,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.CornerRadius
@@ -70,6 +73,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -80,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.AmbientMode
 import androidx.wear.compose.foundation.LocalAmbientModeManager
@@ -106,9 +111,15 @@ import io.github.jnbp.nextstop.wear.R
 import io.github.jnbp.nextstop.wear.data.BvgClient
 import io.github.jnbp.nextstop.wear.data.ChangeMap
 import io.github.jnbp.nextstop.wear.data.ChangeMapFit
+import io.github.jnbp.nextstop.wear.data.GAP_LATE
 import io.github.jnbp.nextstop.wear.data.ChangeRating
 import io.github.jnbp.nextstop.wear.data.LOG_TAG
 import io.github.jnbp.nextstop.wear.data.LiveAge
+import io.github.jnbp.nextstop.wear.data.PlanBFold
+import io.github.jnbp.nextstop.wear.data.PlanBWay
+import io.github.jnbp.nextstop.wear.data.PlanBWays
+import io.github.jnbp.nextstop.wear.data.planBFoldFor
+import io.github.jnbp.nextstop.wear.data.planBShownOf
 import io.github.jnbp.nextstop.wear.data.LocalFollow
 import io.github.jnbp.nextstop.wear.data.MapImageRequest
 import io.github.jnbp.nextstop.wear.data.MapImageStatus
@@ -123,6 +134,14 @@ import io.github.jnbp.nextstop.wear.data.TripSnapshot
 import io.github.jnbp.nextstop.wear.data.playBuzz
 import io.github.jnbp.nextstop.wear.data.urgentChange
 import io.github.jnbp.nextstop.wear.data.WatchWaitPhase
+import io.github.jnbp.nextstop.wear.data.DepartShow
+import io.github.jnbp.nextstop.wear.data.boardingMoment
+import io.github.jnbp.nextstop.wear.data.stopNameWordings
+import io.github.jnbp.nextstop.wear.data.towardsWordings
+import io.github.jnbp.nextstop.wear.data.compactStopName
+import io.github.jnbp.nextstop.wear.data.departShow
+import io.github.jnbp.nextstop.wear.data.onLineArgb
+import io.github.jnbp.nextstop.wear.data.tripPlatformChange
 import io.github.jnbp.nextstop.wear.data.waitPhaseOf
 import io.github.jnbp.nextstop.wear.data.WalkSketch
 import io.github.jnbp.nextstop.wear.data.WatchStore
@@ -139,11 +158,48 @@ import io.github.jnbp.nextstop.wear.data.lineArgb
 import io.github.jnbp.nextstop.wear.data.rideProgress
 import io.github.jnbp.nextstop.wear.data.ridingStopsLeft
 import androidx.compose.ui.graphics.drawscope.withTransform
+import io.github.jnbp.nextstop.wear.data.BoardMark
+import io.github.jnbp.nextstop.wear.data.LivePhase
+import io.github.jnbp.nextstop.wear.data.PhaseWord
+import io.github.jnbp.nextstop.wear.data.RideNoun
+import io.github.jnbp.nextstop.wear.data.WatchPlanB
+import io.github.jnbp.nextstop.wear.data.rideNounOf
+import io.github.jnbp.nextstop.wear.data.watchPlanBItemsShown
+import androidx.wear.compose.material3.EdgeButtonSize
+import io.github.jnbp.nextstop.wear.tile.ringGapHalfDegrees
+import io.github.jnbp.nextstop.wear.data.BOARD_GAP_DP
+import io.github.jnbp.nextstop.wear.data.BOARD_HINT_MIN_SCALE
+import io.github.jnbp.nextstop.wear.data.BOARD_STRIP_DP
+import io.github.jnbp.nextstop.wear.data.BOARD_STRIP_HEIGHT_DP
+import io.github.jnbp.nextstop.wear.data.BOARD_SUN_DP
+import io.github.jnbp.nextstop.wear.data.BoardWord
+import io.github.jnbp.nextstop.wear.data.boardHintWords
+import io.github.jnbp.nextstop.wear.data.boardLineOf
+import io.github.jnbp.nextstop.wear.data.BoardLine
+import io.github.jnbp.nextstop.wear.data.RideCaption
+import io.github.jnbp.nextstop.wear.data.phaseWordOf
+import io.github.jnbp.nextstop.wear.data.rideCaptionOf
+import io.github.jnbp.nextstop.wear.data.watchCountdownMinutes
+import io.github.jnbp.nextstop.wear.data.watchCountdownText
+import io.github.jnbp.nextstop.wear.data.LiveStage
+import io.github.jnbp.nextstop.wear.data.PhaseOverride
+import io.github.jnbp.nextstop.wear.data.UNDO_MILLIS
+import io.github.jnbp.nextstop.wear.data.approachFraction
+import io.github.jnbp.nextstop.wear.data.autoStageOf
+import io.github.jnbp.nextstop.wear.data.badgeLine
+import io.github.jnbp.nextstop.wear.data.boardMarkOf
+import io.github.jnbp.nextstop.wear.data.nextStage
+import io.github.jnbp.nextstop.wear.data.ridesOf
+import io.github.jnbp.nextstop.wear.data.spanFraction
+import androidx.compose.ui.semantics.Role
 
 private val tripClient = BvgClient()
 
-/** The views of the trip companion, swiped through horizontally. */
-private enum class TripPage { Depart, Ride, Change, Overview }
+/**
+ * The two pages of the trip companion (r37wlive), swiped through horizontally: the action page
+ * whose ring and lines follow the phase of the trip (see LivePhase), and the overview.
+ */
+private enum class TripPage { Action, Overview }
 
 /**
  * What the change card shows: the ride to catch ([ride], null for the walk to the
@@ -207,36 +263,84 @@ private fun transferOf(trip: TripSnapshot): TransferView? = when (trip.kind) {
     StepKind.Arrived -> null
 }
 
-/** The pages of [trip] in the order of the way, the overview always last. */
-private fun pagesOf(trip: TripSnapshot, transfer: TransferView?): List<TripPage> = buildList {
-    when (trip.kind) {
-        StepKind.Board -> if (transfer != null && transfer.ofThisStep) {
-            add(TripPage.Change)
-            add(TripPage.Depart)
-        } else {
-            add(TripPage.Depart)
-            if (transfer != null) add(TripPage.Change)
+/**
+ * The way on foot before ride [ride] of [trip] (the number of rides for the way to the
+ * destination), for the action page and the map (r37wlive): the way of the step of now where
+ * it is that one (with the live state of the phone), the change after the ride of now, else
+ * as the plan says. Null where there is no way, or nothing is known of it.
+ */
+private fun walkViewOf(trip: TripSnapshot, ride: Int): TransferView? {
+    val rides = ridesOf(trip)
+    val here = trip.planIndex.coerceAtLeast(0)
+    when {
+        trip.kind == StepKind.Board && ride == here -> transferOf(trip)?.takeIf { it.ofThisStep }?.let { return it }
+        trip.kind == StepKind.WalkToEnd && ride >= rides -> return transferOf(trip)
+        (trip.kind == StepKind.Board || trip.kind == StepKind.GetOff) && ride == here + 1 && ride < rides -> trip.next?.let { next ->
+            val walk = trip.walk.takeIf { trip.kind == StepKind.GetOff }
+            return TransferView(
+                next, next.walkMinutes, next.rating, next.spare, next.gap,
+                next.map ?: trip.plan.getOrNull(ride)?.mapBefore ?: walk?.toMap(), next.stop,
+                ofThisStep = false, atChange = true, samePlatform = next.samePlatform, cycling = next.cycling || walk?.cycling == true,
+            )
         }
-        StepKind.GetOff -> {
-            add(TripPage.Ride)
-            if (transfer != null) add(TripPage.Change)
+        trip.kind == StepKind.GetOff && ride == here + 1 && ride >= rides -> trip.walk?.let { walk ->
+            return TransferView(null, walk.minutes, null, null, null, trip.planMapEnd ?: walk.toMap(), trip.destination, ofThisStep = false, atChange = false, cycling = walk.cycling)
         }
-        StepKind.WalkToEnd -> if (transfer != null) add(TripPage.Change)
-        StepKind.Arrived -> Unit
     }
-    add(TripPage.Overview)
+    if (ride >= rides) {
+        if (trip.planWalkEnd <= 0 && trip.planMapEnd == null) return null
+        return TransferView(null, trip.planWalkEnd, null, null, null, trip.planMapEnd, trip.destination, ofThisStep = false, atChange = false, cycling = trip.planBikeEnd)
+    }
+    val planned = trip.plan.getOrNull(ride) ?: return null
+    if (planned.walkBefore <= 0 && planned.mapBefore == null && (ride == 0 || planned.rating == null)) return null
+    // The walk of a change as the phone counts it where it sent that (r43wwalk), as the change card of the next change.
+    val minutes = if (ride > 0) planned.changeWalk ?: planned.walkBefore else planned.walkBefore
+    val next = NextRide(
+        planned.line, planned.product, planned.direction, planned.from, planned.departurePlatform, planned.departure, minutes,
+        rating = planned.rating, spare = planned.spare, gap = planned.gap, map = planned.mapBefore, color = planned.color, cycling = planned.bikeBefore,
+    )
+    return TransferView(
+        next, minutes, planned.rating.takeIf { ride > 0 }, planned.spare, planned.gap, planned.mapBefore, planned.from,
+        ofThisStep = false, atChange = ride > 0, cycling = planned.bikeBefore,
+    )
 }
 
-/**
- * The page that fits the phase of [trip]: before the first ride the countdown, at a change
- * the change card, on board the progress line (the change card from the stop before a
- * change), on the walk to the end its card, once arrived the overview.
- */
-private fun desiredPage(trip: TripSnapshot, transfer: TransferView?): TripPage = when (trip.kind) {
-    StepKind.Board -> if (transfer != null && transfer.ofThisStep && transfer.atChange) TripPage.Change else TripPage.Depart
-    StepKind.GetOff -> if (trip.change && trip.alert && transfer != null) TripPage.Change else TripPage.Ride
-    StepKind.WalkToEnd -> if (transfer != null) TripPage.Change else TripPage.Overview
-    StepKind.Arrived -> TripPage.Overview
+/** A ride for the page on board (r37wlive): of the step of now on board or about to board, else as the plan says. */
+private data class RideView(
+    val line: String?,
+    val product: String,
+    val color: Long?,
+    val direction: String?,
+    val stops: List<RideStop>,
+    val stopsLeft: Int,
+    val place: String,
+    val time: Long,
+    val delayMinutes: Int,
+    val realtime: Boolean,
+    val estimated: Boolean,
+    val change: Boolean,
+)
+
+private fun rideViewOf(trip: TripSnapshot, ride: Int): RideView {
+    val here = trip.planIndex.coerceAtLeast(0)
+    val planned = trip.plan.getOrNull(ride)
+    val changeAfter = ride + 1 < ridesOf(trip)
+    return when {
+        trip.kind == StepKind.GetOff && ride == here -> RideView(
+            trip.line, trip.product, trip.color, trip.direction, trip.stops, trip.stopsLeft, trip.place, trip.time,
+            trip.delayMinutes, trip.realtime, trip.estimated, trip.change,
+        )
+        // Stepped into the train by hand before the phone says so: the ride of the step of now.
+        (trip.kind == StepKind.Board && ride == here) || planned == null -> RideView(
+            trip.line, trip.product, trip.color, trip.direction, trip.stops, -1,
+            trip.rideTo ?: planned?.to ?: trip.place, trip.rideArrival.takeIf { it > 0 } ?: planned?.arrival ?: trip.time,
+            0, false, false, trip.next != null || changeAfter,
+        )
+        else -> RideView(
+            planned.line, planned.product, planned.color, planned.direction, emptyList(), -1, planned.to, planned.arrival,
+            0, planned.live, false, changeAfter,
+        )
+    }
 }
 
 /** True while the watch shows the app in ambient mode (always-on) on the trip page. */
@@ -289,6 +393,29 @@ private fun LiveLine(liveAt: Long, active: Boolean) {
 }
 
 /**
+ * The freshness of the live times as a small dot (r30wear): green while fresh, grey once older
+ * than LiveAge's limit; read out as the line "Live · 25 s ago".
+ */
+@Composable
+private fun LiveDot(liveAt: Long, active: Boolean) {
+    val now = rememberNow(LiveAge.STEP_SECONDS * 1000, active)
+    val age = LiveAge.of(liveAt, now.value) ?: return
+    val spoken = when (age) {
+        LiveAge.JustNow -> stringResource(R.string.r6_live_just_now)
+        is LiveAge.Seconds -> stringResource(R.string.r6_live_seconds, age.seconds.toInt())
+        is LiveAge.Minutes -> stringResource(R.string.r6_live_minutes, age.minutes.toInt())
+        is LiveAge.Stale -> stringResource(R.string.r6_live_stale, age.minutes.toInt())
+    }
+    Box(
+        Modifier
+            .size(7.dp)
+            .clip(CircleShape)
+            .background(if (age is LiveAge.Stale) MaterialTheme.colorScheme.onSurfaceVariant else LIVE_GREEN)
+            .semantics { contentDescription = spoken },
+    )
+}
+
+/**
  * The position of the user for the map of a change while [enabled]: a fresh fix of the
  * watch (or the phone's position) every [OWN_POSITION_MILLIS]; null when there is none or
  * it is too old to point the right way.
@@ -332,14 +459,17 @@ private fun rememberOwnPosition(enabled: Boolean): State<Position?> {
 }
 
 /**
- * The followed trip as a companion of pages, switched by a horizontal swipe: the countdown
- * before departure, the progress on board, the change card with its map, and the overview
- * of the whole connection with "Missed it" and "End trip". The watch turns to the page that
- * fits when the phase changes; a swipe of the user holds the page for [HOLD_MILLIS].
- * "Missed it" plans again from where the user is to the same destination ([onReplan]).
+ * The followed trip as a companion of two pages, switched by a horizontal swipe (r37wlive):
+ * the action page, whose ring and lines follow the phase of the trip (to the stop, change,
+ * boarding, on board, walk to the end, arrived; its label steps one phase on by hand, see
+ * PhaseOverride), and the overview of the whole connection with "Plan B" at the end of its list
+ * and "End trip" as its edge button (r38wlive). A tap on a walk opens its map over the whole
+ * screen. The watch turns back to the action page when the phase changes; a swipe of the user
+ * holds the page for [HOLD_MILLIS]. A choice of Plan B plans again from where the user is to the
+ * same destination ([onReplan]).
  */
 @Composable
-fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit) {
+fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit, onRoute: () -> Unit = {}) {
     val context = LocalContext.current
     val trip by WatchStore.trip.collectAsState()
     val scope = rememberCoroutineScope()
@@ -371,7 +501,10 @@ fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit) {
     var celebrate by remember { mutableStateOf(false) }
     // Bad news on the way (platform changed, missed, cancelled, change broken): its own urgent pattern.
     val lastSeen = remember { arrayOfNulls<TripSnapshot>(1) }
+    // The platform the step of now had before its platform changed ("instead of", r30wear).
+    var platformFrom by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(trip) {
+        platformFrom = tripPlatformChange(lastSeen[0], trip, platformFrom)
         val told = moments.update(trip.tripKey, trip.active, trip.kind, trip.arrival, trip.started, System.currentTimeMillis())
         told.forEach { moment -> buzz(context, moment) }
         if (told.isEmpty() && urgentChange(lastSeen[0], trip)) playBuzz(context, TripBuzz.Urgent)
@@ -381,12 +514,13 @@ fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit) {
     // The colour of the last line of the trip, kept for the confetti once the trip is over.
     val lastLine = remember { longArrayOf(0L) }
     if (trip.active && trip.line != null) lastLine[0] = lineArgb(trip.line, trip.product, trip.color)
-    val confetti = listOfNotNull(
-        lastLine[0].takeIf { it != 0L }?.let { Color(it) },
-        CONFETTI_LIME,
-        CONFETTI_BLUE,
-        Color.White,
-    )
+    // r30wear: the confetti in the colours of every line ridden (kept once the trip is over).
+    val riddenLines = remember { arrayOf<List<Long>>(emptyList()) }
+    if (trip.active && trip.plan.isNotEmpty()) {
+        riddenLines[0] = trip.plan.map { lineArgb(it.line, it.product, it.color) }.distinct().take(CONFETTI_LINES)
+    }
+    val confetti = (riddenLines[0].ifEmpty { listOfNotNull(lastLine[0].takeIf { it != 0L }) }.map { Color(it) }) +
+        listOf(CONFETTI_LIME, CONFETTI_BLUE, Color.White)
     val celebration: @Composable () -> Unit = {
         ArrivalCelebration(
             play = celebrate,
@@ -397,126 +531,220 @@ fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit) {
         )
     }
     if (!trip.active) {
+        // The trip is over (r30wear): "Arrived", the route search for the next one, and Next Stop
+        // on the phone as the edge button.
+        val phone by WatchStore.phone.collectAsState()
+        val endedList = rememberScalingLazyListState(initialCenterItemIndex = 1)
         Box(modifier = Modifier.fillMaxSize()) {
-            ScreenScaffold { _ ->
-                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    ListHeader { Text(stringResource(R.string.your_trip)) }
-                    Note(stringResource(R.string.arrived))
+            ScreenScaffold(scrollInfoProvider = rememberTimeStays(endedList), scrollIndicator = { ScrollIndicator(endedList) }, edgeButton = { PhoneEdgeButton(phone) }) { contentPadding ->
+                // r37wear: no auto-centring above an edge button (Wear M3): the last item ends right above it, no gap.
+                ScalingLazyColumn(autoCentering = null, state = endedList, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
+                    item { ListHeader { Text(stringResource(R.string.your_trip)) } }
+                    item {
+                        Text(
+                            stringResource(R.string.arrived),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    item { WatchAction(stringResource(R.string.route_search), onClick = onRoute, icon = R.drawable.ic_route, primary = true) }
                 }
             }
             celebration()
         }
         return
     }
-    val transfer = remember(trip) { transferOf(trip) }
-    val pages = remember(trip, transfer) { pagesOf(trip, transfer) }
-    val desired = desiredPage(trip, transfer)
-    val pagesState = rememberUpdatedState(pages)
-    val desiredState = rememberUpdatedState(desired)
-    val pagerState = rememberPagerState(initialPage = pages.indexOf(desired).coerceAtLeast(0)) { pagesState.value.size }
+    // r37wlive: the phase of the action page, from the trip state and the clock (a new phase
+    // recomposes the screen, not every tick), and the manual step of its label on top.
+    val phaseClock = rememberNow(if (ambient) 60_000 else PHASE_CLOCK_MILLIS, true)
+    val tripState = rememberUpdatedState(trip)
+    val auto by remember { derivedStateOf { autoStageOf(tripState.value, phaseClock.value) } }
+    var phaseOverride by remember { mutableStateOf(PhaseOverride()) }
+    val tripId = trip.tripKey ?: trip.started.toString()
+    LaunchedEffect(auto, tripId) { phaseOverride = phaseOverride.settle(auto, tripId, System.currentTimeMillis()) }
+    // "Back" closes by itself after its time.
+    LaunchedEffect(phaseOverride.undoUntil) {
+        val wait = phaseOverride.undoUntil - System.currentTimeMillis()
+        if (phaseOverride.undoUntil > 0 && wait > 0) delay(wait)
+        phaseOverride = phaseOverride.settle(auto, tripId, System.currentTimeMillis())
+    }
+    val stage = phaseOverride.shown(auto)
+    val rides = ridesOf(trip)
+    val endWalk = trip.planWalkEnd > 0 || trip.planMapEnd != null || (trip.kind == StepKind.GetOff && !trip.change && trip.walk != null)
+    val next = nextStage(stage, rides, endWalk)
+    val pages = listOf(TripPage.Action, TripPage.Overview)
+    val pagerState = rememberPagerState(initialPage = 0) { pages.size }
     var holdUntil by remember { mutableLongStateOf(0L) }
-    var shown by remember { mutableStateOf(desired) }
-    var mapOpen by remember { mutableStateOf(false) }
+    // The way whose map is open over the pages (see walkViewOf), null for none.
+    var mapWalk by remember { mutableStateOf<Int?>(null) }
     // The rescue offer (its key) switched to or put aside on the watch: not shown again.
     var rescueDone by remember { mutableStateOf<String?>(null) }
+    // r38wlive: Plan B of the overview, its choices as the phone's (see watchPlanBItems), open over the pages.
+    var planBOpen by remember { mutableStateOf(false) }
+    // rv144watchplanb: the phone's Plan B of the next change on the overview, folded as the user left it
+    // (per change; else as the phone's setting has it), and the way whose page is open (its key).
+    val planBWays = planBShownOf(trip)
+    var planBFoldKept by remember { mutableStateOf<PlanBFold?>(null) }
+    val planBFold = planBWays?.let { planBFoldFor(planBFoldKept, it, trip.tripKey) }
+    var planBWayKey by remember { mutableStateOf<String?>(null) }
+    val planBWayOpen = planBWays?.way(planBWayKey)?.takeIf { !ambient }
+    val atChange = trip.kind == StepKind.Board && (trip.rating != null || trip.planIndex > 0)
+    val planB = watchPlanBItemsShown(trip.kind, stage.phase, stage.ride, rides, atChange, changeAhead = trip.change || trip.planIndex.coerceAtLeast(0) + 1 < rides)
     fun hold() {
         holdUntil = System.currentTimeMillis() + HOLD_MILLIS
-    }
-    // The page the user looks at, by its kind, so it stays when the pages around it change.
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }.collect { index -> pagesState.value.getOrNull(index)?.let { shown = it } }
     }
     // A swipe of the user holds the page.
     LaunchedEffect(pagerState) {
         pagerState.interactionSource.interactions.collect { if (it is DragInteraction.Start) hold() }
     }
-    // A new phase (or new pages): to the page that fits, unless the user swiped a moment ago.
-    LaunchedEffect(pages, desired) {
-        val held = System.currentTimeMillis() < holdUntil && shown in pages
-        val index = pages.indexOf(if (held) shown else desired)
-        if (index >= 0 && index != pagerState.currentPage && !pagerState.isScrollInProgress) {
-            if (held) pagerState.scrollToPage(index) else pagerState.animateScrollToPage(index)
-        }
+    // A new phase: to the action page, unless the user swiped a moment ago.
+    LaunchedEffect(stage) {
+        val held = System.currentTimeMillis() < holdUntil
+        if (!held && pagerState.currentPage != 0 && !pagerState.isScrollInProgress) pagerState.animateScrollToPage(0)
     }
-    // Once the hold is over: back to the page that fits.
+    // Once the hold is over: back to the action page.
     LaunchedEffect(holdUntil) {
         val wait = holdUntil - System.currentTimeMillis()
         if (wait <= 0) return@LaunchedEffect
         delay(wait)
-        val index = pagesState.value.indexOf(desiredState.value)
-        if (index >= 0 && index != pagerState.currentPage && !pagerState.isScrollInProgress) pagerState.animateScrollToPage(index)
+        if (pagerState.currentPage != 0 && !pagerState.isScrollInProgress) pagerState.animateScrollToPage(0)
     }
-    // The user's position for the map of a change, only while that map is on screen.
-    val mapShown = !ambient && transfer?.map != null &&
-        (mapOpen || pages.getOrNull(pagerState.currentPage) == TripPage.Change)
-    val own by rememberOwnPosition(mapShown)
-    fun toOverview() {
-        hold()
-        scope.launch { pagerState.animateScrollToPage(pagesState.value.lastIndex) }
+    val opened = mapWalk?.let { walkViewOf(trip, it) }?.takeIf { it.map != null }
+    // The user's position for the map of a way, only while that map is on screen.
+    val own by rememberOwnPosition(!ambient && opened != null)
+    val endTrip = {
+        LocalFollow.endEverywhere(context)
+        onEnded()
     }
     Box(modifier = Modifier.fillMaxSize()) {
         HorizontalPagerScaffold(
             pagerState = pagerState,
             pageIndicator = if (ambient) null else ({ HorizontalPageIndicator(pagerState) }),
-            // On the overview the EdgeButton takes the foot: the dots show while paging only (M3 guidance).
-            pageIndicatorAnimationSpec = if (pages.getOrNull(pagerState.currentPage) == TripPage.Overview) PagerScaffoldDefaults.FadeOutAnimationSpec else null,
+            // On the overview (and the arrival, r38wlive) the EdgeButton takes the foot: the dots show while paging only (M3 guidance).
+            pageIndicatorAnimationSpec = if (pages.getOrNull(pagerState.currentPage) == TripPage.Overview || (stage.phase == LivePhase.Arrived && !ambient)) PagerScaffoldDefaults.FadeOutAnimationSpec else null,
         ) {
-            // The crown scrolls the page of now (the list of the overview; the other pages fit the screen, #180), not the pager.
+            // The crown scrolls the page of now (the list of the overview; the action page fits the screen, #180), not the pager.
             HorizontalPager(state = pagerState, rotaryScrollableBehavior = null) { index ->
                 val page = pages.getOrNull(index) ?: TripPage.Overview
                 // The full map over the pages takes the crown; closing it hands it back (a new focus request).
-                val active = pagerState.currentPage == index && !mapOpen && (trip.rescue == null || trip.rescue?.key == rescueDone || ambient)
-                when (page) {
-                    TripPage.Depart -> DepartPage(trip, active, ambient)
-                    TripPage.Ride -> RidePage(trip, active, ambient)
-                    TripPage.Change -> transfer?.let { view ->
-                        ChangePage(trip, view, own, active, ambient, onOverview = ::toOverview, onMap = {
-                            hold()
-                            mapOpen = true
-                        })
+                val active = pagerState.currentPage == index && opened == null && !(planBOpen && !ambient) && planBWayOpen == null && (trip.rescue == null || trip.rescue?.key == rescueDone || ambient)
+                // rv117: each page named for the watch walkthrough (WatchUiTags).
+                Box(modifier = Modifier.fillMaxSize().testTag(if (page == TripPage.Action) WatchUiTags.TRIP_ACTION else WatchUiTags.TRIP_OVERVIEW)) {
+                    when (page) {
+                        TripPage.Action -> ActionPage(
+                            trip = trip,
+                            stage = stage,
+                            next = next,
+                            active = active,
+                            ambient = ambient,
+                            platformFrom = platformFrom,
+                            // r38wlive: "Back" for a moment after a manual step, in place of the label.
+                            undo = phaseOverride.undoOpen(System.currentTimeMillis()) && !ambient && opened == null,
+                            onUndo = { phaseOverride = phaseOverride.undo(System.currentTimeMillis()) },
+                            onAdvance = {
+                                hold()
+                                phaseOverride = phaseOverride.advance(auto, rides, endWalk, System.currentTimeMillis())
+                            },
+                            onMap = { ride ->
+                                hold()
+                                mapWalk = ride
+                            },
+                            onEnd = endTrip,
+                        )
+                        TripPage.Overview -> OverviewPage(
+                            trip = trip,
+                            active = active,
+                            ambient = ambient,
+                            planB = planB.isNotEmpty(),
+                            onInteract = ::hold,
+                            onPlanB = {
+                                hold()
+                                replanFailed = false
+                                planBOpen = true
+                            },
+                            onEnd = endTrip,
+                            onMap = { ride ->
+                                hold()
+                                mapWalk = ride
+                            },
+                            planBWays = planBWays,
+                            planBFold = planBFold,
+                            onPlanBToggle = {
+                                hold()
+                                planBFoldKept = planBFold?.toggled()
+                            },
+                            onPlanBWay = { way ->
+                                hold()
+                                planBWayKey = way.key
+                            },
+                        )
                     }
-                    TripPage.Overview -> OverviewPage(
-                        trip = trip,
-                        active = active,
-                        ambient = ambient,
-                        replanning = replanning,
-                        replanFailed = replanFailed,
-                        onInteract = ::hold,
-                        onMissed = { if (!replanning) replan() },
-                        onEnd = {
-                            LocalFollow.endEverywhere(context)
-                            onEnded()
-                        },
-                    )
                 }
             }
         }
-        // The map of the change over the whole screen, always with the latest state of the trip.
-        val opened = transfer?.takeIf { mapOpen && it.map != null }
+        // The map of a way over the whole screen, always with the latest state of the trip.
         if (opened != null) {
-            BackHandler { mapOpen = false }
+            BackHandler { mapWalk = null }
             FullMap(
                 view = opened,
                 own = own,
                 lineColor = opened.ride?.let { Color(lineArgb(it.line, it.product, it.color)) } ?: MaterialTheme.colorScheme.primary,
                 ambient = ambient,
-                onClose = { mapOpen = false },
+                onClose = { mapWalk = null },
             )
+        } else if (mapWalk != null) {
+            SideEffect { mapWalk = null }
+        }
+        // Plan B (r38wlive): its choices over the pages; each starts the new search from here.
+        if (planBOpen && planB.isNotEmpty() && !ambient && opened == null) {
+            BackHandler { planBOpen = false }
+            Box(modifier = Modifier.fillMaxSize().testTag(WatchUiTags.TRIP_PLAN_B_MENU)) {
+                PlanBMenu(
+                    items = planB,
+                    noun = rideNounOf(trip.product),
+                    replanning = replanning,
+                    failed = replanFailed,
+                    onPick = { if (!replanning) replan() },
+                )
+            }
+        } else if (planBOpen && planB.isEmpty()) {
+            SideEffect { planBOpen = false }
+        }
+        // rv144watchplanb: the page of a way of the phone's Plan B; "Diesen nehmen" asks the phone to switch the trip.
+        // It comes in and goes out softly (PlanBWayOverlay), at once with reduced motion.
+        PlanBWayOverlay(
+            way = planBWayOpen?.takeIf { opened == null },
+            onTake = { way ->
+                planBWayKey = null
+                planBFoldKept = planBFold?.copy(open = false)
+                hold()
+                val payload = PlanBWays.takePayload(way, trip.tripKey)
+                scope.launch { WatchStore.sendToPhone(context, Protocol.MSG_PLAN_B_TAKE, payload) }
+            },
+            onBack = { planBWayKey = null },
+        )
+        if (planBWayKey != null && planBWays?.way(planBWayKey) == null) {
+            // A newer state of the phone no longer has that way (taken, or Plan B gone): its page closes.
+            SideEffect { planBWayKey = null }
         }
         // The chosen change ahead broke by a delay: the phone's offer as a card over the pages,
         // until switched or put aside (each offer once).
-        val rescue = trip.rescue?.takeIf { trip.fromPhone && !ambient && !mapOpen && it.key != rescueDone }
+        val rescue = trip.rescue?.takeIf { trip.fromPhone && !ambient && opened == null && it.key != rescueDone }
         if (rescue != null) {
             BackHandler { rescueDone = rescue.key }
-            RescueCard(
-                offer = rescue,
-                onSwitch = {
-                    rescueDone = rescue.key
-                    hold()
-                    scope.launch { WatchStore.sendToPhone(context, Protocol.MSG_RESCUE_SWITCH, RescueOffer.switchPayload(rescue)) }
-                },
-                onLater = { rescueDone = rescue.key },
-            )
+            Box(modifier = Modifier.fillMaxSize().testTag(WatchUiTags.TRIP_RESCUE)) {
+                RescueCard(
+                    offer = rescue,
+                    onSwitch = {
+                        rescueDone = rescue.key
+                        hold()
+                        scope.launch { WatchStore.sendToPhone(context, Protocol.MSG_RESCUE_SWITCH, RescueOffer.switchPayload(rescue)) }
+                    },
+                    onLater = { rescueDone = rescue.key },
+                )
+            }
         }
         celebration()
     }
@@ -542,54 +770,46 @@ private fun pageBottom(contentPadding: PaddingValues): Dp = maxOf(contentPadding
 
 // How far the lines keep from the round edge: inside the ring of the depart and ride pages, and on the others.
 private val RING_PAGE_EDGE = 14.dp
+
+// How far a line with a stop's name shrinks before it ends in an ellipsis (r37wear).
+private const val STOP_LINE_MIN_SCALE = 0.85f
+
+// How far "Nächster: …" shrinks before it ends in an ellipsis (r38wlive: 0.85 still cut long names).
+private const val NEXT_STOP_MIN_SCALE = 0.72f
 private val PAGE_EDGE = 8.dp
 
 // The priorities of the lines of the trip pages where the screen is too small for all (#180):
 // the big number, platform or countdown always stays (FIT_MUST); then the label, the line,
 // the station, the arrival, the next stop; the extras go first.
+// r37wlive: the phase button at the top stays before everything but the big value.
+private const val PRIORITY_CHIP = 92
 private const val PRIORITY_LABEL = 90
 private const val PRIORITY_LINE = 85
 private const val PRIORITY_TARGET = 80
-private const val PRIORITY_STATION = 75
+// r58watch: where the ride to board goes, on the way to it: line and platform alone do not tell the
+// two ways of one platform apart, so it stays longer than where to board, the walk and where the change comes from.
+private const val PRIORITY_DIRECTION = PRIORITY_LINE - 1
 private const val PRIORITY_ARRIVAL = 70
-private const val PRIORITY_RATING = 68
-private const val PRIORITY_HINT = 66
 private const val PRIORITY_WALK = 64
-private const val PRIORITY_NEXT_STOP = 60
-private const val PRIORITY_SKETCH = 58
-private const val PRIORITY_MAP = 55
-private const val PRIORITY_LIVE = 50
-private const val PRIORITY_STOP_LINE = 40
-private const val PRIORITY_ACTION = 30
-private const val PRIORITY_SUN = 10
+private const val PRIORITY_BOARD_HINT = 63
+// r39whint: the car strip with "Eher Mitte" (one line) outranks the direction, the walk and the
+// time to set off: the overview always shows it, so the live page must not drop it first.
+private const val PRIORITY_BOARD_ROW = PRIORITY_TARGET + 1
 
-/**
- * The way on foot of a change: its minutes and metres as the phone sends them (the minutes of
- * the step, else those of the way drawn; the metres of the way drawn, else the straight line
- * between its ends). "Same platform" only where the phone says so; nothing where nothing is
- * known (never "no walk" for a change whose platforms lie apart).
- */
-@Composable
-private fun WalkLine(view: TransferView) {
-    val minutes = maxOf(view.walkMinutes, view.map?.minutes ?: 0)
-    val meters = view.map?.let { walkMeters(it) }?.takeIf { it >= MIN_WALK_METRES }
-    // A way by bike (the bike combo of the phone) says so instead of "on foot".
-    val cycling = view.cycling
-    val walk = when {
-        minutes > 0 && meters != null -> stringResource(if (cycling) R.string.cycle_distance else R.string.walk_distance, meters, minutes)
-        minutes > 0 -> stringResource(if (cycling) R.string.cycle_minutes else R.string.walk_on_foot, minutes)
-        meters != null -> stringResource(if (cycling) R.string.cycle_meters else R.string.walk_meters, meters)
-        else -> null
-    }
-    when {
-        walk != null -> Text("→ $walk", style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        view.atChange && view.samePlatform -> Text(
-            stringResource(R.string.same_platform),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
+// r45fb: where to board on the departure page, under the direction: it goes before the direction does.
+private const val PRIORITY_DEPART_BOARD = PRIORITY_TARGET - 1
+private const val PRIORITY_LEAVE = 62
+private const val PRIORITY_NEXT_STOP = 60
+// r38wlive: how tight a change is, on its own line under the label; what the number of the ride page counts.
+private const val PRIORITY_RATING = 91
+private const val PRIORITY_RIDE_CAPTION = 58
+
+// How far a phase label shrinks before it would end in an ellipsis (r38wlive: the words are short, so it hardly ever does).
+private const val PHASE_LABEL_MIN_SCALE = 0.8f
+private const val PRIORITY_LIVE = 50
+private const val PRIORITY_FROM = 45
+private const val PRIORITY_STOP_LINE = 40
+private const val PRIORITY_SUN = 10
 
 /** The metres of the way of [map]: as the phone measured the way drawn, else the straight line, to 10 m. */
 private fun walkMeters(map: ChangeMap): Int {
@@ -597,56 +817,6 @@ private fun walkMeters(map: ChangeMap): Int {
     val east = (map.toLongitude - map.fromLongitude) * METRES_PER_DEGREE * cos(Math.toRadians((map.fromLatitude + map.toLatitude) / 2))
     val north = (map.toLatitude - map.fromLatitude) * METRES_PER_DEGREE
     return ((sqrt(east * east + north * north) + 5) / 10).toInt() * 10
-}
-
-/** The small chip to the overview at the foot of a page. */
-@Composable
-private fun OverviewChip(onClick: () -> Unit) {
-    // As wide as the round screen is where it stands (FitColumn, #180).
-    SmallAction(text = stringResource(R.string.overview), onClick = onClick, icon = R.drawable.ic_route)
-}
-
-/** "Departs in 4 min", "in 45 s" in the last minute (with [seconds]), "now", or the clock time when it is far. */
-@Composable
-private fun departText(time: Long, now: Long, seconds: Boolean, clockShown: Boolean = watchShowsClock(time - now)): String {
-    val left = time - now
-    return when {
-        left <= 0 -> stringResource(R.string.depart_now)
-        left < 60_000 && seconds -> stringResource(R.string.depart_in_seconds, ((left + 999) / 1000).toInt())
-        // The last minute without seconds (ambient) is "now", as the phone's 0 full minutes.
-        left < 60_000 -> stringResource(R.string.depart_now)
-        // From an hour on the clock time, with a minute of hysteresis (#148b, as on the phone).
-        clockShown -> stringResource(R.string.depart_at, clock(time))
-        else -> stringResource(R.string.depart_in, watchMinutesLeft(left).toInt())
-    }
-}
-
-/** Only this text follows the ticking clock, not the page around it. */
-@Composable
-private fun CountdownText(time: Long, now: State<Long>, seconds: Boolean, waited: TripSnapshot? = null) {
-    // The clock time from an hour on; what it showed last decides at the boundary (#148b).
-    val clockShown = remember(time) { mutableStateOf(watchShowsClock(time - now.value)) }
-    val showClock = watchShowsClock(time - now.value, clockShown.value)
-    SideEffect { clockShown.value = showClock }
-    // A ride waited for at its stop (#184, as on the phone): "kommt jeden Moment", then "überfällig".
-    val (phase, late) = if (waited == null) WatchWaitPhase.Coming to 0L else waitPhaseOf(waited, now.value)
-    val line = waited?.line.orEmpty()
-    val text = when (phase) {
-        WatchWaitPhase.Coming -> departText(time, now.value, seconds, showClock)
-        WatchWaitPhase.AnyMoment -> stringResource(R.string.r6par_wait_any_moment, line)
-        WatchWaitPhase.Overdue -> stringResource(R.string.r6par_wait_overdue, line, late.toInt())
-    }
-    val counting = phase == WatchWaitPhase.Coming
-    // Each new value rolls in from below; in ambient mode (no seconds) it is simply there.
-    WatchSwap(target = text, ambient = !seconds, roll = true) { shown ->
-        Text(
-            text = shown,
-            style = if (counting) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = if (counting) 1 else 2,
-        )
-    }
 }
 
 /** "4 min", "now" (or the clock time when far) until [time], at [now]. */
@@ -660,197 +830,187 @@ private fun untilText(time: Long, now: Long): String {
     }
 }
 
-/** "4 min left", "now", or nothing when it is far, until [time] at [now]. */
-@Composable
-private fun remainingText(time: Long, now: Long): String {
-    val left = time - now
-    return when {
-        left < 60_000 -> stringResource(R.string.now)
-        watchShowsClock(left) -> ""
-        else -> stringResource(R.string.remaining_min, watchMinutesLeft(left).toInt())
-    }
-}
-
 /**
- * Before departure: a ring around the edge of the screen that empties until the departure
- * (green, amber in the last minute; none in ambient mode), the countdown, the line, platform
- * and direction, and where to board as a small train.
+ * Before departure (r30wear): the line badge with its platform chip at the top (red when the
+ * platform changed, [platformFrom] the one it had), the direction (or "Leave at 14:24" before a
+ * walk), where to board as the phone shows it right under it (the train and its text as one
+ * unit, r45fb), a small label over one big value in the middle ("Departs in" over "4'", see
+ * departShow), "instead of Gl. 1" under it after a change and the sunny side below. A ring along the edge with a
+ * gap for the time empties over the last minutes (green, amber in the last minute and while the
+ * ride is due any moment), on a dark track with an outline so it reads on any ground. At the
+ * moment of boarding the colour of the line fills the watch: small "now", big "Board", the ring
+ * white. Ambient: the same lines in white, the train as an outline, no sun, no ring. [ride] is
+ * the ride of the phase in the plan: where to board it as the overview has it (r39whint).
  */
 @Composable
-private fun DepartPage(trip: TripSnapshot, active: Boolean, ambient: Boolean) {
+private fun DepartPage(trip: TripSnapshot, ride: Int, active: Boolean, ambient: Boolean, platformFrom: String?, chip: @Composable (String) -> Unit) {
     val now = rememberNow(if (ambient) 60_000 else 1_000, active)
-    val lineColor = Color(lineArgb(trip.line, trip.product, trip.color))
-    val track = MaterialTheme.colorScheme.surfaceContainer
+    val argb = lineArgb(trip.line, trip.product, trip.color)
+    val lineColor = Color(argb)
+    val left = trip.time - now.value
+    val clockShown = remember(trip.time) { mutableStateOf(watchShowsClock(left)) }
+    val showClock = watchShowsClock(left, clockShown.value)
+    SideEffect { clockShown.value = showClock }
+    val (phase, late) = if (trip.waiting) waitPhaseOf(trip, now.value) else WatchWaitPhase.Coming to 0L
+    val show = departShow(left, phase, seconds = !ambient, clockShown = showClock, leave = trip.leave)
+    val moment = boardingMoment(show, ambient)
+    val ink = when {
+        ambient -> Color.White
+        moment -> Color(onLineArgb(argb))
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val soft = if (moment || ambient) ink else MaterialTheme.colorScheme.onSurfaceVariant
     // The ring drains smoothly between the ticks of the clock; in ambient mode nothing moves.
-    val ringTarget = ((trip.time - now.value).toFloat() / RING_WINDOW_MILLIS).coerceIn(0f, 1f)
+    val ringTarget = (left.toFloat() / RING_WINDOW_MILLIS).coerceIn(0f, 1f)
     val ring by animateFloatAsState(
         ringTarget,
         if (ambient || !rememberWatchAnimationsOn()) snap() else tween(1_000, easing = LinearEasing),
         label = "departRing",
     )
-    // The ring runs along the edge: no scroll indicator over it. The page fits the screen (#180).
-    // No scroll state for the scaffold: the time stays at the top (see TIME_TEXT_NOTE).
+    val ringColor = when {
+        moment -> Color.White
+        left <= 60_000 || show == DepartShow.AnyMoment || show == DepartShow.Overdue -> AMBER
+        else -> GREEN
+    }
     ScreenScaffold(scrollIndicator = null) { contentPadding ->
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (!ambient) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 6.dp.toPx()
-                    val inset = stroke / 2 + 2.dp.toPx()
-                    val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
-                    val topLeft = Offset(inset, inset)
-                    drawArc(track, startAngle = 0f, sweepAngle = 360f, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke))
-                    val left = trip.time - now.value
-                    val fraction = ring
-                    if (fraction > 0f) {
-                        drawArc(
-                            color = if (left <= 60_000) AMBER else GREEN,
-                            startAngle = -90f,
-                            sweepAngle = 360f * fraction,
-                            useCenter = false,
-                            topLeft = topLeft,
-                            size = arcSize,
-                            style = Stroke(stroke, cap = StrokeCap.Round),
-                        )
+        Box(
+            modifier = Modifier.fillMaxSize().then(if (moment) Modifier.background(lineColor) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                // Ambient (r37wlive): a thin outline of the part left, nothing moves.
+                if (ambient) drawPhaseRing(ring, Color.White, head = false, end = false, ambient = true) else drawPageRing(if (moment) 1f else ring, ringColor)
+            }
+            FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 24.dp, edge = RING_PAGE_EDGE, spacing = 2.dp) {
+                // The phase as a button: "Einsteigen ›" steps into the train (r37wlive).
+                FitLine(PRIORITY_CHIP) { chip(phaseWordText(PhaseWord.Board)) }
+                // The line and its platform: one unit at the top (r30wear).
+                val platform = platformText(trip.platform, trip.line, trip.product)
+                FitLine(PRIORITY_LINE) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LineBadge(trip.line, trip.product, color = trip.color)
+                        if (platform != null) PlatformChip(platform, changed = platformFrom != null, onLine = moment, ambient = ambient)
                     }
                 }
-            }
-            // Never scrolls (#180): what does not fit the screen goes, the least important first.
-            val sunLeft = trip.sunLeft.takeIf { !ambient }
-            val sunPlacement = remember { SunPlacement() }
-            FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 24.dp, edge = RING_PAGE_EDGE, spacing = 2.dp) {
-                FitLine(PRIORITY_STATION) {
-                    Text(
-                        trip.place,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                FitLine(PRIORITY_LINE) { LineBadge(trip.line, trip.product, color = trip.color) }
-                // Before the walk to the first ride the countdown runs to leaving, and says so.
+                // Before the walk to the first ride: when to leave, in place of the direction (90 > 80).
                 if (trip.leave) {
                     FitLine(PRIORITY_LABEL) {
-                        Text(stringResource(R.string.step_leave, clock(trip.time)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(R.string.r30wear_leave_at, clock(trip.time)), style = MaterialTheme.typography.labelMedium, color = if (moment || ambient) ink else Brand.BlueOnDark, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                } else {
+                    // r58watch: also beside a changed platform ("statt Gl. 1" ranks above it): the new platform needs its direction all the more.
+                    FitLine(PRIORITY_TARGET) { TowardsLine(trip.direction, ink) }
                 }
-                FitLine { CountdownText(trip.time, now, seconds = !ambient, waited = trip.takeIf { it.waiting }) }
-                // An arrow before the destination saves room; read out as "towards …".
-                val platform = platformText(trip.platform, trip.line, trip.product)
-                val where = listOfNotNull(platform, trip.direction?.let { stringResource(R.string.towards_arrow, it) }).joinToString(" · ")
-                val spokenWhere = listOfNotNull(platform, trip.direction?.let { stringResource(R.string.towards, it) }).joinToString(" · ")
-                if (where.isNotEmpty() || trip.delayMinutes > 0) {
-                    FitLine(PRIORITY_TARGET) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (where.isNotEmpty()) {
-                                Text(where, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = spokenWhere })
-                            }
-                            if (trip.delayMinutes > 0) {
-                                Text(" +${trip.delayMinutes}", style = MaterialTheme.typography.bodySmall, color = AMBER)
-                            }
-                        }
+                // Where to board (r37wlive): the train with the sun car beside it, "Mitte" after it.
+                // r39whint: from the one source of the overview (boardMarkOf: the step, else the plan).
+                // r45fb: right under the direction, as the phone's live trip has it under its line; it
+                // ranks just below the direction, so a tight round screen keeps the direction.
+                val mark = boardMarkOf(trip, ride)
+                val onLine = if (moment) Color(onLineArgb(argb)) else null
+                when (val board = boardLineOf(mark, trip.hint)) {
+                    is BoardLine.Strip -> FitLine(PRIORITY_DEPART_BOARD) { BoardRow(board.mark, trip.product, onLine ?: lineColor, ambient, ink = onLine) }
+                    // r45fb: the phone's words where no third came with them, one line, as high as the strip.
+                    is BoardLine.Words -> FitLine(PRIORITY_DEPART_BOARD) {
+                        Text(board.text, style = MaterialTheme.typography.labelMedium, color = soft, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                    null -> Unit
                 }
-                val board = boardPartOf(trip)
-                if (board != null) {
-                    FitLine(PRIORITY_SKETCH, Modifier.padding(top = 3.dp)) {
-                        TrainSketch(part = board.first, estimated = board.second, product = trip.product, lineColor = lineColor, ambient = ambient)
-                    }
-                    FitLine(PRIORITY_HINT) {
-                        HintWithSun(
-                            stringResource(boardLabel(board.first, board.second)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (board.second) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                            sunLeft = sunLeft,
-                            placement = sunPlacement,
-                        )
-                    }
-                } else if (trip.hint != null) {
-                    FitLine(PRIORITY_HINT) {
-                        HintWithSun(
-                            trip.hint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            sunLeft = sunLeft,
-                            placement = sunPlacement,
+                // The countdown: never goes (FitColumn's must); the plain minutes without their label (r37wlive).
+                FitLine { DepartCountdown(trip, show, left, late, ink, soft, ambient, labelled = false) }
+                if (platformFrom != null && platform != null) {
+                    FitLine(PRIORITY_TARGET + 2) {
+                        Text(
+                            stringResource(R.string.r30wear_platform_instead, platformText(platformFrom, trip.line, trip.product) ?: platformFrom),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (moment || ambient) ink else Brand.Late,
+                            maxLines = 1,
                         )
                     }
                 }
-                // The sun on a short line of its own where it does not fit after the hint (or there
-                // is none); the first line to go where the page is full.
-                FitLine(PRIORITY_SUN) { SunLine(sunLeft, sunPlacement, alone = board == null && trip.hint == null) }
+                mark?.sunLeft?.let { sunLeft -> FitLine(PRIORITY_SUN) { SunWords(sunLeft, soft) } }
             }
         }
     }
-}
-
-/** Whether the sun of the boarding page stands after the hint (true) or wants a line of its own. */
-private class SunPlacement {
-    var inline by mutableStateOf(true)
 }
 
 /**
- * The boarding hint ("Mitte einsteigen") with the sunny side after it (#176), tiny and in the
- * secondary colour: "Mitte einsteigen  [sun] li" on one line where both fit (measured), else
- * the hint alone and [placement] tells [SunLine] to show the sun below, where the page has
- * room (#180). [sunLeft] null (no clear side, no sun, ambient mode): the hint alone.
+ * Where a ride goes on one line ("→ Wittenau", r58watch): the name as shown, else short (see
+ * stopNameWordings: no "S+U", "Hbf"), else a little smaller, and only then with an ellipsis at
+ * its end; never a second line. An arrow before the destination saves room; read out as
+ * "towards ...". Nothing (and no room) where the phone sent no direction.
  */
 @Composable
-private fun HintWithSun(text: String, style: TextStyle, color: Color, sunLeft: Boolean?, placement: SunPlacement) {
-    if (sunLeft == null) {
-        Text(text, style = style, color = color, textAlign = TextAlign.Center)
-        return
-    }
-    Layout(
-        content = {
-            Text(text, style = style, color = color, textAlign = TextAlign.Center)
-            SunSideMark(sunLeft, MaterialTheme.typography.labelSmall)
-        },
-    ) { measurables, constraints ->
-        val loose = constraints.copy(minWidth = 0, minHeight = 0)
-        val sun = measurables[1].measure(loose)
-        val gap = SUN_GAP.roundToPx()
-        val textWidth = measurables[0].maxIntrinsicWidth(loose.maxHeight).toFloat()
-        val inline = constraints.hasBoundedWidth && fitsOnOneLine(listOf(textWidth, sun.width.toFloat()), gap.toFloat(), constraints.maxWidth.toFloat())
-        if (placement.inline != inline) placement.inline = inline
-        if (inline) {
-            val hint = measurables[0].measure(loose.copy(maxWidth = (constraints.maxWidth - sun.width - gap).coerceAtLeast(0)))
-            val height = maxOf(hint.height, sun.height)
-            layout(hint.width + gap + sun.width, height) {
-                hint.place(0, (height - hint.height) / 2)
-                sun.place(hint.width + gap, (height - sun.height) / 2)
-            }
-        } else {
-            val hint = measurables[0].measure(loose)
-            layout(hint.width, hint.height) { hint.place(0, 0) }
-        }
-    }
+private fun TowardsLine(direction: String?, color: Color) {
+    val wordings = towardsWordings(direction)
+    if (wordings.isEmpty()) return
+    val spoken = stringResource(R.string.towards, wordings.first())
+    FittingText(
+        wordings.map { stringResource(R.string.towards_arrow, it) },
+        style = MaterialTheme.typography.bodySmall,
+        color = color,
+        minScale = STOP_LINE_MIN_SCALE,
+        modifier = Modifier.semantics { contentDescription = spoken },
+    )
 }
 
-/** The sun of the boarding page on a line of its own: where it did not fit after the hint, or [alone] without one. */
+/**
+ * The middle of the depart page: a small label over one big value (see departShow): "Departs
+ * in" over "4'" (with "· +3" in amber after the label when late), "now" over "Board", "S1 due"
+ * over "any moment", "overdue" over "+2'" in red. The value rolls in when it changes; simply
+ * there in ambient.
+ */
 @Composable
-private fun SunLine(sunLeft: Boolean?, placement: SunPlacement, alone: Boolean) {
-    if (sunLeft == null) return
-    Layout(content = { SunSideMark(sunLeft, MaterialTheme.typography.labelSmall) }) { measurables, constraints ->
-        if (!alone && placement.inline) {
-            layout(0, 0) {}
-        } else {
-            val mark = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
-            layout(mark.width, mark.height) { mark.place(0, 0) }
+private fun DepartCountdown(trip: TripSnapshot, show: DepartShow, left: Long, late: Long, ink: Color, soft: Color, ambient: Boolean, labelled: Boolean = true) {
+    val line = trip.line.orEmpty()
+    val label = when (show) {
+        DepartShow.Minutes, DepartShow.Seconds -> stringResource(R.string.r30wear_departs_in_label)
+        DepartShow.Clock -> stringResource(R.string.r30wear_departs_at_label)
+        DepartShow.BoardNow, DepartShow.LeaveNow -> stringResource(R.string.now)
+        DepartShow.AnyMoment -> stringResource(R.string.r30wear_line_due, line)
+        DepartShow.Overdue -> stringResource(R.string.r30wear_overdue)
+    }
+    val value = when (show) {
+        DepartShow.Minutes -> stringResource(R.string.in_min, watchMinutesLeft(left).toInt())
+        DepartShow.Seconds -> stringResource(R.string.r30wear_seconds, ((left + 999) / 1000).toInt())
+        DepartShow.Clock -> clock(trip.time)
+        DepartShow.BoardNow -> stringResource(R.string.r30wear_board)
+        DepartShow.LeaveNow -> stringResource(R.string.r30wear_leave)
+        DepartShow.AnyMoment -> stringResource(R.string.r30wear_any_moment)
+        DepartShow.Overdue -> stringResource(R.string.delay_plus, late.toInt()) + "\u2032"
+    }
+    val big = show == DepartShow.Minutes || show == DepartShow.Seconds || show == DepartShow.Clock || show == DepartShow.Overdue
+    // r37wlive: the minutes alone where they say it all ("2′" under "Einsteigen"), read out with their label.
+    val plain = !labelled && (show == DepartShow.Minutes || show == DepartShow.Seconds) && trip.delayMinutes <= 0
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics(mergeDescendants = true) { if (plain) contentDescription = "$label $value" }) {
+        if (!plain) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = soft, maxLines = 1)
+            if (trip.delayMinutes > 0 && show != DepartShow.Overdue) {
+                Text(" · " + stringResource(R.string.delay_plus, trip.delayMinutes), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = if (ambient) ink else AMBER, maxLines = 1)
+            }
+        }
+        WatchSwap(target = value, ambient = ambient, roll = true) { shown ->
+            PrimeText(
+                text = shown,
+                style = if (big) MaterialTheme.typography.numeralMedium else MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (show == DepartShow.Overdue && !ambient) Brand.Late else ink,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
         }
     }
 }
 
 /** The sunny side as a small car with the sun beside it: the side the sun shines in, in the direction of travel; read out in full. */
 @Composable
-private fun SunSideMark(sunLeft: Boolean, style: TextStyle) {
+private fun SunSideMark(sunLeft: Boolean, ink: Color? = null, ambient: Boolean = false, height: Dp = SUN_ICON) {
     val spoken = stringResource(if (sunLeft) R.string.r6w2_sun_left_spoken else R.string.r6w2_sun_right_spoken)
-    val tone = MaterialTheme.colorScheme.onSurfaceVariant
+    val tone = ink ?: MaterialTheme.colorScheme.onSurfaceVariant
     // It arrives with a short fade and a small grow (once, also when the side changes), since it
     // often comes a few seconds after the page (the phone fetches the weather meanwhile). Only
     // the drawing layer animates; the measured layout of the page stays as it is.
-    val animate = rememberWatchAnimationsOn()
+    val animate = rememberWatchAnimationsOn() && !ambient
     val shown = remember(sunLeft) { Animatable(if (animate) 0f else 1f) }
     LaunchedEffect(sunLeft, animate) {
         if (animate) shown.animateTo(1f, tween(SUN_APPEAR_MILLIS)) else shown.snapTo(1f)
@@ -866,33 +1026,28 @@ private fun SunSideMark(sunLeft: Boolean, style: TextStyle) {
             }
             .clearAndSetSemantics { contentDescription = spoken },
     ) {
-        // The car seen from above with the sun on its side, as on the phone (#269).
-        SunWagonMark(left = sunLeft, height = SUN_ICON, ink = tone)
+        // The car seen from above with the sun on its side, as on the phone (#269); the sun as a ring in ambient.
+        SunWagonMark(left = sunLeft, height = height, ink = if (ambient) Color.White else tone, ambient = ambient)
     }
 }
 
 // The sun of the boarding hint: its size, the room between it and its "li", and before it.
-private val SUN_ICON = 12.dp
+private val SUN_ICON = 16.dp
 private val SUN_GAP = 8.dp
 private const val SUN_APPEAR_MILLIS = 450
 
-/**
- * The third of the train to board in, 0 rear, 1 middle, 2 front, and whether it is an
- * estimate: as the phone sends it, else read from its hint text (an older phone app).
- */
-private fun boardPartOf(trip: TripSnapshot): Pair<Int, Boolean>? {
-    if (trip.kind != StepKind.Board) return null
-    if (trip.boardPart in 0..2) return trip.boardPart to trip.boardEstimated
-    val hint = trip.hint?.lowercase() ?: return null
-    val estimated = "eher" in hint || "towards" in hint || "around" in hint
-    val part = when {
-        "vorne" in hint || "front" in hint -> 2
-        "hinten" in hint || "rear" in hint -> 0
-        "mitte" in hint || "middle" in hint -> 1
-        else -> return null
-    }
-    return part to estimated
-}
+/** A short word of where to board (r38wlive, see boardHintWords). */
+@Composable
+private fun boardWordText(word: BoardWord): String = stringResource(
+    when (word) {
+        BoardWord.Rear -> R.string.r37wear_board_rear_short
+        BoardWord.RearEstimated -> R.string.r37wear_board_rear_estimated_short
+        BoardWord.Middle -> R.string.r37wear_board_middle_short
+        BoardWord.MiddleEstimated -> R.string.r37wear_board_middle_estimated_short
+        BoardWord.Front -> R.string.r37wear_board_front_short
+        BoardWord.FrontEstimated -> R.string.r37wear_board_front_estimated_short
+    },
+)
 
 private fun boardLabel(part: Int, estimated: Boolean): Int = when (part) {
     0 -> if (estimated) R.string.board_rear_estimated else R.string.board_rear
@@ -909,13 +1064,14 @@ private fun boardLabel(part: Int, estimated: Boolean): Int = when (part) {
  * outlines and white only.
  */
 @Composable
-private fun TrainSketch(part: Int, estimated: Boolean, product: String, lineColor: Color, ambient: Boolean) {
+private fun TrainSketch(part: Int, estimated: Boolean, product: String, lineColor: Color, ambient: Boolean, width: Dp = 64.dp, height: Dp = 16.dp) {
     val body = MaterialTheme.colorScheme.surfaceContainerHigh
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
     val cars = if (product == "suburban") 4 else 3
-    Canvas(modifier = Modifier.width(96.dp).height(18.dp)) {
-        val arrowWidth = 7.dp.toPx()
-        val arrowGap = 4.dp.toPx()
+    // The phone's TrainGraphic (r30wear): 64 x 16, no arrow, the round front shows the way.
+    Canvas(modifier = Modifier.width(width).height(height)) {
+        val arrowWidth = 0f
+        val arrowGap = 0f
         val top = 2.dp.toPx()
         val bottom = size.height - 2.dp.toPx()
         val height = bottom - top
@@ -961,15 +1117,6 @@ private fun TrainSketch(part: Int, estimated: Boolean, product: String, lineColo
             }
         }
         if (ambient) drawPath(shape, Color.White, style = Stroke(1.dp.toPx()))
-        // The direction of travel: a small rounded chevron ahead of the front.
-        val mid = size.height / 2f
-        val tipX = size.width - 1.dp.toPx()
-        val chevron = Path().apply {
-            moveTo(tipX - arrowWidth + 1.dp.toPx(), mid - height / 3f)
-            lineTo(tipX, mid)
-            lineTo(tipX - arrowWidth + 1.dp.toPx(), mid + height / 3f)
-        }
-        drawPath(chevron, if (ambient) Color.White else ink, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 
@@ -984,14 +1131,14 @@ private fun TrainSketch(part: Int, estimated: Boolean, product: String, lineColo
  * page, so it never comes twice.
  */
 @Composable
-private fun RidePage(trip: TripSnapshot, active: Boolean, ambient: Boolean) {
+private fun RidePage(trip: TripSnapshot, ride: RideView, active: Boolean, ambient: Boolean, chip: @Composable (String) -> Unit) {
     val now = rememberNow(if (ambient) 60_000 else 10_000, active)
-    val lineColor = Color(lineArgb(trip.line, trip.product, trip.color))
-    val stops = trip.stops
+    val lineColor = Color(lineArgb(ride.line, ride.product, ride.color))
+    val stops = ride.stops
     val times = remember(stops) { stops.map { it.time } }
     val current = currentStop(stops, now.value)
     // The stops left: as the phone counts them, else from the times of the stops.
-    val left = ridingStopsLeft(trip.stopsLeft, times, now.value)
+    val left = ridingStopsLeft(ride.stopsLeft, times, now.value)
     val progress = rideProgress(times, now.value)
     val animationsOn = rememberWatchAnimationsOn()
     // The ring moves on smoothly between the ticks of the clock; in ambient mode it jumps.
@@ -1001,7 +1148,8 @@ private fun RidePage(trip: TripSnapshot, active: Boolean, ambient: Boolean) {
         label = "rideRing",
     )
     val round = LocalConfiguration.current.isScreenRound
-    val track = MaterialTheme.colorScheme.surfaceContainer
+    // A dark track with a light edge (r30wear): the ring reads on any ground.
+    val track = RING_TRACK
     val ground = MaterialTheme.colorScheme.background
     val tick = MaterialTheme.colorScheme.onSurfaceVariant
     // The ring runs along the edge: no scroll indicator over it. The page fits the screen (#180).
@@ -1013,7 +1161,7 @@ private fun RidePage(trip: TripSnapshot, active: Boolean, ambient: Boolean) {
                     val stroke = RIDE_RING_STROKE.toPx()
                     // On a round screen just inside the edge; on a square one a bar above the page indicator.
                     val inset = if (round) stroke / 2 + RIDE_RING_EDGE.toPx() else BOTTOM_CLEARANCE.toPx() + stroke
-                    drawRideWay(shown, stops.size, lineColor, track, ground, tick, stroke, inset, round, ambient)
+                    drawRideWay(shown, stops.size, lineColor, track, ground, tick, stroke, inset, round, ambient, outline = RING_OUTLINE)
                 }
             }
             // Never scrolls (#180): number > label > station > arrival > next stop; what does not
@@ -1021,109 +1169,113 @@ private fun RidePage(trip: TripSnapshot, active: Boolean, ambient: Boolean) {
             FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 26.dp, edge = RING_PAGE_EDGE, spacing = 2.dp) {
                 FitLine(PRIORITY_LINE) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        LineBadge(trip.line, trip.product, color = trip.color)
-                        trip.direction?.let {
+                        LineBadge(ride.line, ride.product, color = ride.color)
+                        ride.direction?.let {
                             Spacer(Modifier.width(4.dp))
                             val spoken = stringResource(R.string.towards, it)
-                            Text(stringResource(R.string.towards_arrow, it), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = spoken })
+                            FittingText(
+                                stopNameWordings(it).map { name -> stringResource(R.string.towards_arrow, name) },
+                                style = MaterialTheme.typography.labelSmall,
+                                minScale = STOP_LINE_MIN_SCALE,
+                                modifier = Modifier.weight(1f, fill = false).semantics { contentDescription = spoken },
+                            )
                         }
                     }
                 }
+                // r30wear: a small label with one big value, calm, as on the depart page; r37wlive:
+                // the label is the phase button ("An Bord ›" steps off the train).
+                val longHop = left == 1 && !getOffSoon(ride.time, now.value)
+                // r38wlive: the label is the short phase ("An Bord ›"), what the number counts a small caption.
+                // From an hour on the value of a long hop is the clock time, the caption "Aussteigen um" (r38rwatch).
+                val atClock = longHop && watchCountdownMinutes(ride.time, now.value) == null
+                val (captionOf, captionBelow) = rideCaptionOf(left, longHop, ride.change, atClock)
+                val caption = stringResource(
+                    when (captionOf) {
+                        RideCaption.StopsToChange -> R.string.r6w2_stops_to_change
+                        RideCaption.StopsToEnd -> R.string.r6w2_stops_to_end
+                        RideCaption.ChangeIn -> R.string.r30wear_change_in
+                        RideCaption.GetOffIn -> R.string.r30wear_get_off_in
+                        RideCaption.ChangeAt -> R.string.r38rwatch_change_at
+                        RideCaption.GetOffAt -> R.string.r38rwatch_get_off_at
+                        RideCaption.NextStation -> R.string.r30wear_next_station
+                    },
+                )
+                val captionLine: @Composable () -> Unit = {
+                    // Over the value it says what the value is ("Aussteigen in"): it stays as long as the label.
+                    FitLine(if (captionBelow) PRIORITY_RIDE_CAPTION else PRIORITY_LABEL) {
+                        FittingText(listOf(caption), style = MaterialTheme.typography.labelSmall, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, minScale = PHASE_LABEL_MIN_SCALE)
+                    }
+                }
+                FitLine(PRIORITY_CHIP) { chip(phaseWordText(PhaseWord.OnBoard)) }
+                if (!captionBelow) captionLine()
                 if (left > 1) {
                     FitLine {
                         // Each stop passed rolls the number down (simply there in ambient mode).
                         WatchSwap(target = left, ambient = ambient, roll = true) { count ->
-                            Text("$count", style = MaterialTheme.typography.numeralMedium, maxLines = 1)
+                            Text("$count", style = MaterialTheme.typography.numeralMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         }
                     }
-                    FitLine(PRIORITY_LABEL) {
-                        // One short line: the station below says where (#180).
-                        Text(
-                            stringResource(if (trip.change) R.string.r6w2_stops_to_change else R.string.r6w2_stops_to_end),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else if (left == 1 && !getOffSoon(trip.time, now.value)) {
+                } else if (longHop) {
+                    // A long last hop: "Get off in" over the time left.
                     FitLine {
-                        // A long last hop: the time left, "next stop" only in the last minutes.
-                        Text(
-                            stringResource(
-                                if (trip.change) R.string.change_in_at else R.string.get_off_in_at,
-                                minutesLabel(trip.time),
-                                clock(trip.time),
-                            ),
-                            style = MaterialTheme.typography.titleSmall,
-                            textAlign = TextAlign.Center,
-                        )
+                        PrimeText(hopText(ride.time, now.value), style = MaterialTheme.typography.numeralSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                     }
                 } else if (left == 1) {
                     FitLine {
                         Text(
-                            stringResource(if (trip.change) R.string.next_stop_change else R.string.next_stop_get_off),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (ambient) Color.White else MaterialTheme.colorScheme.primary,
+                            stringResource(if (ride.change) R.string.r30wear_change_word else R.string.r30wear_get_off_word),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (ambient) Color.White else Brand.BlueOnDark,
                             textAlign = TextAlign.Center,
+                            maxLines = 1,
                         )
                     }
                 }
-                FitLine(PRIORITY_TARGET) {
-                    // The station alone, on one line: the line above says change or get off (#180).
-                    val spoken = stringResource(if (trip.change) R.string.ride_change_at else R.string.ride_get_off_at, trip.place)
-                    Text(
-                        trip.place,
-                        style = MaterialTheme.typography.titleSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { contentDescription = spoken },
-                    )
+                if (captionBelow) captionLine()
+                // The next stop by name, while it is not the one to get off at (r37wlive: "Nächster: Moritzplatz").
+                stops.getOrNull(current + 1)?.takeIf { current + 1 < stops.lastIndex && it.name.isNotBlank() }?.let {
+                    // r38wlive: the compact name ("Musterstr.", no "S+U"), shrinking further before it ends in "…".
+                    val spokenNext = stringResource(R.string.r37wlive_next_short, it.name)
+                    FitLine(PRIORITY_NEXT_STOP) {
+                        FittingText(
+                            listOf(stringResource(R.string.r37wlive_next_short, compactStopName(it.name))),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface,
+                            minScale = NEXT_STOP_MIN_SCALE,
+                            modifier = Modifier.semantics { contentDescription = spokenNext },
+                        )
+                    }
                 }
-                // "Live · vor 25 s": how fresh the times are; ticks in 5 s steps, only while on screen and not ambient.
-                if (!ambient && trip.fromPhone && trip.realtime) FitLine(PRIORITY_LIVE) { LiveLine(trip.liveAt, active) }
-                val remaining = remainingText(trip.time, now.value)
+                // "an 18:58 · Hermannstr.": when and where to get off, in one line (r37wlive).
+                val spoken = stringResource(if (ride.change) R.string.ride_change_at else R.string.ride_get_off_at, ride.place)
                 FitLine(PRIORITY_ARRIVAL) {
-                    // A new minute cross-fades in (not in ambient mode).
+                  Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = spoken }) {
+                    // Live as a dot before the arrival (r30wear): green while fresh, grey when old.
+                    if (!ambient && trip.fromPhone && ride.realtime) {
+                        LiveDot(trip.liveAt, active)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     // The arrival as the phone's delay setting says (#227b): coloured by live data.
                     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-                    WatchSwap(
-                        target = shownTimesText(
-                            if (remaining.isEmpty()) stringResource(R.string.arrive_clock, "\u0000") else stringResource(R.string.arrive_left, "\u0000", remaining),
-                            rememberDelayDisplay(),
-                            listOf(Triple(trip.time, trip.delayMinutes.toLong(), trip.realtime)),
-                            muted,
-                            muted,
-                            estimated = trip.estimated,
-                            about = stringResource(R.string.r9last_estimated_prefix),
-                        ),
-                        ambient = ambient,
-                    ) { arrive ->
-                        Text(
+                    val display = rememberDelayDisplay()
+                    val about = stringResource(R.string.r9last_estimated_prefix)
+                    val arrival = listOf(Triple(ride.time, ride.delayMinutes.toLong(), ride.realtime))
+                    val clockOnly = shownTimesText(stringResource(R.string.arrive_clock, "\u0000"), display, arrival, muted, muted, estimated = ride.estimated, about = about)
+                    val wordings = stopNameWordings(ride.place).map { name ->
+                        shownTimesText(stringResource(R.string.r37wlive_arrive_at_place, "\u0000", name), display, arrival, muted, muted, estimated = ride.estimated, about = about)
+                    } + clockOnly
+                    WatchSwap(target = wordings, ambient = ambient) { arrive ->
+                        FittingAnnotatedText(
                             arrive,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                  }
                 }
-                // The next stop by name, while it is not the one to get off at.
-                stops.getOrNull(current + 1)?.takeIf { current + 1 < stops.lastIndex && it.name.isNotBlank() }?.let {
-                    FitLine(PRIORITY_NEXT_STOP) {
-                        Text(
-                            stringResource(R.string.next_stop_name, it.name),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                // "Live · vor 25 s": how fresh the times are; ticks in 5 s steps, only while on screen and not ambient.
+                if (!ambient && trip.fromPhone && ride.realtime) FitLine(PRIORITY_LIVE) { LiveLine(trip.liveAt, active) }
                 // The line of stops of before, only where the ring does not dot the stops itself
                 // (no ring: a ride sent without times; ambient mode; a ride too long to dot).
                 val ringDotsStops = progress != null && !ambient && stops.size in 3..RING_MAX_STOP_TICKS
@@ -1223,177 +1375,576 @@ private fun StopLine(stops: List<RideStop>, now: State<Long>, lineColor: Color, 
 }
 
 /**
- * The change card: the ride to catch with its time, big where it leaves (platform or stop
- * position), the minutes on foot, how tight it is with the minutes to spare, and a small map
- * of the way, which a tap opens over the whole screen.
+ * The action page of the live trip (r37wlive): one page for every phase, with a ring along the
+ * edge that changes with it and the phase as a button at the top ([next] the phase it steps to,
+ * see LivePhase). A new phase cross-fades in (not in ambient mode, nor with animations off).
+ * The walk of a phase opens its map ([onMap] with the ride the walk leads to); "Fertig" at the
+ * arrival ends the trip ([onEnd]).
  */
 @Composable
-private fun ChangePage(
+private fun ActionPage(
     trip: TripSnapshot,
-    view: TransferView,
-    own: Position?,
+    stage: LiveStage,
+    next: LiveStage?,
     active: Boolean,
     ambient: Boolean,
-    onOverview: () -> Unit,
-    onMap: () -> Unit,
+    platformFrom: String?,
+    undo: Boolean,
+    onUndo: () -> Unit,
+    onAdvance: () -> Unit,
+    onMap: (Int) -> Unit,
+    onEnd: () -> Unit,
 ) {
-    val now = rememberNow(if (ambient) 60_000 else 10_000, active)
-    val ride = view.ride
-    val lineColor = ride?.let { Color(lineArgb(it.line, it.product, it.color)) } ?: MaterialTheme.colorScheme.primary
-    // No scroll state for the scaffold: the time stays at the top (see TIME_TEXT_NOTE); the page fits the screen (#180).
-    ScreenScaffold(scrollIndicator = null) { contentPadding ->
-        // Never scrolls (#180): the platform (or the place) first, the overview button the first
-        // to go where the page is full (the overview is also a swipe away).
-        FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 22.dp, edge = PAGE_EDGE, spacing = 3.dp) {
-            FitLine(PRIORITY_LABEL) {
-                Text(
-                    stringResource(
-                        when {
-                            ride == null -> R.string.to_destination
-                            !view.ofThisStep -> R.string.then_label
-                            view.atChange -> R.string.change_label
-                            else -> R.string.to_first_stop
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                )
-            }
-            if (ride != null) {
-                FitLine(PRIORITY_LINE) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LineBadge(ride.line, ride.product, color = ride.color)
-                        Spacer(Modifier.width(6.dp))
-                        // A new minute cross-fades in (not in ambient mode).
-                        WatchSwap(target = stringResource(R.string.departs_at, clock(ride.time), untilText(ride.time, now.value)), ambient = ambient) { departs ->
-                            Text(
-                                departs,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                val platform = platformText(ride.platform, ride.line, ride.product)
-                FitLine {
-                    Text(
-                        platform ?: ride.stop,
-                        style = if (platform != null) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = if (platform != null) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (platform != null && ride.stop.isNotBlank()) {
-                    FitLine(PRIORITY_TARGET) {
-                        Text(ride.stop, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            } else {
-                FitLine {
-                    Text(
-                        view.toName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                FitLine(PRIORITY_ARRIVAL) {
-                    Text(stringResource(R.string.arrival_at, clock(trip.arrival)), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+    WatchSwap(target = stage, ambient = ambient, modifier = Modifier.fillMaxSize()) { shown ->
+        val chip: @Composable (String) -> Unit = { label ->
+            // r38wlive: for UNDO_MILLIS after a manual step the label is "‹ Zurück" (the toast at the
+            // foot covered the big value and the round edge); then the phase again, cross-faded.
+            WatchSwap(target = undo && shown == stage, ambient = ambient) { back ->
+                if (back) {
+                    UndoChip(onUndo)
+                } else {
+                    PhaseChip(label, nextName = next?.takeIf { shown == stage }?.let { phaseName(it) }, ambient = ambient, onClick = onAdvance)
                 }
             }
-            FitLine(PRIORITY_WALK) { WalkLine(view) }
-            view.rating?.let { rating ->
-                FitLine(PRIORITY_RATING) {
-                    Text(
-                        ratingText(rating, view.spare, view.gap),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (ambient) Color.White else ratingColor(rating),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            // On the way to the ride of this step: where to board it, in short (the boarding page
-            // shows the train); left out before the map where the page is full.
-            if (view.ofThisStep && trip.kind == StepKind.Board) {
-                val board = boardPartOf(trip)
-                val boardText = board?.let { stringResource(boardLabel(it.first, it.second)) } ?: trip.hint
-                if (boardText != null) {
-                    FitLine(PRIORITY_LIVE) {
-                        Text(
-                            boardText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            view.map?.let { map ->
-                FitLine(PRIORITY_MAP, Modifier.padding(top = 2.dp)) {
-                    ChangeMapView(
-                        map = map,
-                        own = own,
-                        lineColor = lineColor,
-                        ambient = ambient,
-                        toEnd = view.ride == null,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(70.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .clickable(onClick = onMap),
-                    )
-                }
-            }
-            FitLine(PRIORITY_ACTION, Modifier.padding(top = 2.dp)) { OverviewChip(onOverview) }
+        }
+        when (shown.phase) {
+            LivePhase.ToStart, LivePhase.Change -> ApproachPage(trip, shown, active, ambient, platformFrom, chip, onMap)
+            LivePhase.Boarding -> DepartPage(trip, shown.ride, active, ambient, platformFrom, chip)
+            LivePhase.OnBoard -> RidePage(trip, rideViewOf(trip, shown.ride), active, ambient, chip)
+            LivePhase.WalkToEnd -> WalkToEndPage(trip, shown, active, ambient, chip, onMap)
+            LivePhase.Arrived -> ArrivedPage(trip, active, ambient, chip, onEnd)
+        }
+    }
+}
+
+/** The name of a phase, as the toast after a manual step says it and the label's button reads it out. */
+@Composable
+private fun phaseName(stage: LiveStage): String = stringResource(
+    when (stage.phase) {
+        LivePhase.ToStart -> R.string.to_first_stop
+        LivePhase.Change -> R.string.change_label
+        LivePhase.Boarding -> R.string.r30wear_board
+        LivePhase.OnBoard -> R.string.r37wlive_on_board
+        LivePhase.WalkToEnd -> R.string.to_destination
+        LivePhase.Arrived -> R.string.arrived
+    },
+)
+
+/** The time left of a long last hop at [now] ("4 min", from an hour on "10:34"), as minutesLabel but by the ticking clock (r38rwatch). */
+@Composable
+private fun hopText(time: Long, now: Long): String {
+    val nowText = stringResource(R.string.now)
+    val pattern = stringResource(R.string.in_min)
+    return watchCountdownText(time, now, nowText, ::clock) { pattern.format(it.toInt()) }
+}
+
+/** The short word of a phase on its label (r38wlive, see phaseWordOf). */
+@Composable
+private fun phaseWordText(word: PhaseWord): String = stringResource(
+    when (word) {
+        PhaseWord.ToTrack -> R.string.r38wlive_to_track
+        PhaseWord.ToBus -> R.string.r38wlive_to_bus
+        PhaseWord.ToTram -> R.string.r38wlive_to_tram
+        PhaseWord.ToFerry -> R.string.r38wlive_to_ferry
+        PhaseWord.ToStop -> R.string.to_first_stop
+        PhaseWord.Change -> R.string.change_label
+        PhaseWord.Board -> R.string.r30wear_board
+        PhaseWord.OnBoard -> R.string.r37wlive_on_board
+        PhaseWord.ToDestination -> R.string.to_destination
+        PhaseWord.Arrived -> R.string.arrived
+    },
+)
+
+/**
+ * The phase at the top of the action page (r37wlive, option 2 of the draft): a tonal pill
+ * "Zum Einstieg ›" that steps to the next phase ([nextName]) where the app lags behind; a
+ * plain label where none follows. The finger finds it beyond its pill (padding inside the
+ * tap area). In ambient an outline, and nothing to tap until the watch wakes.
+ */
+@Composable
+private fun PhaseChip(label: String, nextName: String?, ambient: Boolean, onClick: () -> Unit) {
+    val ink = if (ambient) Color.White else MaterialTheme.colorScheme.primary
+    if (nextName == null) {
+        FittingText(listOf(label), style = MaterialTheme.typography.labelMedium, color = ink, minScale = PHASE_LABEL_MIN_SCALE)
+        return
+    }
+    val spoken = stringResource(R.string.r37wlive_advance_spoken, nextName)
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .then(if (ambient) Modifier else Modifier.clickable(onClickLabel = spoken, role = Role.Button, onClick = onClick))
+            .padding(horizontal = CHIP_TAP_PAD / 2, vertical = CHIP_TAP_PAD / 2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(shape)
+                .then(if (ambient) Modifier.border(1.dp, AMBIENT_OUTLINE, shape) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+                .padding(start = 8.dp, end = 5.dp, top = 1.dp, bottom = 1.dp),
+        ) {
+            // r38wlive: a short word, sized to its text; on the smallest screen a little smaller, never "Zum Eins…".
+            FittingText(listOf(label), style = MaterialTheme.typography.labelMedium, color = ink, minScale = PHASE_LABEL_MIN_SCALE, modifier = Modifier.weight(1f, fill = false))
+            Text(
+                " ›",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
         }
     }
 }
 
 /**
- * "relaxed · 8 min to change" in the words of the comfort levels: the minutes from the live
- * arrival to the live departure, as the phone shows them; from a phone that sends none, the
- * minutes beyond what the change needs ("+4 min to spare").
+ * "‹ Zurück" in place of the phase label after a manual step (r38wlive; before, a toast at the
+ * foot): undoes the step. Filled, so it reads apart from the label it stands in for; the finger
+ * finds it beyond its pill, as the label.
  */
 @Composable
-internal fun ratingText(rating: ChangeRating, spare: Int?, gap: Int? = null): String {
-    val name = stringResource(
-        when (rating) {
-            ChangeRating.Comfortable -> R.string.comfort_relaxed
-            ChangeRating.Tight -> R.string.comfort_normal
-            ChangeRating.Risky -> R.string.comfort_risky
-            ChangeRating.VeryRisky -> R.string.comfort_very_risky
-        },
+private fun UndoChip(onUndo: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .clickable(role = Role.Button, onClick = onUndo)
+            .padding(horizontal = CHIP_TAP_PAD / 2, vertical = CHIP_TAP_PAD / 2),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.onSurface)
+                .padding(start = 6.dp, end = 9.dp, top = 1.dp, bottom = 1.dp),
+        ) {
+            Text(
+                "‹ ",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.background,
+                maxLines = 1,
+                modifier = Modifier.clearAndSetSemantics { },
+            )
+            FittingText(listOf(stringResource(R.string.r37wlive_back)), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.background, minScale = PHASE_LABEL_MIN_SCALE)
+        }
+    }
+}
+
+/**
+ * The way on foot as a tonal pill (r37wlive): walker, "540 m · 6′" and, where its map is known,
+ * a map symbol; a tap opens the map over the whole screen ([onMap]). Only the outline and no
+ * tap in ambient. "Same platform" where the phone says so; nothing where nothing is known.
+ */
+@Composable
+private fun WalkPill(view: TransferView, ambient: Boolean, onMap: (() -> Unit)?) {
+    val minutes = maxOf(view.walkMinutes, view.map?.minutes ?: 0)
+    val meters = view.map?.let { walkMeters(it) }?.takeIf { it >= MIN_WALK_METRES }
+    val wordings = when {
+        minutes > 0 && meters != null -> listOf(stringResource(R.string.r37wlive_walk_short, meters, minutes), stringResource(R.string.in_min, minutes))
+        minutes > 0 -> listOf(stringResource(if (view.cycling) R.string.cycle_minutes else R.string.walk_on_foot, minutes), stringResource(R.string.in_min, minutes))
+        meters != null -> listOf(stringResource(R.string.distance_m, meters))
+        else -> null
+    }
+    if (wordings == null) {
+        if (view.atChange && view.samePlatform) {
+            Text(stringResource(R.string.same_platform), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+        return
+    }
+    val spoken = listOfNotNull(
+        stringResource(if (view.cycling) R.string.cycle_minutes else R.string.walk_on_foot, minutes).takeIf { minutes > 0 },
+        meters?.let { stringResource(R.string.distance_m, it) },
+    ).joinToString(", ")
+    val tap = onMap?.takeIf { view.map != null && !ambient }
+    val shape = RoundedCornerShape(50)
+    val ink = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(shape)
+            .then(if (ambient) Modifier.border(1.dp, AMBIENT_OUTLINE, shape) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+            .then(if (tap != null) Modifier.clickable(onClickLabel = stringResource(R.string.r37wlive_walk_map_spoken), role = Role.Button, onClick = tap) else Modifier)
+            .semantics(mergeDescendants = true) { contentDescription = spoken }
+            .padding(start = 7.dp, end = if (tap != null) 6.dp else 9.dp, top = 3.dp, bottom = 3.dp),
+    ) {
+        Icon(painterResource(if (view.cycling) R.drawable.ic_state_bike else R.drawable.ic_walk), contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(4.dp))
+        FittingText(wordings, style = MaterialTheme.typography.labelMedium, color = ink, modifier = Modifier.weight(1f, fill = false))
+        if (tap != null) {
+            Spacer(Modifier.width(5.dp))
+            Box(Modifier.width(1.dp).height(11.dp).background(MaterialTheme.colorScheme.outlineVariant))
+            Spacer(Modifier.width(5.dp))
+            Icon(painterResource(R.drawable.ic_map), contentDescription = null, tint = ink, modifier = Modifier.size(12.dp))
+        }
+    }
+}
+
+/**
+ * Where to board a ride in short (r37wlive): a small car strip in the colour of the line with the
+ * part to board, "Hinten" and the sun car on its side, as on the phone; outlines in ambient.
+ * Read out as one line.
+ */
+@Composable
+private fun BoardRow(mark: BoardMark, product: String, lineColor: Color, ambient: Boolean, small: Boolean = false, ink: Color? = null) {
+    val part = mark.part.takeIf { it in 0..2 }
+    val spoken = listOfNotNull(
+        part?.let { stringResource(boardLabel(it, mark.estimated)) },
+        mark.sunLeft?.let { stringResource(if (it) R.string.r6w2_sun_left_spoken else R.string.r6w2_sun_right_spoken) },
+    ).joinToString(", ")
+    // r38wlive: the words on one line, the fullest that fits ("Eher hinten", else "Hinten"; it was cut
+    // to "Eher" as a second line went missing), a little smaller at most. The words take what the
+    // strip and the sun car leave (they are measured first), so the sun coming never overflows.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(BOARD_GAP_DP.dp),
+        modifier = Modifier.clearAndSetSemantics { contentDescription = spoken },
+    ) {
+        if (part != null) {
+            TrainSketch(part, mark.estimated, product, lineColor, ambient, width = if (small) 34.dp else BOARD_STRIP_DP.dp, height = BOARD_STRIP_HEIGHT_DP.dp)
+            FittingText(
+                boardHintWords(part, mark.estimated).map { boardWordText(it) },
+                style = if (small) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = ink ?: if (ambient) Color.White else if (small) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                minScale = BOARD_HINT_MIN_SCALE,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+        mark.sunLeft?.let { SunSideMark(it, ink = ink, ambient = ambient, height = BOARD_SUN_DP.dp) }
+    }
+}
+
+/** "Sonne links": the sunny side in words, under the boarding hint (r37wlive). */
+@Composable
+private fun SunWords(sunLeft: Boolean, ink: Color) {
+    Text(
+        stringResource(if (sunLeft) R.string.r37wlive_sun_left else R.string.r37wlive_sun_right),
+        style = MaterialTheme.typography.labelSmall,
+        color = ink,
+        maxLines = 1,
+        // The sun car above says it in full.
+        modifier = Modifier.clearAndSetSemantics { },
     )
+}
+
+/**
+ * The way to a ride (r37wlive): to the first stop ("Zum Einstieg") or a change ("Umstieg" with
+ * how tight it is). The line and when it leaves, the platform big, a changed one in red with
+ * "instead of", where the change comes from, the walk as a button to its map, and where to
+ * board with the sunny side. The ring: blue, how far the way is gone by the clock (see
+ * approachFraction), to a white dot at its end; at a change in the colour of the rating, how much
+ * of the time to change is gone. Fits the screen in every phase, no scrolling.
+ */
+@Composable
+private fun ApproachPage(
+    trip: TripSnapshot,
+    stage: LiveStage,
+    active: Boolean,
+    ambient: Boolean,
+    platformFrom: String?,
+    chip: @Composable (String) -> Unit,
+    onMap: (Int) -> Unit,
+) {
+    val now = rememberNow(if (ambient) 60_000 else 10_000, active)
+    val view = walkViewOf(trip, stage.ride)
+    val change = stage.phase == LivePhase.Change
+    val ofStep = trip.kind == StepKind.Board && trip.planIndex.coerceAtLeast(0) == stage.ride
+    val ride = view?.ride ?: if (ofStep) NextRide(trip.line, trip.product, trip.direction, trip.place, trip.platform, if (trip.leave) trip.departure else trip.time, 0, color = trip.color) else null
+    val lineColor = ride?.let { Color(lineArgb(it.line, it.product, it.color)) } ?: MaterialTheme.colorScheme.primary
+    val rating = view?.rating ?: trip.rating.takeIf { ofStep }
+    val before = trip.plan.getOrNull(stage.ride - 1)
+    // The ring by the clock: the way to the first stop, or the time to change from the arrival before.
+    val ringColor = when {
+        ambient -> Color.White
+        !change -> Brand.BlueOnDark
+        // A rated change in the colour of its level, every level (r42wear2, see levelArgb);
+        // green only for a change without a rating.
+        rating != null -> ratingColor(rating)
+        else -> GREEN
+    }
+    val fraction = remember(now.value, ride?.time, before?.arrival, view?.walkMinutes) {
+        when {
+            ride == null -> 0f
+            change && before != null -> spanFraction(now.value, before.arrival, ride.time)
+            else -> approachFraction(now.value, ride.time, view?.walkMinutes ?: 0)
+        }
+    }
+    val animate = rememberWatchAnimationsOn() && !ambient
+    val ring by animateFloatAsState(fraction, if (animate) tween(1_000, easing = LinearEasing) else snap(), label = "approachRing")
+    // A changed platform of the ride of this step (r30wear): big in a red chip, "instead of" below.
+    val changedFrom = platformFrom?.takeIf { ofStep }
+    ScreenScaffold(scrollIndicator = null) { contentPadding ->
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) { drawPhaseRing(ring, ringColor, head = true, end = !change, ambient = ambient) }
+            FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 24.dp, edge = RING_PAGE_EDGE, spacing = 2.dp) {
+                // r38wlive: a short word ("Zum Gleis ›", "Umstieg ›"), never cut.
+                FitLine(PRIORITY_CHIP) { chip(phaseWordText(phaseWordOf(stage.phase, ride?.product))) }
+                if (change && rating != null) {
+                    // How tight the change is ("5′ · normal") on its own line under the label, never "5…".
+                    FitLine(PRIORITY_RATING) {
+                        FittingText(
+                            changeRatingWordings(rating, view?.spare ?: trip.spare, view?.gap ?: trip.gap),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (ambient) Color.White else ratingColor(rating),
+                            minScale = PHASE_LABEL_MIN_SCALE,
+                            modifier = Modifier.watchLevelPop(rating.ordinal, ambient),
+                        )
+                    }
+                }
+                if (ride != null) {
+                    FitLine(PRIORITY_LINE) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LineBadge(ride.line, ride.product, color = ride.color)
+                            Spacer(Modifier.width(6.dp))
+                            // A new minute cross-fades in (not in ambient mode).
+                            WatchSwap(target = stringResource(R.string.departs_at, clock(ride.time), untilText(ride.time, now.value)), ambient = ambient) { departs ->
+                                PrimeText(departs, style = MaterialTheme.typography.labelMedium, color = if (ambient) Color.White else Color.Unspecified, maxLines = 1)
+                            }
+                        }
+                    }
+                    // r58watch: where it goes ("→ Wittenau"), one line, as on the boarding page.
+                    FitLine(PRIORITY_DIRECTION) { TowardsLine(ride.direction, if (ambient) Color.White else MaterialTheme.colorScheme.onSurface) }
+                    val platform = platformText(ride.platform, ride.line, ride.product)
+                    val changed = changedFrom != null && platform != null && !ambient
+                    FitLine {
+                        Text(
+                            platform ?: ride.stop,
+                            // r38wlive: the platform at about 70 % of the display size, still the most prominent line, so the page breathes.
+                            style = if (platform != null) platformStyle(MaterialTheme.typography.displaySmall) else MaterialTheme.typography.titleMedium,
+                            fontWeight = if (ambient) FontWeight.Normal else FontWeight.ExtraBold,
+                            color = if (changed || ambient) Color.White else Color.Unspecified,
+                            textAlign = TextAlign.Center,
+                            maxLines = if (platform != null) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = if (changed) {
+                                Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(CHANGED_PLATFORM_RED)
+                                    .border(2.dp, Color.White, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 12.dp)
+                            } else {
+                                Modifier
+                            },
+                        )
+                    }
+                    if (changedFrom != null && platform != null) {
+                        FitLine(PRIORITY_LINE + 1) {
+                            Text(
+                                stringResource(R.string.r30wear_platform_instead, platformText(changedFrom, ride.line, ride.product) ?: changedFrom),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (ambient) Color.White else Brand.Late,
+                                maxLines = 1,
+                            )
+                        }
+                    } else if (change && before != null) {
+                        // Where the change comes from: "von Gl. 1 (U8)", the first to go.
+                        val from = platformText(before.arrivalPlatform, before.line, before.product)
+                        val line = badgeLine(before.line)
+                        if (from != null) {
+                            FitLine(PRIORITY_FROM) {
+                                Text(
+                                    if (line != null) stringResource(R.string.r37wlive_from_platform, from, line) else stringResource(R.string.r37wlive_from_platform_plain, from),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    } else if (platform != null && ride.stop.isNotBlank() && !change) {
+                        FitLine(PRIORITY_FROM) {
+                            StopNameLine(ride.stop, style = MaterialTheme.typography.labelSmall, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                // Before the walk to the first ride: when to set off.
+                if (ofStep && trip.leave && !change) {
+                    FitLine(PRIORITY_LEAVE) {
+                        Text(stringResource(R.string.r30wear_leave_at, clock(trip.time)), style = MaterialTheme.typography.labelSmall, color = if (ambient) Color.White else Brand.BlueOnDark, maxLines = 1)
+                    }
+                }
+                // The walk, a button to its map; wide lines stand high, where the circle is wide.
+                view?.let { walk ->
+                    FitLine(PRIORITY_WALK, Modifier.padding(top = 2.dp)) { WalkPill(walk, ambient, onMap = { onMap(stage.ride) }) }
+                }
+                // Where to board this ride and its sunny side, short, low where the circle narrows.
+                val mark = boardMarkOf(trip, stage.ride)
+                if (mark != null && ride != null) {
+                    FitLine(PRIORITY_BOARD_ROW, Modifier.padding(top = 2.dp)) { BoardRow(mark, ride.product, lineColor, ambient) }
+                } else if (ofStep && trip.hint != null) {
+                    FitLine(PRIORITY_BOARD_HINT) {
+                        Text(trip.hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** [display] scaled down for the platform of the way to a ride (r38wlive: "Gl. 1" was too big). */
+private fun platformStyle(display: TextStyle): TextStyle = display.copy(
+    fontSize = if (display.fontSize.isSpecified) display.fontSize * PLATFORM_SCALE else display.fontSize,
+    lineHeight = if (display.lineHeight.isSpecified) display.lineHeight * PLATFORM_SCALE else display.lineHeight,
+)
+
+// How big the platform is against the display size it had before r38wlive.
+private const val PLATFORM_SCALE = 0.72f
+
+/**
+ * The walk from the last ride to the destination (r37wlive): its name, the minutes left big, the
+ * arrival, and the walk as a button to its map. The ring: blue, how much of the way is gone by
+ * the clock, to a white dot at its end.
+ */
+@Composable
+private fun WalkToEndPage(trip: TripSnapshot, stage: LiveStage, active: Boolean, ambient: Boolean, chip: @Composable (String) -> Unit, onMap: (Int) -> Unit) {
+    val now = rememberNow(if (ambient) 60_000 else 10_000, active)
+    val view = walkViewOf(trip, stage.ride)
+    // From the end of the last ride (the step of now on board, else the plan) to the arrival.
+    val from = if (trip.kind == StepKind.GetOff) trip.time else trip.plan.lastOrNull()?.arrival ?: 0L
+    val fraction = spanFraction(now.value, from, trip.arrival)
+    val animate = rememberWatchAnimationsOn() && !ambient
+    val ring by animateFloatAsState(fraction, if (animate) tween(1_000, easing = LinearEasing) else snap(), label = "walkRing")
+    val ink = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface
+    ScreenScaffold(scrollIndicator = null) { contentPadding ->
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) { drawPhaseRing(ring, if (ambient) Color.White else Brand.BlueOnDark, head = true, end = true, ambient = ambient) }
+            FitColumn(top = pageTop(contentPadding), bottom = pageBottom(contentPadding), horizontal = 24.dp, edge = RING_PAGE_EDGE, spacing = 2.dp) {
+                FitLine(PRIORITY_CHIP) { chip(stringResource(R.string.to_destination)) }
+                FitLine(PRIORITY_TARGET) {
+                    StopNameLine(trip.destination, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = ink)
+                }
+                val left = trip.arrival - now.value
+                FitLine {
+                    WatchSwap(target = untilText(trip.arrival, now.value), ambient = ambient, roll = true) { value ->
+                        PrimeText(value, style = MaterialTheme.typography.numeralMedium, fontWeight = if (ambient) FontWeight.Normal else FontWeight.ExtraBold, color = ink, maxLines = 1)
+                    }
+                }
+                FitLine(PRIORITY_ARRIVAL) {
+                    Text(stringResource(R.string.arrival_at, clock(trip.arrival)), style = MaterialTheme.typography.bodySmall, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                view?.let { walk -> FitLine(PRIORITY_WALK, Modifier.padding(top = 2.dp)) { WalkPill(walk, ambient, onMap = { onMap(stage.ride) }) } }
+            }
+        }
+    }
+}
+
+/**
+ * At the destination (r37wlive): the ring full, "Angekommen", where and when, and "Fertig" at the
+ * foot, which ends the trip (it ends by itself a little later, as before). r38wlive: laid out as
+ * Wear M3 does a screen with an edge button (ScreenScaffold's edgeButton below a list, the small
+ * button), the ring open around it as on the tile and the page indicator faded out (see
+ * TripScreen); the big button covered the ring and the dots. No button in ambient.
+ */
+@Composable
+private fun ArrivedPage(trip: TripSnapshot, active: Boolean, ambient: Boolean, chip: @Composable (String) -> Unit, onEnd: () -> Unit) {
+    val ink = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (ambient) {
+                drawPhaseRing(1f, Color.White, head = false, end = false, ambient = true)
+            } else {
+                // The ring's centre line lies 6 dp inside the edge: as a ring 12 dp thick at the edge for the tile's rule.
+                drawRingAroundButton(GREEN, ringGapHalfDegrees(size.width.toDp().value, ARRIVED_RING_DP))
+            }
+        }
+        ScreenScaffold(
+            scrollInfoProvider = rememberTimeStays(listState),
+            scrollIndicator = null,
+            edgeButton = {
+                if (!ambient) {
+                    EdgeAction(text = stringResource(R.string.r37wlive_done), onClick = onEnd, icon = R.drawable.ic_check, primary = true, spoken = stringResource(R.string.end_trip), size = EdgeButtonSize.ExtraSmall)
+                }
+            },
+        ) { contentPadding ->
+            // No auto-centring above an edge button (Wear M3, as the screen of a trip that is over).
+            ScalingLazyColumn(
+                state = listState,
+                autoCentering = null,
+                contentPadding = contentPadding,
+                modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus(active, refocus = ambient),
+            ) {
+                item {
+                    // The label as on the other pages: "Angekommen", or "‹ Zurück" for a moment after a step by hand.
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { chip(stringResource(R.string.arrived)) }
+                }
+                item {
+                    Text(
+                        trip.destination,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = if (ambient) FontWeight.Normal else FontWeight.ExtraBold,
+                        color = ink,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
+                    Text(clock(trip.arrival), style = MaterialTheme.typography.bodySmall, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+// The ring of the arrival as the tile's rule for its gap sees it (see ringGapHalfDegrees).
+private const val ARRIVED_RING_DP = 12f
+
+/**
+ * [ratingWordings] beside the label of a change: the label says "Umstieg" already. r58watch: the
+ * minutes of the change say what they are where there is room ("4′ Zeit · Knapp", else
+ * "4′ · Knapp"): the walk right below has minutes of its own ("228 m · 4′"), and the two were
+ * read as one. They are the time the change has (arrival to departure), not a countdown: the
+ * line of the ride counts down ("ab 15:55 · jetzt").
+ */
+@Composable
+private fun changeRatingWordings(rating: ChangeRating, spare: Int?, gap: Int?): List<String> {
+    val wordings = ratingWordings(rating, spare, gap)
+    if (gap == GAP_LATE) return wordings
+    val short = wordings.drop(1).ifEmpty { wordings }
+    val (hours, _) = if (gap != null) hoursAndMinutes(gap.toLong()) else null to null
+    if (gap == null || hours != null) return short
+    return listOf(stringResource(R.string.r58watch_gap_time, stringResource(ratingWord(rating)), gap)) + short
+}
+
+private fun ratingWord(rating: ChangeRating): Int = when (rating) {
+    ChangeRating.Comfortable -> R.string.comfort_relaxed
+    ChangeRating.Tight -> R.string.comfort_normal
+    ChangeRating.Risky -> R.string.comfort_risky
+    ChangeRating.VeryRisky -> R.string.comfort_very_risky
+}
+
+/**
+ * "6′ to change · relaxed" in the words of the comfort levels, as wordings from the fullest to
+ * the shortest ("6′ · relaxed", for [FittingText], r31wear): the minutes from the live arrival
+ * to the live departure, as the phone shows them; from a phone that sends none, the minutes
+ * beyond what the change needs ("+4′ to spare"). The minutes come first, so a narrow screen
+ * drops the word and never the number.
+ */
+@Composable
+internal fun ratingWordings(rating: ChangeRating, spare: Int?, gap: Int? = null): List<String> {
+    val name = stringResource(ratingWord(rating))
+    // rv78: a change that can no longer be made, as the phone's change card says it.
+    if (gap == GAP_LATE) return listOf(stringResource(R.string.r78_change_late))
     if (gap != null) {
         // From an hour on in hours and minutes ("1:05 h"), as every duration of the app.
         val (hours, rest) = hoursAndMinutes(gap.toLong())
         return when {
-            hours == null -> stringResource(R.string.rating_gap, name, gap)
-            rest == null -> stringResource(R.string.rating_gap_span, name, stringResource(R.string.in_whole_hours, hours.toInt()))
-            else -> stringResource(R.string.rating_gap_span, name, stringResource(R.string.in_hours, hours.toInt(), rest.toInt()))
+            hours == null -> listOf(stringResource(R.string.r31wear_gap_first, name, gap), stringResource(R.string.r31wear_gap_short, name, gap))
+            else -> {
+                val span = if (rest == null) stringResource(R.string.in_whole_hours, hours.toInt()) else stringResource(R.string.in_hours, hours.toInt(), rest.toInt())
+                listOf(stringResource(R.string.r31wear_gap_span_first, name, span), stringResource(R.string.r31wear_gap_span_short, name, span))
+            }
         }
     }
-    if (spare == null) return name
+    if (spare == null) return listOf(name)
     val signed = if (spare >= 0) "+$spare" else "−${-spare}"
-    return stringResource(R.string.rating_spare, name, signed)
+    return listOf(stringResource(R.string.r31wear_spare_first, name, signed), stringResource(R.string.r31wear_spare_short, name, signed))
 }
 
-internal fun ratingColor(rating: ChangeRating): Color = when (rating) {
-    ChangeRating.Comfortable -> Color(0xFF81C784)
-    ChangeRating.Tight -> Color(0xFFE0E0E0)
-    ChangeRating.Risky -> AMBER
-    ChangeRating.VeryRisky -> Color(0xFFE57373)
-}
+internal fun ratingColor(rating: ChangeRating): Color = journeyLevelInk(ratingComfort(rating))
 
 /**
  * The way of a change or walk, north up: where it starts (hollow), where it leads (filled, in
@@ -1448,6 +1999,10 @@ private fun ChangeMapView(
     val image = mapImage.image
     val onMap = image != null && image.frame.dark == dark
     val lightMap = onMap && !dark
+    // r39wui: the full screen map names its data as the other full screen maps (see MapCredit.kt):
+    // at the foot above the caption, fading, with the (i) to bring it back; the small one in a card
+    // keeps the credit in its corner.
+    val credit = rememberMapCredit(pictured = large && onMap && !ambient, zoom = zoom)
     val way = when {
         ambient -> Color.White
         lightMap -> WAY_ON_MAP
@@ -1544,10 +2099,10 @@ private fun ChangeMapView(
                 drawCircle(Color.White, radius = dot + 1.dp.toPx(), center = p)
                 drawCircle(if (ambient) Color.Black else OWN_BLUE, radius = dot - 0.5.dp.toPx(), center = p)
             }
-            northMark(ink, large)
-            if (onMap) {
-                // In the small map the upper left corner (the north arrow has the right one), on a ground of its own (#149).
-                drawMapAttribution(textMeasurer.measureAttribution(attribution, dark = dark), dark = dark, corner = !large)
+            // r41wear: no north arrow any more; the map is always north up, so it said nothing.
+            if (onMap && !large) {
+                // In the small map the upper left corner, on a ground of its own (#149).
+                drawMapAttribution(textMeasurer.measureAttribution(attribution, dark = dark), dark = dark, corner = true)
             }
         }
         // While the phone has sent no picture, or only a blurry stand-in (a kept picture of
@@ -1564,6 +2119,7 @@ private fun ChangeMapView(
                 onRetry = mapImage.retry,
             )
         }
+        if (large) MapCreditEdge(credit, visible = onMap && !ambient)
     }
 }
 
@@ -1573,26 +2129,43 @@ private fun zoomedFit(fit: ChangeMapFit, factor: Double, panX: Double, panY: Dou
     return ChangeMapFit(fit.x + panX / fit.pixelsPerUnit, fit.y + panY / fit.pixelsPerUnit, fit.pixelsPerUnit * factor, fit.user)
 }
 
-/** North is up: a small arrow in the upper right corner. */
-private fun DrawScope.northMark(ink: Color, large: Boolean) {
-    val pad = (if (large) 40.dp else 10.dp).toPx()
-    val length = (if (large) 9.dp else 6.dp).toPx()
-    val base = Offset(size.width - pad, pad + length)
-    val tip = Offset(base.x, base.y - 2 * length)
-    drawLine(ink, base, tip, strokeWidth = 1.5.dp.toPx())
-    val head = Path().apply {
-        moveTo(tip.x, tip.y - 1.dp.toPx())
-        lineTo(tip.x - length / 2, tip.y + length / 1.5f)
-        lineTo(tip.x + length / 2, tip.y + length / 1.5f)
-        close()
+/**
+ * The map of the way on foot before ride [index] of [plan] (the number of rides: the way to
+ * [destination], [mapEnd]) over the whole screen, as the live trip opens it (r43wwalk, the
+ * walk chips of the connection detail before the start); a tap (or back) closes it. Nothing
+ * where no way is known.
+ */
+@Composable
+internal fun PlanWalkMap(plan: List<PlanRide>, index: Int, walkEnd: Int, mapEnd: ChangeMap?, destination: String, onClose: () -> Unit) {
+    val ride = plan.getOrNull(index)
+    val view = if (ride == null) {
+        TransferView(null, walkEnd, null, null, null, mapEnd, destination, ofThisStep = false, atChange = false)
+    } else {
+        val minutes = if (index > 0) ride.changeWalk ?: ride.walkBefore else ride.walkBefore
+        val next = NextRide(
+            ride.line, ride.product, ride.direction, ride.from, ride.departurePlatform, ride.departure, minutes,
+            rating = ride.rating, spare = ride.spare, gap = ride.gap, map = ride.mapBefore, color = ride.color, cycling = ride.bikeBefore,
+        )
+        TransferView(next, minutes, ride.rating.takeIf { index > 0 }, ride.spare, ride.gap, ride.mapBefore, ride.from, ofThisStep = false, atChange = index > 0, cycling = ride.bikeBefore)
     }
-    drawPath(head, ink)
+    if (view.map == null) return
+    val own by rememberOwnPosition(true)
+    BackHandler(onBack = onClose)
+    FullMap(
+        view = view,
+        own = own,
+        lineColor = view.ride?.let { Color(lineArgb(it.line, it.product, it.color)) } ?: MaterialTheme.colorScheme.primary,
+        ambient = false,
+        onClose = onClose,
+    )
 }
 
 /** The map of a change over the whole screen, with the distance; a tap (or back) closes it. */
 @Composable
 private fun FullMap(view: TransferView, own: Position?, lineColor: Color, ambient: Boolean, onClose: () -> Unit) {
     val map = view.map ?: return
+    // rv142: "Karte heller anzeigen" while the map is in front and not in always-on.
+    MapBrightnessEffect(ambient)
     val east = (map.toLongitude - map.fromLongitude) * METRES_PER_DEGREE * cos(Math.toRadians((map.fromLatitude + map.toLatitude) / 2))
     val north = (map.toLatitude - map.fromLatitude) * METRES_PER_DEGREE
     // The length of the way drawn and its minutes, both from the phone where it sent them;
@@ -1600,8 +2173,10 @@ private fun FullMap(view: TransferView, own: Position?, lineColor: Color, ambien
     val distance = map.meters ?: sqrt(east * east + north * north).roundToInt()
     val minutes = map.minutes ?: view.walkMinutes
     // The crown zooms in (up to 4x) and back out to the framing, a drag pans while zoomed (#144);
-    // another change starts at the framing again.
-    val zoom = rememberMapZoomState(listOf(map.fromLatitude, map.fromLongitude, map.toLatitude, map.toLongitude))
+    // another change starts at the framing again. Keyed by the change, not by the ends of its way:
+    // the real way the phone sends once it is known (r43wway, through the station from platform to
+    // platform) replaces the straight line in place, without the zoom jumping back.
+    val zoom = rememberMapZoomState(listOf(view.toName, view.ride?.line, view.ride?.product, view.atChange))
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1614,18 +2189,17 @@ private fun FullMap(view: TransferView, own: Position?, lineColor: Color, ambien
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(CAPTION_BAND + 18.dp)
+                .height(CAPTION_BAND + MAP_CREDIT_CLEAR)
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = CAPTION_SCRIM_ALPHA), Color.Black.copy(alpha = CAPTION_SCRIM_ALPHA)))),
         )
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 18.dp)) {
-            Text(
+        // rv142: above the credit of the map data at the bottom edge (MapCreditEdge).
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = MAP_CREDIT_CLEAR)) {
+            StopNameLine(
                 view.ride?.let { platformText(it.platform, it.line, it.product) } ?: view.toName,
                 style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 40.dp),
             )
-            Text(
+            PrimeText(
                 if (minutes > 0) {
                     stringResource(if (view.cycling) R.string.cycle_distance else R.string.walk_distance, distance, minutes)
                 } else {
@@ -1640,25 +2214,32 @@ private fun FullMap(view: TransferView, own: Position?, lineColor: Color, ambien
 
 /**
  * The whole connection as a list: every ride with its line, from and to, times and
- * platforms; between them the walks and changes with their minutes and rating; the step of
- * now marked. At the foot "Missed it" and "End trip".
+ * platforms, where to board it and its sunny side (r37wlive); between them the walks and
+ * changes with their minutes and rating, a tap on a walk opens its map ([onMap]); the step of
+ * now marked. "Plan B" at the end of the list ([onPlanB], where [planB] has choices) and "End
+ * trip" as the edge button at the very foot (r38wlive; "Missed it" was the edge button).
  */
 @Composable
 private fun OverviewPage(
     trip: TripSnapshot,
     active: Boolean,
     ambient: Boolean,
-    replanning: Boolean,
-    replanFailed: Boolean,
+    planB: Boolean,
     onInteract: () -> Unit,
-    onMissed: () -> Unit,
+    onPlanB: () -> Unit,
     onEnd: () -> Unit,
+    onMap: (Int) -> Unit,
+    planBWays: PlanBWays? = null,
+    planBFold: PlanBFold? = null,
+    onPlanBToggle: () -> Unit = {},
+    onPlanBWay: (PlanBWay) -> Unit = {},
 ) {
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val now = rememberNow(if (ambient) 60_000 else 30_000, active)
-    // Scrolling the list counts as looking at it: the page is held.
+    // Scrolling the list counts as looking at it: the page is held (not the page's own scroll to "You are here").
+    val ownScroll = remember { booleanArrayOf(false) }
     LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { if (it) onInteract() }
+        snapshotFlow { listState.isScrollInProgress }.collect { if (it && !ownScroll[0]) onInteract() }
     }
     val plan = trip.plan
     val timeline = remember(plan, trip.planWalkEnd, trip.arrival, trip.destination) {
@@ -1674,22 +2255,99 @@ private fun OverviewPage(
         trip.kind == StepKind.WalkToEnd || trip.kind == StepKind.Arrived -> plan.size
         else -> plan.indexOfFirst { it.arrival > now.value }.takeIf { it >= 0 } ?: plan.size
     }
+    val arrived = trip.kind == StepKind.Arrived
+    val cancelledAhead = plan.withIndex().firstOrNull { it.value.cancelled && it.index >= current }?.value.takeIf { !arrived }
+    // Whether the banner of a cancelled ride has opened already (see WatchUnfold).
+    val cancelledSeen = remember { booleanArrayOf(false) }
+    if (cancelledAhead == null) cancelledSeen[0] = false
+    // Pulling the list at its top asks the phone for the trip again (r32wear, see pullRefresh).
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var phoneAsked by remember { mutableStateOf(false) }
+    val pull = rememberPullRefresh(refreshing = phoneAsked)
+    val refresh: () -> Unit = {
+        phoneAsked = true
+        scope.launch {
+            try {
+                WatchStore.refresh(context)
+            } finally {
+                phoneAsked = false
+            }
+        }
+    }
+    // Items before the time line beside its header: the time travel counts past them.
+    val leadItems = (if (arrived) 1 else 0) + (if (cancelledAhead != null) 1 else 0)
+    // Opening the page (swiped to, or chosen for the phase) centres "You are here" (r31wear), once
+    // each time; never while the list moves under a finger or the crown. The pill of the time
+    // travel then names that row, as for any row in the middle.
+    val hereItem = overviewItemOf(hereRow(timeline, current, trip.kind == StepKind.Board, plan.size), leadItems)
+    val animate = rememberWatchAnimationsOn()
+    LaunchedEffect(active) {
+        if (!active || arrived || ambient || plan.isEmpty() || hereItem < 0 || listState.isScrollInProgress) return@LaunchedEffect
+        // Once the list is laid out with that item.
+        snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > hereItem }
+        if (listState.isScrollInProgress) return@LaunchedEffect
+        ownScroll[0] = true
+        try {
+            if (animate) listState.animateScrollToItem(hereItem) else listState.scrollToItem(hereItem)
+            // One frame more, so the end of this scroll is not taken for the user's.
+            withFrameNanos { }
+        } finally {
+            ownScroll[0] = false
+            // A finger or the crown that took over the scroll holds the page as before.
+            if (listState.isScrollInProgress) onInteract()
+        }
+    }
     // No scroll state for the scaffold: the time stays at the top (see TIME_TEXT_NOTE).
-    // "End trip" as the EdgeButton at the foot (#145); the scroll info moves only that, not the time.
+    // r38wlive: "Fahrt beenden" as the EdgeButton at the very foot (the owner), "Plan B" right above it
+    // at the end of the list; the scroll info moves only the button, not the time.
     val edgeInfo = remember(listState) { edgeScrollInfo(listState) }
     ScreenScaffold(
         scrollInfoProvider = edgeInfo,
         edgeButton = {
-            // Ends the trip here and on the phone, whichever of the two follows it.
-            EdgeAction(text = stringResource(R.string.end_trip), onClick = onEnd, icon = R.drawable.ic_close)
+            EdgeAction(text = stringResource(R.string.r31wear_edge_end_trip), onClick = onEnd, icon = R.drawable.ic_close, spoken = stringResource(R.string.end_trip))
         },
         scrollIndicator = {
             if (listState.canScrollForward || listState.canScrollBackward) ScrollIndicator(listState, Modifier.align(Alignment.CenterEnd))
         },
     ) { contentPadding ->
         Box(Modifier.fillMaxSize()) {
-            ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus(active, refocus = ambient)) {
+            // r37wear: no auto-centring above an edge button (Wear M3): the last item ends right above it, no gap.
+            ScalingLazyColumn(
+                state = listState,
+                autoCentering = null,
+                contentPadding = contentPadding,
+                scalingParams = railScalingParams(),
+                modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding())
+                    .pullRefresh(listState, pull, enabled = active && !ambient, onRefresh = refresh).crownFocus(active, refocus = ambient),
+            ) {
                 item { ListHeader { Text(stringResource(R.string.overview)) } }
+                // Arrived (r30wear): said big at the top, with the destination and the time.
+                if (arrived) {
+                    item {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.arrived), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                            Text(
+                                trip.destination + " · " + clock(trip.arrival),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                // A ride ahead that is cancelled (r30wear): said on top, "Plan B" becomes the main action.
+                if (cancelledAhead != null) {
+                    item(key = "cancelled-ahead") {
+                        // It opens softly when the news comes (r32wear), once: scrolled back into view it is simply there.
+                        WatchUnfold(visible = true, startsShown = cancelledSeen[0], ambient = ambient) {
+                            DisruptionBanner(stringResource(R.string.r30wear_ride_cancelled, cancelledAhead.line ?: ""), ambient)
+                        }
+                        SideEffect { cancelledSeen[0] = true }
+                    }
+                }
                 if (plan.isEmpty()) {
                     // An older phone app sends no plan: the step and the next ride.
                     item { Text(stepText(trip), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center) }
@@ -1704,36 +2362,35 @@ private fun OverviewPage(
                     }
                     item { ProgressBar(trip.progress, modifier = Modifier.fillMaxWidth()) }
                 } else {
-                    // The rows in the order of the time line, so the pill of the time travel names the row in the middle.
-                    timeline.forEach { row ->
-                        when (row.kind) {
-                            TimelineKind.Connector -> {
-                                val index = row.ride
-                                val ride = plan[index]
-                                item {
-                                    Connector(
-                                        minutes = ride.walkBefore,
-                                        cycling = ride.bikeBefore,
-                                        rating = ride.rating,
-                                        spare = ride.spare,
-                                        gap = ride.gap,
-                                        current = index == current && trip.kind == StepKind.Board,
-                                        ambient = ambient,
-                                    )
-                                }
-                            }
-                            TimelineKind.Ride -> {
-                                val index = row.ride
-                                val ride = plan[index]
-                                item { PlanRideRow(ride, current = index == current, past = index < current) }
-                            }
-                            TimelineKind.EndWalk -> {
-                                item { Connector(trip.planWalkEnd, null, null, null, current = current >= plan.size, ambient = ambient, cycling = trip.planBikeEnd) }
-                            }
-                            // The line of the arrival follows below, with or without a plan.
-                            TimelineKind.Arrival -> Unit
-                        }
-                    }
+                    // The rows in the order of the time line, so the pill of the time travel names the row
+                    // in the middle; drawn as the time line of the connection detail (r30wear, see Timeline.kt).
+                    timelineItems(
+                        rows = timeline,
+                        plan = plan,
+                        walkEnd = trip.planWalkEnd,
+                        bikeEnd = trip.planBikeEnd,
+                        destination = trip.destination,
+                        arrival = trip.arrival,
+                        current = current,
+                        atConnector = trip.kind == StepKind.Board,
+                        ambient = ambient,
+                        // r37wlive: where to board each ride with its sunny side, and the walks as buttons to their maps.
+                        rideExtra = { index ->
+                            val mark = boardMarkOf(trip, index)
+                            val ride = plan[index]
+                            if (mark == null) null else (@Composable { BoardRow(mark, ride.product, Color(lineArgb(ride.line, ride.product, ride.color)), ambient, small = true) })
+                        },
+                        walkClick = { index -> if (ambient || walkViewOf(trip, index)?.map == null) null else ({ onMap(index) }) },
+                        // r43wwalk: the walk of each change as its chip, as the action page knows it (the live state where it is that change).
+                        changeWalk = { index -> walkViewOf(trip, index)?.let { changeWalkChip(it.walkMinutes, it.map, it.cycling) } },
+                        // rv144watchplanb: the phone's Plan B under the next change (only there), folded by default.
+                        changeActions = if (planBWays != null && planBFold != null) {
+                            { _ -> PlanBWaysRow(planBWays, planBFold, active = active && !ambient, onToggle = onPlanBToggle, onWay = onPlanBWay) }
+                        } else {
+                            null
+                        },
+                        changeActionAt = { index -> planBWays?.ride == index },
+                    )
                 }
                 item {
                     Text(
@@ -1747,15 +2404,9 @@ private fun OverviewPage(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                if (trip.kind != StepKind.Arrived) {
-                    item {
-                        SmallAction(
-                            text = stringResource(if (replanning) R.string.loading else R.string.missed_it),
-                            onClick = onMissed,
-                            icon = R.drawable.ic_replan,
-                        )
-                    }
-                    if (replanFailed) item { Note(stringResource(R.string.missed_it_failed)) }
+                // Plan B (r38wlive): what to do when the plan breaks, as on the phone; the main action where a ride ahead is cancelled.
+                if (planB && !arrived) {
+                    item { WatchAction(stringResource(R.string.r38wlive_plan_b), onClick = onPlanB, icon = R.drawable.ic_replan, primary = cancelledAhead != null, modifier = Modifier.testTag(WatchUiTags.TRIP_PLAN_B)) }
                 }
             }
             // Time travel: the list is the time line; the crown keeps scrolling it, and the pill
@@ -1763,9 +2414,63 @@ private fun OverviewPage(
             // plan, and only with the option (off by default, #254: the crown then just scrolls).
             if (timeTravelShown(timeTravel, plan.isNotEmpty(), ambient)) {
                 TimeTravelPill(
-                    rowOf = { timelineAt(timeline, centre) },
+                    rowOf = { timelineAt(timeline, centre - leadItems) },
                     modifier = Modifier.align(Alignment.TopCenter).padding(top = TIME_TRAVEL_TOP),
                 )
+            }
+            PullRefreshIndicator(pull, ambient)
+        }
+    }
+}
+
+/**
+ * Plan B over the pages of the trip (r38wlive): the choices of the phone's Plan B menu that
+ * apply now ([items], see watchPlanBItems; "U-Bahn verpasst" with the [noun] of the ride), each
+ * a new search from here to the destination ([onPick], as "Verpasst" was); while it runs
+ * "Lädt…", and where the destination is not found the note to search by route.
+ */
+@Composable
+private fun PlanBMenu(items: List<WatchPlanB>, noun: RideNoun, replanning: Boolean, failed: Boolean, onPick: (WatchPlanB) -> Unit) {
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    val nounText = stringResource(
+        when (noun) {
+            RideNoun.Bus -> R.string.r38wlive_noun_bus
+            RideNoun.Tram -> R.string.r38wlive_noun_tram
+            RideNoun.UBahn -> R.string.r38wlive_noun_ubahn
+            RideNoun.SBahn -> R.string.r38wlive_noun_sbahn
+            RideNoun.Train -> R.string.r38wlive_noun_train
+            RideNoun.Ferry -> R.string.r38wlive_noun_ferry
+        },
+    )
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
+            ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
+                item { ListHeader { Text(stringResource(R.string.r38wlive_plan_b)) } }
+                items.forEach { choice ->
+                    item {
+                        WatchAction(
+                            text = when (choice) {
+                                WatchPlanB.MissedRide -> stringResource(R.string.r38wlive_missed, nounText)
+                                WatchPlanB.MissedChange -> stringResource(R.string.r38wlive_missed_change)
+                                WatchPlanB.Late -> stringResource(R.string.r38wlive_late, nounText)
+                                WatchPlanB.WrongRide -> stringResource(R.string.r38wlive_wrong)
+                            },
+                            onClick = { onPick(choice) },
+                            icon = R.drawable.ic_replan,
+                        )
+                    }
+                }
+                item {
+                    Note(
+                        stringResource(
+                            when {
+                                replanning -> R.string.loading
+                                failed -> R.string.missed_it_failed
+                                else -> R.string.r38wlive_plan_b_note
+                            },
+                        ),
+                    )
+                }
             }
         }
     }
@@ -1803,15 +2508,14 @@ private fun TimeTravelPill(rowOf: () -> TimelineRow?, modifier: Modifier = Modif
             .padding(horizontal = 8.dp, vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            stringResource(R.string.r6ideas_tt_at, clock(shown.time), shown.place),
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        // r37wear: the short name of the place where the full one does not fit.
+        FittingText(
+            stopNameWordings(shown.place).map { stringResource(R.string.r6ideas_tt_at, clock(shown.time), it) },
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+            minScale = STOP_LINE_MIN_SCALE,
         )
         if (second.isNotEmpty()) {
-            Text(
+            PrimeText(
                 second,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1822,90 +2526,16 @@ private fun TimeTravelPill(rowOf: () -> TimelineRow?, modifier: Modifier = Modif
     }
 }
 
-/** A walk or change between two rides: its minutes on foot (or [cycling], by bike) and its rating in colour. */
-@Composable
-private fun Connector(
-    minutes: Int,
-    rating: ChangeRating?,
-    spare: Int?,
-    gap: Int?,
-    current: Boolean,
-    ambient: Boolean,
-    cycling: Boolean = false,
-) {
-    val parts = listOfNotNull(
-        if (minutes > 0) stringResource(if (cycling) R.string.cycle_minutes else R.string.walk_on_foot, minutes) else null,
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 3.dp, height = 14.dp)
-                .background(if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
-        )
-        Spacer(Modifier.width(6.dp))
-        Column {
-            if (parts.isNotEmpty()) {
-                Text(
-                    parts.joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                )
-            }
-            rating?.let {
-                Text(ratingText(it, spare, gap), style = MaterialTheme.typography.labelSmall, color = if (ambient) Color.White else ratingColor(it))
-            }
-        }
-    }
-}
-
-/** One ride of the overview; the one of the step of now framed, those behind dim. */
-@Composable
-internal fun PlanRideRow(ride: PlanRide, current: Boolean, past: Boolean) {
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .alpha(if (past) 0.5f else 1f)
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .then(if (current) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            LineBadge(ride.line, ride.product, color = ride.color)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "${clock(ride.departure)} – ${clock(ride.arrival)}",
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-            )
-        }
-        Text(
-            "${ride.from} → ${ride.to}",
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        // An arrow before the destination saves room; read out as "towards …".
-        val platform = platformText(ride.departurePlatform, ride.line, ride.product)
-        val where = listOfNotNull(platform, ride.direction?.let { stringResource(R.string.towards_arrow, it) }).joinToString(" · ")
-        val spokenWhere = listOfNotNull(platform, ride.direction?.let { stringResource(R.string.towards, it) }).joinToString(" · ")
-        if (where.isNotEmpty()) {
-            Text(where, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { contentDescription = spokenWhere })
-        }
-        if (ride.cancelled) {
-            Text(stringResource(R.string.cancelled), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-        }
-    }
-}
-
 // A swipe of the user holds the page this long before the watch turns to the fitting one again.
 private const val HOLD_MILLIS = 60_000L
+
+// r37wlive: how often the phase of the action page is checked against the clock (boarding
+// from 3 minutes before the departure, see autoStageOf); the pages tick on their own.
+private const val PHASE_CLOCK_MILLIS = 5_000L
+
+// The tap area of the phase button (and of "‹ Zurück") beyond its pill, and the outlines in ambient.
+private val CHIP_TAP_PAD = 8.dp
+private val AMBIENT_OUTLINE = Color(0xFF666666)
 
 // The ring before departure shows the last minutes up to this many; before that it is full.
 private const val RING_WINDOW_MILLIS = 10 * 60_000L
@@ -1939,6 +2569,12 @@ private val BOTTOM_CLEARANCE = 22.dp
 private val GREEN = Color(0xFF4CAF50)
 private val AMBER = Color(0xFFFFB300)
 
+// The most line colours in the confetti of the arrival (with lime, blue and white).
+private const val CONFETTI_LINES = 4
+
+// The red of a changed platform (as the chip of the departure board, Redesign.kt).
+private val CHANGED_PLATFORM_RED = Color(0xFFD7352D)
+
 // The time travel pill on the overview: below the time of the watch, this wide, fading this fast.
 private val TIME_TRAVEL_TOP = 30.dp
 private const val TIME_TRAVEL_WIDTH = 0.62f
@@ -1970,13 +2606,18 @@ private val LIVE_GREEN = Color(0xFF81C784)
  * beside it shining onto its [left] or right side, and a soft shadow on the other side.
  */
 @Composable
-private fun SunWagonMark(left: Boolean, height: Dp, ink: Color, modifier: Modifier = Modifier) {
+private fun SunWagonMark(left: Boolean, height: Dp, ink: Color, modifier: Modifier = Modifier, ambient: Boolean = false) {
     Canvas(modifier = modifier.size(width = height * 22f / 16f, height = height)) {
         val u = this.size.height / 16f
-        val sun = Color(0xFFF2A900)
+        val sun = if (ambient) Color.White else Color(0xFFF2A900)
         // Drawn for the left side; the right side is its mirror image.
         withTransform({ if (!left) scale(-1f, 1f, pivot = center) }) {
-            drawCircle(sun, radius = 2.4f * u, center = Offset(4f * u, 8f * u))
+            // r37wlive: the sun as a ring in ambient, nothing filled.
+            if (ambient) {
+                drawCircle(sun, radius = 2.1f * u, center = Offset(4f * u, 8f * u), style = Stroke(width = 1f * u))
+            } else {
+                drawCircle(sun, radius = 2.4f * u, center = Offset(4f * u, 8f * u))
+            }
             drawLine(sun, Offset(8.5f * u, 3.5f * u), Offset(6f * u, 5f * u), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
             drawLine(sun, Offset(8.5f * u, 12.5f * u), Offset(6f * u, 11f * u), strokeWidth = 1.2f * u, cap = StrokeCap.Round)
             drawRoundRect(
@@ -1993,7 +2634,7 @@ private fun SunWagonMark(left: Boolean, height: Dp, ink: Color, modifier: Modifi
                 lineTo(17.6f * u, 13.5f * u)
                 close()
             }
-            drawPath(shade, ink.copy(alpha = 0.18f))
+            if (!ambient) drawPath(shade, ink.copy(alpha = 0.18f))
         }
     }
 }

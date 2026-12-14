@@ -7,6 +7,7 @@ import io.github.jnbp.nextstop.data.Stop
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.zip.CRC32
 import java.util.zip.Inflater
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,10 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The live link, format v2 (web/live): the compact JSON of the app must be exactly what the page
- * reads. web/test/fixtures/live-v2.json holds it for a fixed trip; the page's tests (node
+ * The live link, format v3 (web/live): the compact JSON of the app must be exactly what the page
+ * reads. web/test/fixtures/live-v3.json holds it for a fixed trip; the page's tests (node
  * web/test/live.test.js) expand the same file, write it again with their encoder, and read
- * live-v2.deflate.txt, the file deflated by java.util.zip.Deflater(nowrap = true) as here.
+ * live-v3.deflate.txt, the file deflated with the link dictionary as here. (The v2 files there
+ * are links of the app before v3, which the page still reads.)
  */
 class LiveLinkTest {
     private val t0 = 1794640320L
@@ -63,6 +65,7 @@ class LiveLinkTest {
     private fun inflateRaw(bytes: ByteArray): String {
         val inflater = Inflater(true)
         try {
+            inflater.setDictionary(LINK_DICTIONARY.toByteArray(Charsets.UTF_8))
             inflater.setInput(bytes)
             val out = ByteArrayOutputStream()
             val buffer = ByteArray(4096)
@@ -79,39 +82,45 @@ class LiveLinkTest {
 
     @Test
     fun jsonIsExactlyTheFixtureOfThePage() {
-        assertEquals(fixture("live-v2.json"), fixtureJson())
+        assertEquals(fixture("live-v3.json"), fixtureJson())
     }
 
     @Test
     fun theStartOfTheTripIsNotInTheLink() {
         val json = fixtureJson()
         assertFalse(json.contains("Startstra"))
-        assertFalse(json.contains("13.405"))
+        assertFalse(json.contains("134050"))
         // A start that is a stop names the first walk, still without a position of its own.
         val named = liveLinkCompactJson("Ana", fixtureLegs(), LivePlace("Zuhause", null, 52.366, 13.51, null, 0), t0, origin = "S Hackescher Markt")
-        assertTrue(named.contains("\"o\":\"S Hackescher Markt\""))
-        assertFalse(named.contains("\"k\""))
+        assertTrue(named.contains("]],\"S Hackescher Markt\",[0,7],"))
+        assertTrue(named.endsWith(",[\"Zuhause\",16,3]]"))
     }
 
     @Test
     fun deflatedJsonRoundTripsAndReadsTheFileOfThePageTests() {
         val json = fixtureJson()
-        val packed = deflateRaw(json)
+        val packed = deflateRaw(json, LINK_DICTIONARY)
         assertTrue(packed.size < json.toByteArray(Charsets.UTF_8).size)
         assertEquals(json, inflateRaw(packed))
-        assertEquals(json, inflateRaw(Base64.getUrlDecoder().decode(fixture("live-v2.deflate.txt"))))
+        assertEquals(json, inflateRaw(Base64.getUrlDecoder().decode(fixture("live-v3.deflate.txt"))))
+        // The dictionary is the one of the page, byte for byte.
+        val bytes = LINK_DICTIONARY.toByteArray(Charsets.UTF_8)
+        val crc = CRC32().apply { update(bytes) }.value
+        assertEquals(fixture("link-dictionary.txt"), "${bytes.size} ${java.lang.Long.toHexString(crc)}")
     }
 
     @Test
     fun linkHasVersionLanguageAndData() {
         val link = siteLink(siteAddress(""), "live", fixtureJson(), "de")!!
-        assertTrue(link.startsWith("https://nextstop.bapo.me/live/#v=2&l=de&d="))
-        val data = link.substringAfter("&d=")
+        assertTrue(link.startsWith("https://nextstop.bapo.me/live/#3d"))
+        val data = link.substringAfter("#3d")
         assertTrue(data.matches(Regex("[A-Za-z0-9_-]+")))
         assertEquals(fixtureJson(), inflateRaw(Base64.getUrlDecoder().decode(data)))
-        // No language, or no language code, leaves "l" out.
-        assertTrue(siteLink(siteAddress(""), "live", "{}", null)!!.startsWith("https://nextstop.bapo.me/live/#v=2&d="))
-        assertTrue(siteLink(siteAddress(""), "live", "{}", "de&x=1")!!.startsWith("https://nextstop.bapo.me/live/#v=2&d="))
+        // English "e"; another language, none or no language code "0".
+        assertTrue(siteLink(siteAddress(""), "live", "[]", "EN")!!.startsWith("https://nextstop.bapo.me/live/#3e"))
+        assertTrue(siteLink(siteAddress(""), "live", "[]", "fr")!!.startsWith("https://nextstop.bapo.me/live/#30"))
+        assertTrue(siteLink(siteAddress(""), "live", "[]", null)!!.startsWith("https://nextstop.bapo.me/live/#30"))
+        assertTrue(siteLink(siteAddress(""), "live", "[]", "de&x=1")!!.startsWith("https://nextstop.bapo.me/live/#30"))
     }
 
     @Test

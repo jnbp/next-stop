@@ -194,6 +194,9 @@ fun spareTightness(spare: Long): Tightness = when {
  * - Sprint ("VeryRisky") otherwise: only by running or by luck, and every change of 0 or 1 minute.
  */
 fun paceTightness(gap: Long, need: Long, briskNeed: Long): Tightness = when {
+    // First, whatever the settings say: with the buffer for Normal set to 0, a change of one
+    // minute across a platform (need 1) left 0 to spare and was rated normal.
+    gap < MIN_KNAPP_MINUTES -> Tightness.VeryRisky
     gap - need >= relaxedSpare -> Tightness.Comfortable
     gap - need >= normalSpare -> Tightness.Tight
     // A brisk pace never needs more than the usual one with its buffer.
@@ -206,7 +209,7 @@ fun paceTightness(gap: Long, need: Long, briskNeed: Long): Tightness = when {
  * rides is a regional or long-distance train, or the station has them and the change is
  * between two of its platforms. A change between a train and a bus or tram stop in the street
  * does not pass the platforms of regional trains: the station having them makes it no longer
- * (Lichterfelde Ost: S25 to the bus 184), so for it they do not count.
+ * (an S-Bahn to a bus at the station's forecourt), so for it they do not count.
  */
 fun largeStation(arriving: Leg, next: Leg): Boolean {
     if (arriving.product in RAIL_PRODUCTS || next.product in RAIL_PRODUCTS) return true
@@ -245,9 +248,17 @@ fun transferComfort(tightness: Tightness): TransferComfort = when (tightness) {
     Tightness.VeryRisky -> TransferComfort.VeryRisky
 }
 
-/** A platform number in one form: without "Gleis"/"Platform" and blanks, in small letters. */
-private fun platformKey(platform: String?): String? =
-    platform?.lowercase()?.replace(Regex("^(gleis|gl\\.|platform|bstg\\.?|steig)\\s*"), "")?.trim()?.takeIf { it.isNotEmpty() }
+private val PLATFORM_WORD = Regex("^(gleis|gl\\.?|platform|pl\\.?|track|bstg\\.?|bahnsteig|steig|quai|voie|binario)(?![a-z])\\s*")
+
+// Any blank, also the no-break and thin spaces some sources put between word and number.
+private val PLATFORM_BLANKS = Regex("[\\s\\u00A0\\u2007\\u202F]+")
+
+/**
+ * A platform number in one form: without "Gleis"/"Gl."/"Platform"/"Steig" and outer blanks, in
+ * small letters, inner blanks as one ("Gl. 7" and " 7" are "7").
+ */
+internal fun platformKey(platform: String?): String? =
+    platform?.replace(PLATFORM_BLANKS, " ")?.trim()?.lowercase()?.replace(PLATFORM_WORD, "")?.trim()?.takeIf { it.isNotEmpty() }
 
 /** True when the two places are one station: by the VBB number where both ids hold one, else by name. */
 fun sameStation(firstPlace: Stop?, firstName: String, secondPlace: Stop?, secondName: String): Boolean {
@@ -427,6 +438,24 @@ private val stepFreeFlow = MutableStateFlow(false)
 /** [stepFreeWalks] to observe: the interface follows a change of the setting with it (see rememberStepFree). */
 val stepFreeSetting: StateFlow<Boolean> get() = stepFreeFlow
 
+/**
+ * rv149: whether the traveller wants notices about lifts, escalators and step-free access
+ * ("Hinweise zu Aufzügen und Barrieren"). Step-free travel shows them always (see
+ * accessNoticesShown); off and without it they are not shown at all. Set from AppPrefs.
+ */
+@Volatile
+var barrierNoticesWanted: Boolean = false
+    set(value) {
+        if (field == value) return
+        field = value
+        barrierNoticesFlow.value = value
+    }
+
+private val barrierNoticesFlow = MutableStateFlow(false)
+
+/** [barrierNoticesWanted] to observe (see rememberAccessNoticesShown). */
+val barrierNoticesSetting: StateFlow<Boolean> get() = barrierNoticesFlow
+
 // A change measured over the walking network needs its walk and this much more (getting off,
 // finding the way; the default of [changeBufferSeconds], which the settings can change), and
 // never less than [EXACT_CHANGE_MIN_NEED] between two places.
@@ -437,8 +466,8 @@ const val EXACT_CHANGE_MIN_NEED = 2L
  * What a change needs by its walk measured over the walking network (see
  * [transferWalkSeconds]), at the walking speed set (see [pacedSeconds]): 1 minute on the same
  * platform, else the walk and half a minute more, rounded up, at least 2. The provider's walk does not count here: it is measured from
- * the middle of the station, or stretched over the whole wait (BVG HAFAS at Lichterfelde Ost
- * and Rathaus Steglitz). Null where the walk is not known; then the rules of thumb decide.
+ * the middle of the station, or stretched over the whole wait (BVG HAFAS at some S-Bahn
+ * stations with a bus in the street). Null where the walk is not known; then the rules of thumb decide.
  */
 fun exactWalkNeed(arriving: Leg, next: Leg, walk: (Leg, Leg) -> Int? = transferWalkSeconds): Long? {
     if (arriving.walking || next.walking) return null
@@ -545,8 +574,8 @@ fun platformStopMinutes(meters: Double, factor: Double = walkSpeedFactor): Long 
  * [ridePlatforms]) to the stop position, else, where OpenStreetMap does not know that
  * platform, from where the way of the train ends or starts at the station (its stop), see
  * [platformStopMinutes]. The provider measures its walk from the middle of the station or
- * stretches it over the whole wait (BVG HAFAS at Lichterfelde Ost: the whole wait from the S25
- * to the bus 184 as the walk), so this comes before its walk. Null where a position is missing
+ * stretches it over the whole wait (BVG HAFAS at some S-Bahn stations: the whole wait from
+ * the train to the bus as the walk), so this comes before its walk. Null where a position is missing
  * or the stop lies far away; then the walk of the provider and the station rule decide.
  */
 fun platformStopNeed(arriving: Leg, next: Leg, platforms: (Leg, Boolean) -> List<OsmPlatform> = ridePlatforms): Long? {
@@ -689,6 +718,11 @@ data class Departure(
     val at: Pair<Double, Double>? = null,
     /** How full the run is expected to be, where the provider says so (see [Occupancy]). */
     val occupancy: Occupancy? = null,
+    /**
+     * The realtime overlay its live time comes from (an [OverlaySource.key], see RealtimeOverlay)
+     * where a fresher source than the provider won; null for the provider's own.
+     */
+    val liveSource: String? = null,
 )
 
 /** A vehicle that reaches a stop: which run, which line, and when. */
@@ -712,6 +746,20 @@ data class Warning(
     val stop: Stop? = null,
     /** The provider's code of the remark (HAFAS "bf" for step-free access, see [noticeKind]); null where it sends none. */
     val code: String? = null,
+    /**
+     * r45fb: the words as the provider sent them, where [summary] and [text] are the app's
+     * language instead (a standard phrase translated, or a note in place of a foreign text, see
+     * inAppLanguage); null where they are shown as they came.
+     */
+    val original: String? = null,
+    /** The language of [original] (ISO 639-1) where it is neither German nor English; null else. */
+    val originalLanguage: String? = null,
+    /**
+     * rv160: what the source itself says the notice is (a disruption of the service or a
+     * notice), where it says so: the effect of a GTFS-RT alert (Transitous, gtfs.de); null where
+     * the source sends no type, then noticeLabel reads its words.
+     */
+    val sourceLabel: NoticeLabel? = null,
 )
 
 /**
@@ -733,6 +781,8 @@ data class Stopover(
      * the app, because that prognosis was implausible (see [plausibleStops]). Never set by a source.
      */
     val estimated: Boolean = false,
+    /** rv111: why the times are [estimated] (see EstimateBasis); null where they are not, or not known (a kept journey). */
+    val basis: EstimateBasis? = null,
 ) {
     val time: OffsetDateTime? get() = arrival ?: departure
 }
@@ -816,6 +866,8 @@ data class Leg(
      * (see [plausible]); never set by a source.
      */
     val arrivalEstimated: Boolean = false,
+    /** rv111: why [arrival] is [arrivalEstimated] (see EstimateBasis); null where it is not, or not known (a kept journey). */
+    val arrivalBasis: EstimateBasis? = null,
     /** The provider says this ride goes on in the vehicle of the ride before ("stay seated"). */
     val stayOnBoard: Boolean = false,
     /**
@@ -865,6 +917,21 @@ data class Leg(
      * provider without live data for it (#274, see RideLive); such times may be replaced by newer ones.
      */
     val hafasLive: Boolean = false,
+    /**
+     * The realtime overlay its live times come from (an [OverlaySource.key], see RealtimeOverlay)
+     * where a fresher source than the provider won; null for the provider's own (or HAFAS, see [hafasLive]).
+     */
+    val liveSource: String? = null,
+    /**
+     * The number of the train as the provider sends it apart from the name of the line ("4321"
+     * for a ride shown as "RE1"); null where it sends none. Only for the train formation (see TrainFormations).
+     */
+    val trainNumber: String? = null,
+    /**
+     * The line of the cancelled ride of the followed trip this ride stands in for (see
+     * ReplacementRide: "Fährt als Ersatzfahrt"); null for every other ride. Never set by a source.
+     */
+    val replaces: String? = null,
 ) {
     val departureDelayMinutes: Long
         get() = plannedDeparture?.let { Duration.between(it, departure).toMinutes() } ?: 0
@@ -974,11 +1041,24 @@ fun mergeThroughRuns(journey: Journey): Journey {
     return journey.copy(legs = merged, split = split, via = via)
 }
 
+/**
+ * True when the provider says [next] is the vehicle of [ride] going on: the same handle (that of
+ * the last part of a joined ride, see [ThroughRun]) or [Leg.stayOnBoard]. The traveller keeps
+ * the seat, so the seam is no change, whatever the minutes between arrival and departure (a
+ * "change of 0 minutes" there would be none, and a stop of two minutes no wait to rate).
+ * [mergeThroughRuns] makes one ride of such a pair; this is the same answer for a pair that
+ * reaches a screen unjoined.
+ */
+fun staysOnBoard(ride: Leg, next: Leg): Boolean {
+    if (ride.walking || next.walking) return false
+    val lastHandle = ride.throughRuns.lastOrNull()?.tripId ?: ride.tripId
+    return next.stayOnBoard || (lastHandle != null && lastHandle == next.tripId)
+}
+
 /** True when [next] goes on with the vehicle of [ride] for the traveller (see [mergeThroughRuns]). */
 fun isThroughRun(ride: Leg, next: Leg): Boolean {
     if (ride.walking || next.walking || ride.cancelled || next.cancelled) return false
-    val lastHandle = ride.throughRuns.lastOrNull()?.tripId ?: ride.tripId
-    if (next.stayOnBoard || (lastHandle != null && lastHandle == next.tripId)) return true
+    if (staysOnBoard(ride, next)) return true
     val line = rapidLineName(ride.line, ride.product) ?: return false
     if (line != rapidLineName(next.line, next.product) || isProductWord(line)) return false
     if (modeFamily(ride.product) != modeFamily(next.product)) return false
@@ -1052,6 +1132,7 @@ private fun joinRides(ride: Leg, next: Leg): Leg {
         tripId = ride.tripId ?: next.tripId,
         alightingSpot = next.alightingSpot,
         arrivalEstimated = next.arrivalEstimated,
+        arrivalBasis = next.arrivalBasis,
         additional = ride.additional || next.additional,
         throughRuns = ride.throughRuns + run + next.throughRuns,
     )
@@ -1105,7 +1186,7 @@ data class KeptJourneyId(val id: String, val rides: String, val loose: Boolean =
 
 /** The id of a journey of [legs]: planned times, lines and starts of all legs, walks too. */
 fun journeyLegsId(legs: List<Leg>): String = legs.joinToString("|") { leg ->
-    "${leg.plannedDeparture ?: leg.departure}>${leg.plannedArrival ?: leg.arrival}:${leg.timetableLine ?: leg.line ?: "walk"}:${leg.from}"
+    "${leg.plannedDeparture ?: leg.departure}>${leg.plannedArrival ?: leg.arrival}:${leg.timetableLine ?: leg.line ?: if (leg.walking) "walk" else UNNAMED_TIMETABLE_LINE}:${leg.from}"
 }
 
 /** The part of [journeyLegsId] that belongs to the rides of [legs] alone: the walks left out. */
@@ -1159,15 +1240,47 @@ data class Journey(
      * so a journey with other rides gets its own id again.
      */
     val keptId: KeptJourneyId? = null,
+    /**
+     * True when the user swapped the rest of this journey for another connection at a change
+     * (adaptJourney, switchToAltChange): the user's own choice, never hidden by a rule of the
+     * selection. Journeys the app puts together itself ([split] alone: tighter changes, feeders of
+     * long-distance trains) are not marked and compete like any other (r44). Not part of [id].
+     */
+    val userSwap: Boolean = false,
 ) {
     /** Tells journeys apart: planned times and lines of all legs (or the [keptId] while it holds). */
     val id: String = keptId?.takeIf { it.holdsFor(legs) }?.id ?: journeyLegsId(legs)
+
+    /**
+     * The rated changes of this very journey once worked out (see [ChangeRatings]), with the
+     * settings and the epoch they hold for. Not part of equality, nor of a copy (a copy is
+     * another journey and is rated anew). Kept with the journey: a search with hundreds of
+     * journeys loaded rates each of them once, not again for every view that asks.
+     */
+    @Volatile
+    internal var keptRating: KeptRating? = null
     val departure: OffsetDateTime get() = legs.first().departure
     val arrival: OffsetDateTime get() = legs.last().arrival
     val durationMinutes: Long get() = Duration.between(departure, arrival).toMinutes()
-    val rides: List<Leg> get() = legs.filter { !it.walking }
+
+    // r50: what is made of the legs alone and asked for by every selection (the rides, and the
+    // keys of ridesKey, feederPrefix and journeyStableKey: strings built from every ride with
+    // regular expressions), made once per journey object. A selection of 150 journeys spent a
+    // third of its time on the phone building these anew. Not part of equality, nor of a copy.
+    @Volatile
+    private var ridesKept: List<Leg>? = null
+    @Volatile
+    internal var ridesKeyKept: String? = null
+    @Volatile
+    internal var feederKeyKept: String? = null
+    @Volatile
+    internal var startFeederKeyKept: String? = null
+    @Volatile
+    internal var stableKeyKept: String? = null
+    val rides: List<Leg> get() = ridesKept ?: legs.filter { !it.walking }.also { ridesKept = it }
     val transfers: Int get() = (rides.size - 1).coerceAtLeast(0)
-    val cancelled: Boolean get() = legs.any { it.cancelled }
+    // rv131 review: a walk is never what is cancelled (MOTIS flags walks "cancelled", see planLegCancelled; a kept journey may hold one).
+    val cancelled: Boolean get() = legs.any { !it.walking && it.cancelled }
 
     /** True when fresh live data can be asked for: by the handle of the journey or of one of its halves. */
     val refreshable: Boolean
@@ -1188,7 +1301,7 @@ data class Journey(
     /** The disruption notices of all legs, each one once. */
     // Each text once: the notice of a station comes on the ride that arrives there and on the
     // one that leaves (MOTIS puts it on both places), each time with its own platform as its stop.
-    val warnings: List<Warning> get() = legs.flatMap { it.warnings }.distinctBy { it.summary to it.text }
+    val warnings: List<Warning> get() = legs.flatMap { it.warnings }.distinctBy { Triple(it.summary, it.text, it.original) }
 }
 
 /**
@@ -1518,7 +1631,7 @@ private fun rawChangesOf(journey: Journey): List<JourneyChange> {
     return rides.zipWithNext().mapNotNull { (from, to) ->
         val arriving = legs[from]
         val next = legs[to]
-        if (arriving.tripId != null && arriving.tripId == next.tripId) {
+        if (staysOnBoard(arriving, next)) {
             null
         } else {
             val walks = legs.subList(from + 1, to).filter { it.walking }.sumOf { changeWalkMinutes(it, arriving, next) }
@@ -1565,11 +1678,23 @@ private fun uncertainTightness(change: JourneyChange, rating: Tightness): Tightn
 fun journeyChangesOf(journey: Journey): List<JourneyChange> = ChangeRatings.of(journey).changes
 
 /** The changes of a journey with their ratings, as [ChangeRatings] keeps them. */
-internal class RatedChanges(val changes: List<JourneyChange>, val ratings: List<Tightness>)
+internal class RatedChanges(val changes: List<JourneyChange>, val ratings: List<Tightness>) {
+    /**
+     * r50: more changes than the journeys of its search around it need (see withChangeCaps, which
+     * sets it for the list a journey is shown in). Kept with the ratings, so every copy of the
+     * journey (the same legs) has it and the level of a journey is read in one place; a journey
+     * rated anew (fresh live data, other settings, opened alone) starts with what its last list
+     * said (r51, see carryChangeCap) until its list is looked at again.
+     */
+    @Volatile
+    var moreChanges: Boolean = false
+}
 
 /**
- * The rated changes of the journeys asked for last, by the identity of the journey (a journey
- * never changes; fresh live data is a new one). Rating a change is not free: the plausible
+ * The rated changes of every journey, kept with the very journey (see [Journey.keptRating]; a
+ * journey never changes, fresh live data is a new one). A table of 256 answers by identity was
+ * too small for a search leafed through for hours: with some hundred journeys loaded every pass
+ * of the filter rated most of them again, with lookups of the change positions, on the main thread. Rating a change is not free: the plausible
  * times of its rides (see [Journey.plausible]), the station, platforms and walks of
  * OpenStreetMap (see [transferWalkSeconds]), the records of the same platform. Every view of a
  * search asks for the same changes again and again (the filter of the levels, the tags, the
@@ -1580,16 +1705,6 @@ internal class RatedChanges(val changes: List<JourneyChange>, val ratings: List<
  * data of OpenStreetMap and of the change positions, and the lookups the interface installed.
  */
 internal object ChangeRatings {
-    // A power of two: the slot of a journey is its identity hash, masked. 256 entries hold the
-    // journeys of several searches; more only kept old live data alive.
-    private const val SIZE = 128
-    private const val MASK = SIZE - 1
-    private const val WAYS = 2
-    private val journeys = arrayOfNulls<Journey>(SIZE * WAYS)
-    private val rated = arrayOfNulls<RatedChanges>(SIZE * WAYS)
-    private val versions = IntArray(SIZE * WAYS)
-    // Per slot the way used last: a new entry takes the other one (least recently used).
-    private val recent = ByteArray(SIZE)
     // Counts every clearing of the kept answers: an answer worked out before one is not kept.
     private var epoch = 0
     private var walks: Any? = null
@@ -1623,43 +1738,122 @@ internal object ChangeRatings {
             kept(journey, version)?.let { return it }
             epoch
         }
+        // r47 review: another journey with legs that read the same to the rating (a refresh
+        // without news, a journey put together again): its ratings on these legs.
+        val key = ratingKeyOf(journey.legs)
+        val same = synchronized(this) { tables.ofContent(key)?.takeIf { it.version == version && it.epoch == epoch && epoch == since } }
+        same?.on(journey)?.let { bound ->
+            reused++
+            carryChangeCap(journey, bound)
+            keep(journey, version, since, bound, null)
+            return bound
+        }
+        computed++
         val raw = rawChangesOf(journey)
-        val ratings = raw.map { uncertainTightness(it, changeTightness(it.arriving, it.next, it.walkMinutes)) }
+        // What the change needs is asked once, for the rating and the spare (changeTightness and
+        // changeSpare each looked up its station): the spare is known with every rating, and
+        // goes with the ratings kept by content.
+        val spares = LongArray(raw.size)
+        val ratings = raw.mapIndexed { index, change ->
+            val gap = changeGapMinutes(change.arriving, change.next)
+            val need = changeNeed(change.arriving, change.next, change.walkMinutes)
+            spares[index] = gap - need
+            change.knownSpare = spares[index]
+            uncertainTightness(change, paceTightness(gap, need, changeBriskNeed(change.arriving, change.next, change.walkMinutes)))
+        }
         val result = RatedChanges(
-            raw.mapIndexed { index, change ->
-                // An uncertain change has worked out its spare for the rating already.
-                change.copy(rating = ratings[index]).also { if (change.uncertain) it.knownSpare = change.spare }
-            },
+            raw.mapIndexed { index, change -> change.copy(rating = ratings[index]).also { it.knownSpare = spares[index] } },
             ratings,
         )
-        keep(journey, version, since, result)
+        carryChangeCap(journey, result)
+        keep(journey, version, since, result, key)
         return result
+    }
+
+    /** How often the ratings of another journey with the same legs to the rating were taken (see RatingKeep.kt). */
+    @Volatile
+    var reused = 0L
+        private set
+
+    // The answers kept beyond the journey object (see RatingKeep.kt); under the lock.
+    private val tables = RatingTables()
+
+    // How many loads of data in pieces are under way (see holdData); under the lock.
+    private var held = 0
+
+    /** How often every kept answer was dropped (for the performance lab and the tests). */
+    val clearings: Int @Synchronized get() = epoch
+
+    /**
+     * r47 review: the packs of OpenStreetMap come in tile by tile, then the change positions of
+     * their states; each piece was other data to the rating and dropped every kept answer, once
+     * per tile, with a search on screen. From here to [releaseData] the kept answers stay; the
+     * release drops them once where anything came in. An answer worked out meanwhile may have
+     * read some of the new data: it goes with that one clearing too.
+     */
+    @Synchronized
+    fun holdData() {
+        validate()
+        held++
+    }
+
+    /** The end of [holdData]. */
+    @Synchronized
+    fun releaseData() {
+        if (held > 0) held--
+        if (held == 0) validate()
     }
 
     /** Drops every kept answer, as when memory runs short (see NextStopApp.onTrimMemory). */
     @Synchronized
     fun clear() {
-        journeys.fill(null)
-        rated.fill(null)
         epoch++
+        tables.clear()
+    }
+
+    /**
+     * r68: [journey] rated as [given] says (per change by the index of its next leg: the minutes
+     * on foot, the spare and the rating), kept as if worked out here. A capture of the selection
+     * (see SelectionCapture.kt) notes the ratings of the phone, made with its station data (the
+     * walks of OpenStreetMap, platform and stop positions) that a replay on another machine does
+     * not have: a minute more or less needed at a change hid a twin by another step there. False,
+     * and nothing kept, where the changes found here are not those given (an older app).
+     */
+    fun seed(journey: Journey, given: Map<Int, Triple<Long, Long, Tightness>>): Boolean {
+        val version = ratingSettingsVersion
+        val since = synchronized(this) {
+            validate()
+            epoch
+        }
+        val raw = rawChangesOf(journey)
+        if (raw.size != given.size || raw.any { it.nextIndex !in given }) return false
+        val changes = raw.map { change ->
+            val (walk, spare, rating) = given.getValue(change.nextIndex)
+            change.copy(walkMinutes = walk, rating = rating).also { it.knownSpare = spare }
+        }
+        val result = RatedChanges(changes, changes.map { it.rating ?: Tightness.Comfortable })
+        carryChangeCap(journey, result)
+        keep(journey, version, since, result, ratingKeyOf(journey.legs))
+        return true
     }
 
     /** Clears what is kept when anything the rating reads (not a setting) is another object now. Under the lock. */
     private fun validate() {
         // Anything the rating reads that is not a setting: when one of them is another object, nothing kept is right.
-        val nowWalks: Any = transferWalkSeconds
-        val nowPlatforms: Any = ridePlatforms
-        val nowRecords: Any = samePlatformRecord
-        val nowOsm = OsmStations.ratingData
-        val nowPositions = ChangePositions.ratingRecords
-        val nowRegions = ChangePositions.ratingRegions
+        // While data comes in pieces (see holdData) the data kept so far counts: one clearing at the end.
+        val hold = held > 0
+        val nowWalks: Any? = if (hold) walks else transferWalkSeconds
+        val nowPlatforms: Any? = if (hold) platforms else ridePlatforms
+        val nowRecords: Any? = if (hold) records else samePlatformRecord
+        val nowOsm = if (hold) osm else OsmStations.ratingData
+        val nowPositions = if (hold) positions else ChangePositions.ratingRecords
+        val nowRegions = if (hold) regions else ChangePositions.ratingRegions
         if (nowWalks !== walks || nowPlatforms !== platforms || nowRecords !== records || nowOsm !== osm ||
             nowPositions !== positions || nowRegions !== regions || normalSpare != normal || relaxedSpare != relaxed ||
             changeBufferSeconds != buffer || walkSpeedFactor != pace || stepFreeWalks != stepFree
         ) {
-            journeys.fill(null)
-            rated.fill(null)
             epoch++
+            tables.clear()
             walks = nowWalks
             platforms = nowPlatforms
             records = nowRecords
@@ -1678,40 +1872,31 @@ internal object ChangeRatings {
     private fun kept(journey: Journey, version: Int): RatedChanges? {
         asked++
         validate()
-        val index = System.identityHashCode(journey) and MASK
-        val slot = index * WAYS
-        for (way in 0 until WAYS) {
-            val at = slot + way
-            if (journeys[at] === journey && versions[at] == version) {
-                recent[index] = way.toByte()
-                return rated[at]
-            }
+        val kept = journey.keptRating
+        if (kept != null && kept.version == version && kept.epoch == epoch) return kept.rated
+        // A copy of a journey rated before (the same list of legs): its answer.
+        val copied = tables.ofLegs(journey.legs)
+        if (copied != null && copied.version == version && copied.epoch == epoch) {
+            journey.keptRating = copied
+            return copied.rated
         }
-        computed++
         return null
     }
 
     @Synchronized
-    private fun keep(journey: Journey, version: Int, since: Int, result: RatedChanges) {
+    private fun keep(journey: Journey, version: Int, since: Int, result: RatedChanges, key: RatingKey?) {
         // Data that changed while it was worked out (a pack of OpenStreetMap came in, the cache
         // was cleared): not kept, the next call works it out again with the new data.
         validate()
         if (epoch != since) return
-        val index = System.identityHashCode(journey) and MASK
-        val slot = index * WAYS
-        // The same journey (an older version of the settings) or an empty way first, else the
-        // way not used last in this slot.
-        var way = -1
-        for (w in 0 until WAYS) if (journeys[slot + w] === journey) way = w
-        if (way < 0) for (w in 0 until WAYS) if (way < 0 && journeys[slot + w] == null) way = w
-        if (way < 0) way = (recent[index] + 1) % WAYS
-        recent[index] = way.toByte()
-        val at = slot + way
-        journeys[at] = journey
-        rated[at] = result
-        versions[at] = version
+        val kept = KeptRating(result, version, since)
+        journey.keptRating = kept
+        tables.keep(journey.legs, kept, key)
     }
 }
+
+/** What [Journey.keptRating] holds: the rated changes, for the rating settings [version] and the [epoch] of [ChangeRatings]. */
+internal class KeptRating(val rated: RatedChanges, val version: Int, val epoch: Int)
 
 /**
  * The category of the change that leads to the leg at [nextIndex] of [journey]; null when
@@ -1732,11 +1917,30 @@ fun loosestLevel(levels: Collection<TransferComfort>): TransferComfort? = levels
  */
 fun transferBuffers(journey: Journey): List<Long> = journeyChangesOf(journey).map { it.spare }
 
-/** How tight the tightest change of [journey] is; null for a journey without a change. */
-fun journeyTightness(journey: Journey): Tightness? =
+/** How tight the tightest change of [journey] is by the changes alone; null for a journey without a change. */
+fun tightestChange(journey: Journey): Tightness? =
     journeyChangeRatings(journey).maxByOrNull { it.ordinal }
 
-/** The category of [journey] by its tightest change; a journey without a change is relaxed. */
+/**
+ * How tight [journey] is: its tightest change, and (r50, the owner's rule) a journey with more
+ * changes than the journeys around it need ([journeyMoreChanges], see withChangeCaps) is
+ * "Normal" ([Tightness.Tight]) at best even where each change is comfortable: every change is a
+ * chance to lose time. The rating of each change stays what it is (see [journeyChangeRatings]);
+ * only the level of the journey is capped. Null for a journey without a change. Everything that
+ * names the level of a journey (the word and colour of a chart column, the level filter, the
+ * list, the watch) reads this one.
+ */
+fun journeyTightness(journey: Journey): Tightness? =
+    ChangeRatings.of(journey).let { rated -> cappedTightness(rated.ratings.maxByOrNull { it.ordinal }, rated.moreChanges) }
+
+/** True when [journey] has more changes than the journeys of its search around it need (see withChangeCaps); false outside a search. */
+fun journeyMoreChanges(journey: Journey): Boolean = ChangeRatings.of(journey).moreChanges
+
+/** [tightest] as the level of a journey that has more changes than needed ([moreChanges]) or not (see [journeyTightness]). */
+fun cappedTightness(tightest: Tightness?, moreChanges: Boolean): Tightness? =
+    if (moreChanges && tightest == Tightness.Comfortable) Tightness.Tight else tightest
+
+/** The category of [journey] (see [journeyTightness]); a journey without a change is relaxed. */
 fun journeyComfort(journey: Journey): TransferComfort =
     journeyTightness(journey)?.let { transferComfort(it) } ?: TransferComfort.Relaxed
 
@@ -1749,6 +1953,30 @@ fun journeyComfort(journey: Journey): TransferComfort =
 fun journeyKey(journey: Journey): String = journey.rides.joinToString("|") { ride ->
     "${(ride.timetableLine ?: ride.line)?.let { normalLine(it) } ?: "?"}@${ride.plannedDeparture ?: ride.departure}>" +
         "${ride.plannedArrival ?: ride.arrival}:${stationKey(ride.fromPlace, ride.from)}>${stationKey(ride.toPlace, ride.to)}"
+}
+
+/**
+ * What stays of a journey over the refreshes of a search: its rides (see [journeyKey]: lines,
+ * planned times and stations), whatever the walks. [Journey.id] holds the times of the walks
+ * too, and a walk without a planned time has the live one there: a refresh that times the walk
+ * from the door anew (or shifts it with a delay) gives the same journey another id, and what
+ * the chart remembered by id (the hides and slots of the selection, the kept and the picked
+ * column) was lost. A journey without a ride is its walk: from where to where; rides without
+ * planned times are known by their trips.
+ */
+fun journeyStableKey(journey: Journey): String = journey.stableKeyKept ?: stableKeyOf(journey).also { journey.stableKeyKept = it }
+
+private fun stableKeyOf(journey: Journey): String {
+    // Rides without planned times (a provider without a timetable): journeyKey holds their live
+    // times there, which move with every refresh; the trips say which rides they are.
+    if (!ridesPlanned(journey.legs)) {
+        val rides = journey.rides
+        if (rides.isNotEmpty() && rides.all { it.tripId != null }) return rides.joinToString("|") { "${it.tripId}:${it.from}>${it.to}" }
+    }
+    val rides = journeyKey(journey)
+    if (rides.isNotEmpty()) return rides
+    val first = journey.legs.firstOrNull() ?: return ""
+    return "walk:${first.from}>${journey.legs.last().to}"
 }
 
 /** A station in one form for [journeyKey]: its VBB number where the id holds one, else its name. */
@@ -1782,16 +2010,18 @@ fun isProductWord(name: String): Boolean = name.trim().lowercase() in PRODUCT_ON
  * - FlixBus and FlixTrain read alike from every provider: "FlixBus 260", "FLX 30" (see
  *   [flixLineName]).
  *
- * Other names stay as they are.
+ * Other names stay as they are. rv131: the letter only where [letters] (the default; Transitous
+ * passes false for lines outside the German-speaking countries, see motisRapidLetters).
  */
-fun rapidLineName(name: String?, product: String): String? {
+fun rapidLineName(name: String?, product: String, letters: Boolean = true): String? {
     val plain = flixLineName(withoutProductWord(name ?: return null), product)
     val letter = when (product) {
         "suburban" -> "S"
         "subway" -> "U"
         else -> return canonicalTrainKind(plain, product)
     }
-    return if (plain.length in 1..2 && plain.all { it.isDigit() }) "$letter$plain" else plain
+    // rv131: [letters] false where the lines are not written so (New York's subway "1" is no "U1").
+    return if (letters && plain.length in 1..2 && plain.all { it.isDigit() }) "$letter$plain" else plain
 }
 
 /** The remark code of HAFAS for a run that is not in the timetable but added ("Zusatzfahrt"). */
@@ -1801,22 +2031,26 @@ const val ADDITIONAL_SERVICE_CODE = "text.realtime.journey.additional.service"
 const val REPLACEMENT_WINDOW_MINUTES = 3L
 
 /**
- * A board where a cancelled run and an additional run of the same line, the same way and
- * platform leave at the same planned time (within [REPLACEMENT_WINDOW_MINUTES]) shows one
- * row: the additional run, marked as standing in for the cancelled one, which is left out.
+ * A board where a cancelled run and an additional run of the same line and platform leave at
+ * the same planned time (within [REPLACEMENT_WINDOW_MINUTES]) shows one row: the additional
+ * run, marked as standing in for the cancelled one, which is left out (see [standsIn]).
  * BVG HAFAS announces a replacement S1 that way: the S1 "fällt aus" and an extra "1" leaves
- * from the same platform at the same minute. An additional run that doubles a regular run
- * which still goes (same line, way, platform and planned minute) is one train shown twice: only the
- * regular run stays. Other runs stay as they are, in their order.
+ * from the same platform at the same minute; the extra run may end earlier than the cancelled
+ * one (a ring train "fällt aus", the extra one runs to a station on the ring). An additional
+ * run that doubles a regular run which still goes (same line, way, platform and planned
+ * minute) is one train shown twice: only the regular run stays. Other runs stay as they are,
+ * in their order.
  */
 fun mergeReplacements(departures: List<Departure>): List<Departure> {
-    if (departures.none { it.additional }) return departures
+    if (departures.none { it.additional } && departures.none { it.cancelled && ringRun(it) }) return departures
     val replaced = mutableSetOf<Int>()
     val merged = departures.mapIndexed { index, departure ->
-        if (!departure.additional || departure.cancelled) return@mapIndexed departure
-        val match = departures.indices.firstOrNull { other ->
-            other != index && other !in replaced && replaces(departure, departures[other])
-        } ?: return@mapIndexed departure
+        if (departure.cancelled) return@mapIndexed departure
+        // The nearest in time of the cancelled runs it can stand in for.
+        val match = departures.indices
+            .filter { other -> other != index && other !in replaced && standsIn(departure, departures[other]) }
+            .minByOrNull { other -> plannedMinutesApart(departure, departures[other]) ?: Long.MAX_VALUE }
+            ?: return@mapIndexed departure
         replaced += match
         departure.copy(replaces = departures[match].line)
     }
@@ -1828,30 +2062,79 @@ fun mergeReplacements(departures: List<Departure>): List<Departure> {
     return merged.filterIndexed { index, _ -> index !in replaced && index !in doubled }
 }
 
-/** True when [extra] (an additional run) stands in for [regular], a cancelled run. */
-private fun replaces(extra: Departure, regular: Departure): Boolean {
-    if (!regular.cancelled || regular.additional) return false
-    return sameRun(extra, regular, REPLACEMENT_WINDOW_MINUTES)
+private val RING_WORD = Regex("(^|[^\\p{L}])ring(bahn)?($|[^\\p{L}])", RegexOption.IGNORE_CASE)
+
+/** True for a run around a ring: its direction says so ("Ring", "Ringbahn S41", a circling arrow). */
+internal fun ringRun(run: Departure): Boolean =
+    RING_WORD.containsMatchIn(run.direction) || run.direction.any { it in "\u21BA\u21BB\u27F2\u27F3" }
+
+/**
+ * True when [extra], a run that goes, stands in for [regular], a cancelled run of the
+ * timetable: the same line at the same station within [REPLACEMENT_WINDOW_MINUTES] of its
+ * planned time, from the same platform where both name one, and
+ * - the same way (direction or destination), [extra] announced as additional; or
+ * - another destination (a run that ends earlier or goes on elsewhere), [extra] announced as
+ *   additional and not heading the other way as far as the places tell; or
+ * - [regular] a run around a ring and [extra] a run of that line to a station on it, additional
+ *   or not (the line name is the direction of travel on a ring).
+ */
+fun standsIn(extra: Departure, regular: Departure): Boolean {
+    if (extra.cancelled || !regular.cancelled || regular.additional) return false
+    if (!sameLineAndPlace(extra, regular, REPLACEMENT_WINDOW_MINUTES)) return false
+    val sameWay = sameWay(extra, regular)
+    if (extra.additional) return sameWay || sameHeading(extra, regular) != false
+    return !sameWay && ringRun(regular) && !ringRun(extra)
 }
 
 /** True when [extra] (an additional run that goes) is the same train as [regular], a regular run that goes too. */
 private fun doubles(extra: Departure, regular: Departure): Boolean {
     if (regular.cancelled || regular.additional) return false
     // Two trains can follow each other within minutes; the very same minute is one train.
-    return sameRun(extra, regular, windowMinutes = 0)
+    return sameWay(extra, regular) && sameLineAndPlace(extra, regular, windowMinutes = 0)
 }
 
-/** Same line, way, platform, station complex and planned minute (within [windowMinutes]). */
-private fun sameRun(extra: Departure, regular: Departure, windowMinutes: Long): Boolean {
-    if (!extra.line.equals(regular.line, ignoreCase = true) || extra.product != regular.product) return false
-    val sameWay = extra.direction.trim().equals(regular.direction.trim(), ignoreCase = true) ||
+/** The same direction as text, or the same destination. */
+private fun sameWay(extra: Departure, regular: Departure): Boolean =
+    extra.direction.trim().equals(regular.direction.trim(), ignoreCase = true) ||
         (extra.destination != null && extra.destination.id == regular.destination?.id)
-    if (!sameWay) return false
-    if (extra.platform?.trim().orEmpty() != regular.platform?.trim().orEmpty()) return false
+
+/** The minutes between the planned times of two runs; null where one has none. */
+private fun plannedMinutesApart(extra: Departure, regular: Departure): Long? {
+    val a = (extra.plannedTime ?: extra.time)?.toEpochSecond()?.div(60) ?: return null
+    val b = (regular.plannedTime ?: regular.time)?.toEpochSecond()?.div(60) ?: return null
+    return kotlin.math.abs(a - b)
+}
+
+/**
+ * Same line, station complex and planned minute (within [windowMinutes]), and the same
+ * platform where both runs name one: a cancelled run often has none any more.
+ */
+private fun sameLineAndPlace(extra: Departure, regular: Departure, windowMinutes: Long): Boolean {
+    if (!extra.line.equals(regular.line, ignoreCase = true) || extra.product != regular.product) return false
+    val first = extra.platform?.takeIf { it.isNotBlank() }
+    val second = regular.platform?.takeIf { it.isNotBlank() }
+    if (first != null && second != null && !samePlatform(first, second)) return false
     if (!sameStopComplex(extra.stop, regular.stop)) return false
-    val a = (extra.plannedTime ?: extra.time)?.toEpochSecond()?.div(60) ?: return false
-    val b = (regular.plannedTime ?: regular.time)?.toEpochSecond()?.div(60) ?: return false
-    return kotlin.math.abs(a - b) <= windowMinutes
+    val apart = plannedMinutesApart(extra, regular) ?: return false
+    return apart <= windowMinutes
+}
+
+/**
+ * Whether two runs leave the stop the same way, by where their destinations lie from it: false
+ * when they lie in opposite directions (more than a right angle apart), null where a place is
+ * not known or a destination is the stop itself (a ring).
+ */
+internal fun sameHeading(extra: Departure, regular: Departure): Boolean? {
+    val from = extra.at ?: extra.stop?.position ?: regular.at ?: regular.stop?.position ?: return null
+    val a = extra.destination?.position ?: return null
+    val b = regular.destination?.position ?: return null
+    if (spotMeters(from, a) < SAME_COMPLEX_METERS || spotMeters(from, b) < SAME_COMPLEX_METERS) return null
+    val scale = kotlin.math.cos(Math.toRadians(from.first))
+    val ax = (a.second - from.second) * scale
+    val ay = a.first - from.first
+    val bx = (b.second - from.second) * scale
+    val by = b.first - from.first
+    return ax * bx + ay * by > 0.0
 }
 
 // Stops this close with the same name are one station complex.

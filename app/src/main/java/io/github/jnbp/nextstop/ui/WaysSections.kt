@@ -264,7 +264,7 @@ fun PlannedTripCard(trip: PlannedTrip, now: OffsetDateTime, modifier: Modifier =
 
 /** "in 12′", "in 9:05 h", or "now". */
 @Composable
-private fun leaveInText(minutes: Long): String = when {
+internal fun leaveInText(minutes: Long): String = when {
     minutes <= 0 -> stringResource(R.string.ways_leave_now)
     minutes < 60 -> stringResource(R.string.ways_leave_in_min, minutes.toInt())
     else -> stringResource(R.string.ways_leave_in_hours, (minutes / 60).toInt(), (minutes % 60).toInt())

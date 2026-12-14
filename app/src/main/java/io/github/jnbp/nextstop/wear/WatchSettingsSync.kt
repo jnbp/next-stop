@@ -58,7 +58,47 @@ object WatchSettingKeys {
 
     /** "true"/"false": the crown on the watch's trip overview shows the time travel pill (default off). */
     const val CROWN_TIME_TRAVEL = "crownTimeTravel"
+
+    /**
+     * "true"/"false": a full-screen map raises the brightness of the screen while it is in front
+     * and not in always-on ("Karte heller anzeigen", rv142; default off, see MapBrightness.kt).
+     */
+    const val MAP_BRIGHTEN = "mapBrighten"
+
+    /**
+     * Where the watch's accent comes from: a name of AccentChoice ("Phone": as the phone's
+     * colour scheme, the default; "NextStop": the Next Stop blue; "Custom": [ACCENT_CUSTOM]).
+     */
+    const val ACCENT = "accent"
+
+    /** The own accent colour of the watch as "#AARRGGBB", one of the phone's ACCENT_PRESETS. */
+    const val ACCENT_CUSTOM = "accentCustom"
+
+    /**
+     * Written by the phone alone: the accent of its chosen colour scheme on dark as
+     * "#AARRGGBB", or "NextStop" for the Next Stop scheme (the watch then keeps its own blue).
+     */
+    const val PHONE_ACCENT = "phoneAccent"
 }
+
+/** The value of [WatchSettingKeys.PHONE_ACCENT] while the phone uses the Next Stop scheme. */
+const val PHONE_ACCENT_NEXT_STOP = "NextStop"
+
+/** The choices of [WatchSettingKeys.ACCENT], in the order of the setting (the watch's AccentChoice names). */
+val WATCH_ACCENT_CHOICES = listOf("Phone", "NextStop", "Custom")
+
+/** [argb] as "#AARRGGBB", as the settings carry a colour. */
+fun watchArgbText(argb: Int): String = "#%08X".format(argb)
+
+/** A colour "#AARRGGBB" of the settings as ARGB, null when it does not read as one. */
+fun watchArgbOf(text: String?): Int? =
+    text?.removePrefix("#")?.takeIf { it.length == 8 }?.toLongOrNull(16)?.toInt()
+
+/**
+ * Whether the complications show the icon of the trip's state by default (no: the app's icon is the
+ * default, decision of 19.11.; the setting switches to the state icons).
+ */
+const val STATE_ICONS_DEFAULT = false
 
 /** The version of the settings item; a reader takes every version and keeps what it does not know. */
 const val WATCH_SETTINGS_VERSION = 1

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_notice_title">Neue Version verfügbar</string>
+    <string name="update_notice_version">Version %1$s auf GitHub</string>
+    <string name="update_notice_open">Ansehen</string>
+    <string name="update_notice_later">Später</string>
+    <string name="update_ready_title">Update geladen</string>
+    <string name="update_ready_text">Starte Next Stop neu, um die neue Version zu nutzen.</string>
+    <string name="update_ready_restart">Neu starten</string>
+    <string name="update_check_title">Nach Updates suchen</string>
+    <string name="update_check_text">Einmal am Tag, während die App offen ist, fragt sie bei GitHub nach einer neuen Version. Sie lädt nie selbst etwas herunter.</string>
+    <string name="update_check_text_newer">Version %1$s ist auf GitHub verfügbar.</string>
+</resources>

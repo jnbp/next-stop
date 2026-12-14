@@ -54,3 +54,4 @@ wear/release/
 *.hprof
 *.pem
 google-services.json
+fastlane/metadata/android/*/images/*-raw/

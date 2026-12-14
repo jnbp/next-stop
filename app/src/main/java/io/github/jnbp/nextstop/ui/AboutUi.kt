@@ -34,7 +34,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,7 +56,11 @@ import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.BuildConfig
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.BUNDLED_FONTS
+import io.github.jnbp.nextstop.data.BUNDLED_LICENSE_TEXTS
+import io.github.jnbp.nextstop.data.BundledLicenseText
 import io.github.jnbp.nextstop.data.BvgRestSource
+import io.github.jnbp.nextstop.data.OverlayKind
+import io.github.jnbp.nextstop.data.OverlaySource
 import io.github.jnbp.nextstop.data.PhotonSearch
 import io.github.jnbp.nextstop.data.SunWeather
 import io.github.jnbp.nextstop.data.ProjectLinks
@@ -63,10 +70,15 @@ import io.github.jnbp.nextstop.data.ThirdPartyNotice
 import io.github.jnbp.nextstop.data.TransitousSource
 import io.github.jnbp.nextstop.data.appLanguage
 import io.github.jnbp.nextstop.ui.theme.AppColors
+import io.github.jnbp.nextstop.update.StoreBuild
+import io.github.jnbp.nextstop.update.UpdateCheckSetting
+import io.github.jnbp.nextstop.update.knownNewerVersion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /*
  * "About Next Stop", the last category of the settings: the app's name, version and promise
- * (free, open source, no ads, no tracking), the links to its code, website, privacy policy and
+ * (free, open source, no ads, no tracking), the links to its code, website, privacy policy, imprint and
  * issues, and three sheets: the license in plain words, the open-source libraries and fonts
  * (from data/ThirdPartyNotices.kt), and every data source with its attribution. The data
  * sources sheet is also what the small "i" on the map opens ([MapInfoButton]), so the
@@ -83,49 +95,59 @@ internal fun AboutSettings() {
     val context = LocalContext.current
     val language = remember(context) { appLanguage(context) }
     var sheet by rememberSaveable { mutableStateOf(AboutSheet.None) }
-    val last = 7
+    // rv145: the GitHub build has the switch "Nach Updates suchen" under the version (Play updates itself).
+    val u = if (StoreBuild.UPDATE_SETTING) 1 else 0
+    val last = 8 + u
     SettingsGroup(label = stringResource(R.string.about_title)) {
         AboutHeader(shape = groupShape(0, last))
+        if (u == 1) UpdateCheckRow(shape = groupShape(1, last))
         AboutRow(
-            shape = groupShape(1, last),
+            shape = groupShape(1 + u, last),
             title = stringResource(R.string.about_source),
             text = shownAddress(ProjectLinks.SOURCE_CODE),
             external = true,
         ) { openInBrowser(context, ProjectLinks.SOURCE_CODE) }
         val website = ProjectLinks.website(language)
         AboutRow(
-            shape = groupShape(2, last),
+            shape = groupShape(2 + u, last),
             title = stringResource(R.string.source_link_website),
             text = shownAddress(website),
             external = true,
         ) { openInBrowser(context, website) }
         val privacy = ProjectLinks.privacyPolicy(language)
         AboutRow(
-            shape = groupShape(3, last),
+            shape = groupShape(3 + u, last),
             title = stringResource(R.string.about_privacy),
             text = shownAddress(privacy),
             external = true,
         ) { openInBrowser(context, privacy) }
+        // The imprint (provider and postal address) is the one of bapo.me, which covers the website too.
         AboutRow(
-            shape = groupShape(4, last),
+            shape = groupShape(4 + u, last),
+            title = stringResource(R.string.r36legal2_imprint),
+            text = shownAddress(ProjectLinks.IMPRINT).substringBefore('#'),
+            external = true,
+        ) { openInBrowser(context, ProjectLinks.IMPRINT) }
+        AboutRow(
+            shape = groupShape(5 + u, last),
             title = stringResource(R.string.about_report),
             text = shownAddress(ProjectLinks.ISSUES),
             external = true,
         ) { openInBrowser(context, ProjectLinks.ISSUES) }
         AboutRow(
-            shape = groupShape(5, last),
+            shape = groupShape(6 + u, last),
             title = stringResource(R.string.about_license),
             text = stringResource(R.string.about_license_text, ProjectLinks.LICENSE_ID),
             external = false,
         ) { sheet = AboutSheet.License }
         AboutRow(
-            shape = groupShape(6, last),
+            shape = groupShape(7 + u, last),
             title = stringResource(R.string.about_libraries),
             text = stringResource(R.string.about_libraries_text),
             external = false,
         ) { sheet = AboutSheet.Libraries }
         AboutRow(
-            shape = groupShape(7, last),
+            shape = groupShape(8 + u, last),
             title = stringResource(R.string.about_sources),
             text = stringResource(R.string.about_sources_text),
             external = false,
@@ -137,6 +159,31 @@ internal fun AboutSettings() {
         AboutSheet.License -> LicenseSheet(onDismiss = close)
         AboutSheet.Libraries -> LibrariesSheet(onDismiss = close)
         AboutSheet.Sources -> DataSourcesSheet(onDismiss = close)
+    }
+}
+
+/**
+ * rv145: "Nach Updates suchen" (GitHub build only): once a day while the app is open it asks
+ * GitHub for the latest release (see update/GithubUpdateChecker). Under it the newer version
+ * the last check found, if any.
+ */
+@Composable
+private fun UpdateCheckRow(shape: Shape) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { UpdateCheckSetting.load(context) }
+    val newer = remember(context, UpdateCheckSetting.enabled) { knownNewerVersion(context) }
+    Box(modifier = Modifier.testTag(UiTags.SETTINGS_UPDATE_CHECK)) {
+        SwitchRow(
+            shape = shape,
+            title = stringResource(R.string.update_check_title),
+            text = if (newer != null && UpdateCheckSetting.enabled) {
+                stringResource(R.string.update_check_text_newer, newer)
+            } else {
+                stringResource(R.string.update_check_text)
+            },
+            checked = UpdateCheckSetting.enabled,
+            onChange = { value -> UpdateCheckSetting.update(context, value) },
+        )
     }
 }
 
@@ -195,6 +242,7 @@ private fun AboutRow(shape: Shape, title: String, text: String, external: Boolea
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .clickable(onClickLabel = if (external) leaves else null, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -294,16 +342,58 @@ private fun LicenseSheet(onDismiss: () -> Unit) {
     }
 }
 
-/** The libraries and fonts of the apps, each with its maker and license; a tap opens its page. */
+/**
+ * The libraries and fonts of the apps, each with its maker and license; a tap opens its page.
+ * Below them the license texts that come with the app (BUNDLED_LICENSE_TEXTS), which open in
+ * full on a sheet of their own: BSD, MIT, Apache and the OFL ask that the text go with every copy.
+ */
 @Composable
 private fun LibrariesSheet(onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf<BundledLicenseText?>(null) }
     AboutSheetFrame(title = stringResource(R.string.about_libraries), onDismiss = onDismiss) {
         SheetText(stringResource(R.string.libraries_intro))
         SectionLabel(stringResource(R.string.libraries_group), modifier = Modifier.padding(bottom = 4.dp))
-        NoticeRows(THIRD_PARTY_LIBRARIES)
+        // rv145: only the libraries of this build (the GitHub build has no In-App Updates of Play).
+        NoticeRows(THIRD_PARTY_LIBRARIES.filter { it.onlyIn == null || it.onlyIn == StoreBuild.NAME })
         Spacer(modifier = Modifier.height(12.dp))
         SectionLabel(stringResource(R.string.libraries_fonts), modifier = Modifier.padding(bottom = 4.dp))
         NoticeRows(BUNDLED_FONTS)
+        Spacer(modifier = Modifier.height(12.dp))
+        SectionLabel(stringResource(R.string.r36legal_texts_group), modifier = Modifier.padding(bottom = 4.dp))
+        val inApp = stringResource(R.string.r36legal_texts_text)
+        BUNDLED_LICENSE_TEXTS.forEachIndexed { index, entry ->
+            AboutRow(
+                shape = groupShape(index, BUNDLED_LICENSE_TEXTS.lastIndex),
+                title = entry.title,
+                text = inApp,
+                external = false,
+            ) { text = entry }
+        }
+    }
+    text?.let { shown -> LicenseTextSheet(shown, onDismiss = { text = null }) }
+}
+
+/** The full [entry], read from the app's assets; empty while it loads or if it cannot be read. */
+@Composable
+private fun LicenseTextSheet(entry: BundledLicenseText, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val body by produceState("", entry.asset) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                context.assets.open(entry.asset).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (e: java.io.IOException) {
+                ""
+            }
+        }
+    }
+    AboutSheetFrame(title = entry.title, onDismiss = onDismiss) {
+        Text(
+            text = body,
+            color = AppColors.Ink,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+        )
     }
 }
 
@@ -330,6 +420,7 @@ private const val OPENFREEMAP_PAGE = "https://openfreemap.org"
 private const val VBB_API_PAGE = "https://unternehmen.vbb.de/en/digital-services/"
 private const val PTE_PAGE = "https://github.com/schildbach/public-transport-enabler"
 private const val OSRM_PAGE = "https://routing.openstreetmap.de"
+private const val OSM_FIX_THE_MAP_PAGE = "https://www.openstreetmap.org/fixthemap"
 private const val CHANGE_POSITIONS_PAGE = "https://github.com/derhuerst/vbb-change-positions"
 private const val ACCESSIBILITY_CLOUD_PAGE = "https://accessibility.cloud"
 private const val FASTA_PAGE = "https://developers.deutschebahn.com/db-api-marketplace/apis/product/fasta"
@@ -341,8 +432,10 @@ private const val ODBL = "ODbL 1.0"
  * Every source of data the app uses, with the attribution it asks for: OpenStreetMap (map,
  * stations, entrances, change positions; ODbL), the map tiles of OpenFreeMap (OpenMapTiles
  * schema), the timetable sources of the settings, Photon and the OSRM foot and bike server
- * (both on OpenStreetMap), the change positions of vbb-change-positions, the lift data and the
- * cloud cover of Open-Meteo for the hint of the sunny side.
+ * (both on OpenStreetMap), the realtime overlays (see OverlaySource), the change positions of
+ * vbb-change-positions, the lift data, the train formation of bahn.de (unofficial, asked only
+ * when switched on; see TrainFormation.kt) and the cloud cover of Open-Meteo for the hint of
+ * the sunny side.
  * public-transport-enabler only where the build includes it.
  */
 @Composable
@@ -356,7 +449,7 @@ private fun DataSourcesSheet(onDismiss: () -> Unit) {
             SourceCredit(
                 "OpenFreeMap",
                 stringResource(R.string.sources_tiles_use),
-                "OpenFreeMap · © OpenMapTiles · $osm",
+                "OpenFreeMap · © OpenMapTiles (CC BY 4.0) · $osm",
                 OPENFREEMAP_PAGE,
             ),
         )
@@ -380,13 +473,29 @@ private fun DataSourcesSheet(onDismiss: () -> Unit) {
         if (PteSource.INCLUDED) {
             add(SourceCredit("public-transport-enabler", stringResource(R.string.sources_pte_use), "BVG · $terms", PTE_PAGE))
         }
+        // The realtime sources on top of Transitous (see RealtimeOverlay), the EFA servers only with the library.
+        val overlayUse = stringResource(R.string.r30rt_sources_use)
+        for (source in OverlaySource.entries) {
+            if (source.kind == OverlayKind.Efa && !PteSource.INCLUDED) continue
+            val credit = if (source.open) "${source.holder} · ${source.licence}" else stringResource(R.string.r30rt_overlay_efa, source.holder)
+            add(SourceCredit(source.title, overlayUse, credit, source.pageUrl))
+        }
         add(SourceCredit("Photon", stringResource(R.string.sources_photon_use), "komoot · $osm", PhotonSearch.DEFAULT_URL))
         add(SourceCredit("OSRM", stringResource(R.string.sources_routing_use), "FOSSGIS e.V. · $osm", OSRM_PAGE))
+        // FOSSGIS asks every client of its routing servers to link to "fix the map" as well.
+        add(
+            SourceCredit(
+                stringResource(R.string.r36legal_fix_map_title),
+                stringResource(R.string.r36legal_fix_map_use),
+                "OpenStreetMap · openstreetmap.org/fixthemap",
+                OSM_FIX_THE_MAP_PAGE,
+            ),
+        )
         add(
             SourceCredit(
                 "vbb-change-positions",
                 stringResource(R.string.sources_change_use),
-                "derhuerst · $ODBL",
+                "Julius Tens and contributors · $ODBL",
                 CHANGE_POSITIONS_PAGE,
             ),
         )
@@ -396,6 +505,14 @@ private fun DataSourcesSheet(onDismiss: () -> Unit) {
                 stringResource(R.string.sources_lifts_use),
                 "Sozialhelden e.V. · brokenlifts.org · $terms",
                 ACCESSIBILITY_CLOUD_PAGE,
+            ),
+        )
+        add(
+            SourceCredit(
+                stringResource(R.string.r35wagen_title),
+                stringResource(R.string.r35wagen_sources_use),
+                stringResource(R.string.r35wagen_credit),
+                "https://www.bahn.de/service/fahrplaene/wagenreihung",
             ),
         )
         add(SourceCredit("DB FaSta", stringResource(R.string.sources_fasta_use), "Deutsche Bahn · CC BY 4.0", FASTA_PAGE))
@@ -449,10 +566,14 @@ internal fun MapInfoButton(modifier: Modifier = Modifier) {
             .size(MAP_INFO_SIZE),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = "i", color = AppColors.Muted, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+        // Only the "i" of the info icon (see InfoIcon): the round button is its ring.
+        InfoIcon(color = AppColors.Muted, size = MAP_INFO_GLYPH, ring = false)
     }
     if (open) DataSourcesSheet(onDismiss = { open = false })
 }
 
 // The "i" is smaller than the round buttons of the map (48 dp): it is there, but quiet.
 private val MAP_INFO_SIZE = 32.dp
+
+// The box of the drawn "i" in it: as tall as the bold letter of 15 sp it was.
+private val MAP_INFO_GLYPH = 20.dp

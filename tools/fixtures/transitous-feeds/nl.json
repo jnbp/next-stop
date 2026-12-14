@@ -1,0 +1,50 @@
+{
+    "maintainers": [
+        {
+            "name": "Jonah Brüchert",
+            "github": "jbruechert"
+        },
+        {
+            "name": "Sander van Hoogdalem",
+            "github": "sandervhoogdalem"
+        }
+    ],
+    "sources": [
+        {
+            "name": "OpenOV",
+            "type": "http",
+            "url" : "https://gtfs.openov.nl/gtfs-rt/gtfs-openov-nl.zip",
+            "fix": true,
+            "drop-agency-names": [
+                "Eurobahn",
+                "VIAS"
+            ],
+            "license": {
+                "spdx-identifier": "CC0-1.0",
+                "url": "https://gtfs.openov.nl/LICENSE.TXT"
+            },
+            "script": "nl-OpenOV.lua"
+        },
+        {
+            "name": "OpenOV",
+            "type": "url",
+            "spec": "gtfs-rt",
+            "url": "https://gtfs.openov.nl/gtfs-rt/trainUpdates.pb",
+            "use-feed-proxy": true
+        },
+        {
+            "name": "OpenOV",
+            "type": "url",
+            "spec": "gtfs-rt",
+            "url": "https://gtfs.openov.nl/gtfs-rt/tripUpdates.pb",
+            "use-feed-proxy": true
+        },
+        {
+            "name": "OpenOV",
+            "type": "url",
+            "spec": "gtfs-rt",
+            "url": "https://gtfs.openov.nl/gtfs-rt/alerts.pb",
+            "use-feed-proxy": true
+        }
+    ]
+}

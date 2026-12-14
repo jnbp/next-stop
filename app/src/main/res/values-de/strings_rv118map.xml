@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv118map: die Suche der Länder auf der Seite "Regionen & Daten" -->
+    <string name="rv118_regions_search_hint">Land oder Region suchen</string>
+    <string name="rv118_regions_search_none">Kein Land und keine Region passt zu „%1$s“.</string>
+    <!-- rv118map: oben in den Verkehrsunternehmen und Datenquellen von Deutschland -->
+    <string name="rv118_de_wide_title">Ganz Deutschland: Fern-, Regional- und Nahverkehr</string>
+    <string name="rv118_de_wide_text">Die Fahrpläne aller Verkehrsunternehmen, auch von DB Fernverkehr und DB Regio, kommen über DELFI, den bundesweiten Datensatz bei Transitous.</string>
+    <string name="rv118_de_wide_live_partly">Echtzeit: Fernverkehr ja, Regional- und Nahverkehr teils.</string>
+    <string name="rv118_de_wide_live_all">Echtzeit: Fern-, Regional- und Nahverkehr.</string>
+    <string name="rv118_de_wide_live_long">Echtzeit: Fernverkehr.</string>
+</resources>

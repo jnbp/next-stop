@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Live trip: the cancelled ride goes on with the run that stands in for it. -->
+    <string name="replacement_ride_note">Runs as a replacement service</string>
+    <string name="replacement_ride_note_spoken">Runs as a replacement service for the cancelled %1$s</string>
+    <!-- Live trip: on board, the position is far off the planned way of the ride for a while. -->
+    <string name="companion_diverted">Train is on a diversion – times uncertain</string>
+</resources>

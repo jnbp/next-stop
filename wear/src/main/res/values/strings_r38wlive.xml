@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r38wlive: short phase words of the action page that are never cut on a small watch. -->
+    <string name="r38wlive_to_track">To platform</string>
+    <string name="r38wlive_to_bus">To the bus</string>
+    <string name="r38wlive_to_tram">To the tram</string>
+    <string name="r38wlive_to_ferry">To the ferry</string>
+    <!-- r38wlive: Plan B on the overview, as the Plan B menu of the phone. -->
+    <string name="r38wlive_plan_b">Plan B</string>
+    <string name="r38wlive_missed">Missed the %s</string>
+    <string name="r38wlive_missed_change">Missed the connection</string>
+    <string name="r38wlive_late">The %s is late / cancelled</string>
+    <string name="r38wlive_wrong">Got on the wrong one</string>
+    <string name="r38wlive_plan_b_note">Searches again from here to the destination.</string>
+    <string name="r38wlive_noun_bus">bus</string>
+    <string name="r38wlive_noun_tram">tram</string>
+    <string name="r38wlive_noun_ubahn">U-Bahn</string>
+    <string name="r38wlive_noun_sbahn">S-Bahn</string>
+    <string name="r38wlive_noun_train">train</string>
+    <string name="r38wlive_noun_ferry">ferry</string>
+</resources>

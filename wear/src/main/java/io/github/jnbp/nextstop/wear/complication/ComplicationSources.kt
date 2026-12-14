@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.wear.complication
 
+import io.github.jnbp.nextstop.wear.data.lineArgb
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.TimeoutCancellationException
@@ -23,6 +24,13 @@ import io.github.jnbp.nextstop.wear.data.stopNameParts
 import io.github.jnbp.nextstop.wear.data.withHardTimeout
 import io.github.jnbp.nextstop.wear.data.withoutCancelledVariants
 import io.github.jnbp.nextstop.wear.tile.tripLines
+import io.github.jnbp.nextstop.wear.tile.tripRideTowards
+import io.github.jnbp.nextstop.wear.data.lineTowards
+import io.github.jnbp.nextstop.wear.tile.AppointmentWay
+import io.github.jnbp.nextstop.wear.tile.AutoShown
+import io.github.jnbp.nextstop.wear.tile.LeaveKind
+import io.github.jnbp.nextstop.wear.tile.TileData
+import io.github.jnbp.nextstop.wear.data.badgeLine
 import io.github.jnbp.nextstop.wear.ui.OpenRequest
 import io.github.jnbp.nextstop.wear.ui.clock
 
@@ -64,14 +72,29 @@ object ComplicationSources {
     private val client = BvgClient()
 
     /**
-     * Automatic: the companion while a trip runs, else the departures of the nearest stop (the
-     * favourite stop without a position), else (#235: the nearest has none to show) those of
-     * the favourite stop where it has any; else the state of the nearest with its icon.
+     * Automatic, by the choice of the tile "Automatisch" (data/AutoChoice.kt, the twin of the
+     * phone's, r34twin): the companion while a trip runs, else an appointment ("los 17:52"), the
+     * way the user usually takes at this time, the way to work or home ("Heim 6'"), else (also at
+     * a stop and near home) the departures of the nearest stop (the favourite stop without a position), else (#235: the nearest has none
+     * to show) those of the favourite stop where it has any; else the state of the nearest with its icon.
+     * The ways and the appointment come only from what a tile kept (r35compl): the system
+     * refreshes this in the background, where no connection search may run (battery).
      */
     suspend fun auto(context: Context, now: Long = System.currentTimeMillis()): Slides {
         val trip = WatchStore.trip.value
         if (autoMode(trip.active, trip.kind == StepKind.Arrived, trip.stale(now)) == AutoMode.Trip) {
             return Slides.one(tripSlide(context, trip, ComplicationKind.Auto))
+        }
+        when (val shown = TileData.autoBeforeNearby(context, now, offline = true).shown) {
+            is AutoShown.Trip -> return Slides.one(tripSlide(context, shown.trip, ComplicationKind.Auto))
+            is AutoShown.Appointment -> return Slides.one(appointmentSlide(context, shown.way))
+            is AutoShown.Commute -> {
+                val short = context.getString(if (shown.toWork) R.string.r34_comp_work else R.string.r34_comp_home)
+                waySlides(context, shown.target.place, short, shown.target.label, shown.journeys, now)?.let { return it }
+            }
+            is AutoShown.Habit -> waySlides(context, shown.target, shown.label, shown.label, shown.journeys, now)?.let { return it }
+            // At a stop or near home (decideAuto): the departures of the nearest stop, as below.
+            else -> Unit
         }
         val favorite = WatchStore.tileStop()
         val stop = NearestStop.find(context) ?: favorite
@@ -255,17 +278,98 @@ object ComplicationSources {
         val time = departure.time ?: now
         val towards = context.getString(R.string.towards_arrow, departure.direction)
         val delay = departure.delayMinutes?.takeIf { it > 0 }?.let { " +$it" }.orEmpty()
+        // r48tile: the line above the minutes ("204" over "4′"), never the clock time.
+        val slot = departureSlot(departure.line)
         return Slide(
-            text = COUNTDOWN,
-            title = shortLabel(departure.line),
+            ringColor = lineArgb(departure.line, departure.product, departure.color),
+            text = slot.text,
+            title = slot.title,
             longText = "${departure.line} $towards · $COUNTDOWN$delay",
             longTitle = shortLabel(stopName, LONG_TITLE_MAX),
-            // The clock time as the phone's delay setting says (#227b); the countdown keeps its "+2".
-            description = "${departure.line} $towards, ${departureClockText(departure, time)}, $stopName",
+            // The clock time (as the phone's delay setting says, #227b) is for the screen reader: "204 Richtung …, Abfahrt 17:59".
+            description = context.getString(R.string.r48tile_departure_spoken, departure.line, departure.direction, departureClockText(departure, time)) + ", $stopName",
             countdownTo = time,
             ringWindow = RING_WINDOW_MILLIS,
             tap = tap,
         )
+    }
+
+    /**
+     * r34tiles: the next appointment: the minutes until it is time to leave under "los" (r48tile:
+     * a countdown as on the tile, the clock time stays in the long slot), else its start under
+     * "Termin"; a tap opens the connections there.
+     */
+    private fun appointmentSlide(context: Context, way: AppointmentWay): Slide {
+        val kind = ComplicationKind.Auto
+        val place = way.place
+        val tap = Complications.tap(context, kind, if (place != null) OpenRequest.Results(place) else OpenRequest.Search)
+        val appointment = way.appointment
+        val leave = way.leave
+        val title = shortLabel(appointment.title, LONG_TITLE_MAX)
+        if (leave == null) {
+            val start = clock(appointment.begin)
+            // A clock time never stands alone: its word wins over the icon (r48tile).
+            val slot = appointmentSlot(context.getString(R.string.r48tile_comp_appointment), start)
+            return Slide(
+                text = slot.text,
+                title = slot.title,
+                titleFirst = slot.titleFirst,
+                longText = "$start · ${appointment.location}",
+                longTitle = title,
+                description = "${appointment.title}, $start, ${appointment.location}",
+                icon = R.drawable.ic_schedule,
+                tap = tap,
+            )
+        }
+        val time = clock(leave.time)
+        val long = context.getString(
+            when (leave.kind) {
+                LeaveKind.Exact -> R.string.r34_leave_exact
+                LeaveKind.Estimate -> R.string.r34_leave_about
+                LeaveKind.Late -> R.string.r34_leave_late
+            },
+            time,
+        )
+        val slot = leaveSlot(context.getString(R.string.r34_comp_leave))
+        return Slide(
+            text = slot.text,
+            title = slot.title,
+            longText = long,
+            longTitle = title,
+            description = "${appointment.title}, ${clock(appointment.begin)}: $long",
+            countdownTo = leave.time,
+            ringWindow = RING_WINDOW_MILLIS,
+            tap = tap,
+        )
+    }
+
+    /**
+     * r34tiles: the way between home and work, or one the user usually takes at this time
+     * (r34twin), as a timeline ([short], such as "Heim", above the minutes; [name] in the long
+     * slot); null without a journey.
+     */
+    private fun waySlides(context: Context, target: Place, short: String, name: String, journeys: List<Journey>, now: Long): Slides? {
+        val coming = journeys.filter { it.departure >= now - GONE_GRACE_MILLIS }.sortedBy { it.departure }
+        if (coming.isEmpty()) return null
+        val tap = Complications.tap(context, ComplicationKind.Auto, OpenRequest.Results(target))
+        val slot = waySlot(short)
+        val longName = shortLabel(name, LONG_TITLE_MAX)
+        val onFoot = context.getString(R.string.r6comp_on_foot)
+        val slides = coming.map { journey ->
+            val lines = journey.rides.mapNotNull { it.line }
+            val long = context.getString(R.string.complication_home_long, lineChain(lines, max = LONG_CHAIN_LINES).ifEmpty { onFoot }, COUNTDOWN, clock(journey.arrival))
+            Slide(
+                text = slot.text,
+                title = slot.title,
+                longText = long,
+                longTitle = longName,
+                description = "$longName: " + long.replace(COUNTDOWN, clock(journey.departure)),
+                countdownTo = journey.departure,
+                ringWindow = RING_WINDOW_MILLIS,
+                tap = tap,
+            )
+        }
+        return Slides(slides, slideStarts(coming.map { it.departure }), expiredSlide(context, longName, R.drawable.ic_refresh, tap))
     }
 
     private fun journeySlide(context: Context, journey: Journey, targetName: String, tap: android.app.PendingIntent): Slide {
@@ -273,9 +377,10 @@ object ComplicationSources {
         val onFoot = context.getString(R.string.r6comp_on_foot)
         val chain = lineChain(lines).ifEmpty { onFoot }
         val long = context.getString(R.string.complication_home_long, lineChain(lines, max = LONG_CHAIN_LINES).ifEmpty { onFoot }, COUNTDOWN, clock(journey.arrival))
+        val slot = waySlot(chain)
         return Slide(
-            text = COUNTDOWN,
-            title = shortLabel(chain),
+            text = slot.text,
+            title = slot.title,
             longText = long,
             longTitle = targetName,
             description = "$targetName: " + long.replace(COUNTDOWN, clock(journey.departure)),
@@ -295,19 +400,26 @@ object ComplicationSources {
         val state = tripState(trip)
         val lines = tripLines(context, trip)
         val step = lines.getOrNull(1) ?: trip.destination
+        // r58watch: before boarding the long slot names the ride and where it goes ("U8 → Wittenau · 4′");
+        // with the stop after it the line was too long for the slot, and the direction is what tells two trains apart.
+        val board = tripRideTowards(context, trip).takeIf { trip.kind == StepKind.Board && !trip.leave && trip.direction?.isNotBlank() == true }
         // Riding, the step names only the stop to get off at: the line goes in front of it.
         val line = trip.line?.takeIf { trip.kind == StepKind.GetOff }
         val minutes = countdownMinutes(trip.time, System.currentTimeMillis())
         val spoken = listOfNotNull(
             tripStateLabel(context, state, trip.line) +
                 (minutes?.let { ", " + context.resources.getQuantityString(R.plurals.r6cstate_minutes_left, it.toInt(), it.toInt()) } ?: ""),
-            step,
+            // Read out "Richtung", not the arrow as a sign.
+            if (board != null) context.getString(R.string.step_board, lineTowards(trip.line, trip.direction?.trim()?.takeIf { it.isNotEmpty() }?.let { context.getString(R.string.towards, it) }), trip.place) else step,
             lines.getOrNull(2),
         ).joinToString(". ")
+        // r34tiles: the automatic one names the line beside the minutes (the icon of the state wins where chosen).
+        val slot = tripSlot(kind == ComplicationKind.Auto, trip.line?.let { badgeLine(it) ?: it })
         return Slide(
-            text = COUNTDOWN,
-            title = null,
-            longText = listOfNotNull(line, step, COUNTDOWN).joinToString(" · "),
+            ringColor = trip.line?.let { lineArgb(it, trip.product, trip.color) },
+            text = slot.text,
+            title = slot.title,
+            longText = listOfNotNull(line, board ?: step, COUNTDOWN).joinToString(" · "),
             longTitle = shortLabel(trip.destination, LONG_TITLE_MAX).ifEmpty { null },
             description = spoken,
             countdownTo = trip.time,
@@ -327,7 +439,7 @@ object ComplicationSources {
      */
     private fun messageSlide(message: String, longTitle: String?, icon: Int?, tap: android.app.PendingIntent, shortText: String? = null): Slide =
         Slide(
-            text = shortText?.takeIf { it.isNotEmpty() || icon != null } ?: DASH,
+            text = messageSlot(shortText, icon != null).text,
             title = null,
             longText = message,
             longTitle = longTitle,
@@ -337,7 +449,7 @@ object ComplicationSources {
             tap = tap,
         )
 
-    private const val DASH = "–"
+    private const val DASH = SLOT_DASH
 
     // Departures loaded for a timeline (some are cancelled or gone), and for the disruptions (more runs, more notices).
     private const val STOP_DEPARTURES = 8

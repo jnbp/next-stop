@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, under the choice of transfer times: the relaxed buffer of a fixed level. -->
+    <string name="r35rx_title">Show more relaxed journeys</string>
+    <!-- Before the chip with the minutes: "up to [10 min] later than the fastest one". -->
+    <string name="r35rx_before">up to</string>
+    <string name="r35rx_after">later than the fastest one</string>
+    <!-- The line beside the chip at 0 (off). -->
+    <string name="r35rx_all_text">no time limit</string>
+    <!-- The chip: the minutes of the buffer. -->
+    <string name="r35rx_minutes">%1$d min</string>
+    <!-- The chip and the start of the slider at 0 (off). -->
+    <string name="r35rx_all">All</string>
+    <!-- What a tap on the chip does, for screen readers. -->
+    <string name="r35rx_edit">Type in the minutes</string>
+    <!-- The example under the setting: the fastest journey and its time. -->
+    <string name="r35rx_normal">Normal %1$s</string>
+    <!-- Under the end of the band of the example: how much later still shows. -->
+    <string name="r35rx_plus">+%1$d min</string>
+    <!-- Over a journey of the example that the buffer hides. -->
+    <string name="r35rx_hidden">hidden</string>
+    <!-- Under the band of the example at 0 (off). -->
+    <string name="r35rx_off">Off: every more relaxed journey shows</string>
+    <string name="r35rx_explain">More relaxed journeys give you more time to change. They only show when they arrive no later than that. If there is no journey at your pace, you see them all. Direct journeys always stay.</string>
+</resources>

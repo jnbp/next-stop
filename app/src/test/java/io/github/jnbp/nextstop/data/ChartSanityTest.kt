@@ -51,7 +51,7 @@ class ChartSanityTest {
     private val u3aToKrumme = ride("U3", "subway", dahlem, krumme, "06:51", "06:46", "07:03", "06:53", "u3-a", "U Krumme Lanke", "1", "2")
     // The second U3, on time behind it.
     private val u3bFromHelene = ride("U3", "subway", helene, krumme, "06:58", "06:58", "07:01", "07:01", "u3-b", "U Krumme Lanke", "1", "2")
-    private val x11 = ride("X11", "bus", krumme, zehlendorf, "07:02", "07:02", "07:08", "07:08", "x11-1", "S Lichterfelde Ost")
+    private val x11 = ride("X11", "bus", krumme, zehlendorf, "07:02", "07:02", "07:08", "07:08", "x11-1", "U Dahlem-Dorf")
     private val bus118 = ride("118", "bus", krumme, zehlendorf, "07:11", "07:11", "07:19", "07:19", "118-1", "Rathaus Zehlendorf")
 
     // The journey the provider sent: the first U3 all the way, then the 118.

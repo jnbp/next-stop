@@ -91,16 +91,37 @@ fun journeyRows(
 
 /**
  * The stop rows of a ride card in [phase] with [count] stops, the traveller at [position]
- * (stop units, below 0 before boarding): a ride on board or the next one shows the stops
- * ahead and folds the middle; a later ride only its first and last stop with the middle
- * folded; a ride that is over none at all (its card says how many it had). [expanded] shows
+ * (stop units, below 0 before boarding): a ride on board shows the boarding stop, the last
+ * stop passed, the next one and the destination and folds the rest (r37); the next ride and a
+ * later one their first and last stop with the middle folded from four stops between on (r45fb); a ride that is over none at all (its card says how many it had). [expanded] shows
  * them all.
  */
 fun journeyStopRows(count: Int, position: Float, phase: JourneyRidePhase, expanded: Boolean): List<StopRowSpec> = when (phase) {
     JourneyRidePhase.Done -> if (expanded) stopRows(count, -1f, expanded = true) else emptyList()
-    JourneyRidePhase.Riding -> stopRows(count, position, expanded)
-    JourneyRidePhase.Next -> stopRows(count, -1f, expanded)
-    JourneyRidePhase.Later -> stopRows(count, -1f, expanded, ahead = 0, beforeEnd = 0)
+    // r45fb: on board too, one to three stops between are all listed; from four on the r37 folds.
+    JourneyRidePhase.Riding -> if (count - 2 < INTERMEDIATE_FOLD_FROM) stopRows(count, position, expanded = true) else stopRows(count, position, expanded)
+    // r45fb: one to three stops between are always listed, more fold into "5 Zwischenhalte".
+    JourneyRidePhase.Next -> stopRows(count, -1f, expanded, ahead = 0, beforeEnd = 0, foldFrom = INTERMEDIATE_FOLD_FROM)
+    JourneyRidePhase.Later -> stopRows(count, -1f, expanded, ahead = 0, beforeEnd = 0, foldFrom = INTERMEDIATE_FOLD_FROM)
+}
+
+/** r45fb: a ride folds its stops between only from this many on (1 to 3 are listed), on board too. */
+const val INTERMEDIATE_FOLD_FROM = 4
+
+/**
+ * r45fb: whether the stop [index] of a ride whose last stop is [last] is a stop between, drawn
+ * smaller and muted (with its time) unless it is the next stop ahead ([next]).
+ */
+fun quietStopRow(index: Int, last: Int, next: Boolean): Boolean = index in 1 until last && !next
+
+/**
+ * r37: the stop ahead of a traveller at [position] (stop units) on a ride whose last stop is
+ * [last], the one marked as the next in the ride's stops; -1 before boarding or past the end.
+ */
+fun nextStopRow(position: Float, last: Int): Int {
+    if (position < 0f || position.isNaN()) return -1
+    val next = kotlin.math.floor(position).toInt() + 1
+    return if (next in 1..last) next else -1
 }
 
 /**
@@ -169,6 +190,19 @@ fun pickerShow(
     (mode == PickerMode.AllOpen || mode == PickerMode.NextOpen) && folded != keepLegs -> PickerShow.Open
     else -> PickerShow.Link
 }
+
+/**
+ * rv132: how Plan B under the change keeping [keepLegs] legs of the Live-Fahrt shows (rv76: it took
+ * the place of the connection picker), by the setting "Anschluss unterwegs wählen" ([mode]): in its
+ * default "Immer eingeklappt" (the owner on a live trip, 11.12.: before, the default "Nur nächstes
+ * ausgeklappt" of #203 unfolded the change ahead of every trip by itself) folded until opened by hand
+ * ([open], see CompanionOffers.choose: a tap on its head, or the bar's "Anschluss verpasst" /
+ * "Anderen Anschluss wählen" and the GPS card, which open it on purpose), then open until folded
+ * again; "Nur nächstes ausgeklappt" and "Alle ausgeklappt", where chosen, open it by themselves
+ * unless folded by hand ([folded]), see pickerShow.
+ */
+fun planBShow(keepLegs: Int, over: Boolean, active: Int?, open: Int?, mode: PickerMode = PickerMode.Folded, folded: Int? = null): PickerShow =
+    pickerShow(keepLegs, over, active, open, mode, folded)
 
 /**
  * The connecting departures to offer at a change with the one now taken among them (#94): where
@@ -278,6 +312,9 @@ const val MISSED_RELEVANT_MINUTES = 30L
 
 /** The one subline of the compact blue box: the non-empty [parts] joined by a middle dot. */
 fun heroSubline(parts: List<String?>): String = parts.mapNotNull { it?.trim()?.takeIf { s -> s.isNotEmpty() } }.joinToString(" · ")
+
+/** rv103 review: the rest of a split line under the step, as it follows the stop ("from Tegel"): with the same separator as [heroSubline]. */
+fun heroSublineTail(rest: String): String = " · " + rest.trim()
 
 /**
  * Whether the map of the app exists at all: not while the calm companion is the page in front

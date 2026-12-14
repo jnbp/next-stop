@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv142: a full-screen map raises the screen's brightness while it is in front (off by default). -->
+    <string name="rv142_map_brighten_setting">Brighten screen on map</string>
+</resources>

@@ -1,7 +1,18 @@
 package io.github.jnbp.nextstop.wear.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import io.github.jnbp.nextstop.wear.data.lineArgb
+import io.github.jnbp.nextstop.wear.data.onLineArgb
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -14,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.LocalTextStyle
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import io.github.jnbp.nextstop.wear.R
@@ -41,29 +53,46 @@ fun RescueCard(offer: RescueOffer, onSwitch: () -> Unit, onLater: () -> Unit) {
                     textAlign = TextAlign.Center,
                 )
             }
-            FitLine(RESCUE_BADGE) { LineBadge(offer.line, offer.product, color = offer.color) }
-            FitLine {
-                Text(
-                    stringResource(R.string.r6_rescue_take, offer.line ?: "", clock(offer.departure)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            val where = listOfNotNull(platformText(offer.platform, offer.line, offer.product), offer.stop.ifEmpty { null }).joinToString(" · ")
-            if (where.isNotEmpty()) {
-                FitLine(RESCUE_WHERE) {
-                    Text(
-                        where,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            // The offer as one capsule in the colour of its line (r30wear): the question with the
+            // line and time, and where it leaves, so a small watch still shows which line it is.
+            FitLine { RescueCapsule(offer) }
             FitLine { WatchAction(stringResource(R.string.r6_rescue_switch), onClick = onSwitch, icon = R.drawable.ic_replan, primary = true) }
             FitLine(RESCUE_LATER) { WatchAction(stringResource(R.string.r6_rescue_later), onClick = onLater, icon = R.drawable.ic_close) }
+        }
+    }
+}
+
+/** The offered ride: "Take the S7 at 16:06?" and its platform chip and stop, on the colour of its line. */
+@Composable
+private fun RescueCapsule(offer: RescueOffer) {
+    val argb = lineArgb(offer.line, offer.product, offer.color)
+    val ink = Color(onLineArgb(argb))
+    val platform = platformText(offer.platform, offer.line, offer.product)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(argb))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Text(
+            stringResource(R.string.r6_rescue_take, offer.line ?: "", clock(offer.departure)),
+            color = ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (platform != null || offer.stop.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (platform != null) PlatformChip(platform, changed = false, onLine = true)
+                if (offer.stop.isNotEmpty()) {
+                    StopNameLine(offer.stop, style = LocalTextStyle.current.copy(fontSize = 11.sp), color = ink, modifier = Modifier.weight(1f, fill = false))
+                }
+            }
         }
     }
 }
@@ -72,8 +101,6 @@ fun RescueCard(offer: RescueOffer, onSwitch: () -> Unit, onLater: () -> Unit) {
 // the platform, then "Not now" (a swipe or the back gesture also closes it), then the title.
 private const val RESCUE_TITLE = 90
 private const val RESCUE_LATER = 80
-private const val RESCUE_WHERE = 70
-private const val RESCUE_BADGE = 60
 private const val RESCUE_ICON = 50
 
 // The amber of a warning, as the companion's.

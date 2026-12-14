@@ -30,12 +30,21 @@ object TransitousClient {
      * Journeys from [from] to [to] leaving now, with at least the minutes of [comfort] between rides
      * and the walking pace, step-free ways and products of the phone's searches ([options]).
      */
-    suspend fun journeys(from: Place, to: Place, results: Int, comfort: TransferComfort, options: PhoneSearchOptions = PhoneSearchOptions()): List<Journey> {
+    suspend fun journeys(
+        from: Place,
+        to: Place,
+        results: Int,
+        comfort: TransferComfort,
+        options: PhoneSearchOptions = PhoneSearchOptions(),
+        departure: Long? = null,
+    ): List<Journey> {
         val fromParam = placeParam(from) ?: throw BvgException(BvgFailure.BadAnswer, "origin without position")
         val toParam = placeParam(to) ?: throw BvgException(BvgFailure.BadAnswer, "destination without position")
+        // r35wanschluss: leaving at [departure] (epoch ms) instead of now, for a search from a change.
+        val leaving = departure?.let { "&time=" + encode(java.time.Instant.ofEpochMilli(it).toString()) } ?: ""
         val text = get(
             "/api/v6/plan?fromPlace=${encode(fromParam)}&toPlace=${encode(toParam)}&numItineraries=$results" +
-                "&detailedTransfers=true&minTransferTime=${comfort.minutes}&language=$language" + options.motisQuery(),
+                "&detailedTransfers=true&minTransferTime=${comfort.minutes}&language=$language" + options.motisQuery() + leaving,
         )
         return parse("plan") {
             val list = JSONObject(text).optJSONArray("itineraries") ?: JSONArray()
@@ -77,12 +86,20 @@ object TransitousClient {
                             null
                         },
                         platform = place.text("track"),
+                        plannedPlatform = place.text("scheduledTrack"),
                         cancelled = item.optBoolean("cancelled", false) || item.optBoolean("tripCancelled", false),
                         plannedTime = planned,
+                        tripId = tripIdOf(item, PREFIX),
                     )
                 },
             )
         }
+    }
+
+    /** The course of the run [tripId] ("tr:" in front; r33wear): its stops with their times, without its way. */
+    suspend fun course(tripId: String): RunCourse? {
+        val text = get("/api/v6/trip?tripId=${encode(tripId.removePrefix(PREFIX))}&detailedLegs=false&language=$language")
+        return parse("trip") { transitousCourseOf(tripId, text) }
     }
 
     /** Stops, addresses and places that match [query], near [near] first when given. */
@@ -167,6 +184,8 @@ object TransitousClient {
             arrivalPlatform = toJson.text("track"),
             fromPosition = positionOf(fromJson),
             toPosition = positionOf(toJson),
+            fromId = fromJson.text("stopId")?.let { bvgIdOf(it) ?: PREFIX + it },
+            toId = toJson.text("stopId")?.let { bvgIdOf(it) ?: PREFIX + it },
         )
     }
 

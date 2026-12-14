@@ -43,7 +43,10 @@ import io.github.jnbp.nextstop.data.HIDDEN_NOTICE_KEEP_MILLIS
 import io.github.jnbp.nextstop.data.HiddenNotice
 import io.github.jnbp.nextstop.data.NOTICE_AREA_METERS
 import io.github.jnbp.nextstop.data.NamedStops
+import io.github.jnbp.nextstop.data.NoticeAcks
 import io.github.jnbp.nextstop.data.NoticeMarker
+import io.github.jnbp.nextstop.data.migratedMapHidden
+import io.github.jnbp.nextstop.data.noticeAcknowledged
 import io.github.jnbp.nextstop.data.OsmStations
 import io.github.jnbp.nextstop.data.PlaceIcon
 import io.github.jnbp.nextstop.data.RoutingSource
@@ -138,9 +141,17 @@ object HiddenNotices {
 
     fun showAll(context: Context) = save(context, emptyList())
 
-    /** Marks those among [seen] as seen now and drops those not seen for long (see prunedHidden). */
-    fun prune(context: Context, seen: Set<String>) {
+    /**
+     * rv130: those among the notices known now ([known]) become acknowledgements, hidden everywhere
+     * (see migratedMapHidden); of the rest, marks those seen and drops those not seen for long (see prunedHidden).
+     */
+    fun prune(context: Context, known: List<Disruption>) {
         if (list.isEmpty()) return
+        val (acknowledge, left) = migratedMapHidden(list, known)
+        acknowledge.forEach { NoticeAcks.hide(context, it) }
+        if (left.size != list.size) save(context, left)
+        if (list.isEmpty()) return
+        val seen = known.mapTo(HashSet()) { it.id }
         val now = System.currentTimeMillis()
         val pruned = prunedHidden(list, seen, now, HIDDEN_NOTICE_KEEP_MILLIS)
         // Stored again only when something changed more than the time it was seen.
@@ -319,12 +330,12 @@ object MapNoticePool {
 
 /**
  * The notices of a sign on the map as the sheet of "My routes" shows them (see
- * WaysDisruptionsSheet), the stop as its title, each with "Hide on map". It closes once
- * all of them are hidden.
+ * WaysDisruptionsSheet), the stop as its title, each with "Ausblenden" (rv130: the one hide of the
+ * app, see NoticeAcks; the map's own "Auf der Karte ausblenden" is gone). Hidden there, a notice
+ * leaves the map, Störungen and the connections alike.
  */
 @Composable
 fun MapNoticeSheet(marker: NoticeMarker, onAll: () -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
     val hidden = HiddenNotices.list
     val items = marker.items.filter { item -> hidden.none { it.id == item.id } }
     LaunchedEffect(items.isEmpty()) { if (items.isEmpty()) onDismiss() }
@@ -341,9 +352,20 @@ fun MapNoticeSheet(marker: NoticeMarker, onAll: () -> Unit, onDismiss: () -> Uni
         },
         onShowOnMap = null,
         onDismiss = onDismiss,
-        onHide = { item -> HiddenNotices.hide(context, item) },
     )
 }
+
+/**
+ * What the map leaves out of its signs: the notices hidden from the maps before rv130 ([ids], until
+ * migrated, see HiddenNotices.prune) and those taken note of ([acks], see NoticeAcks). Read in
+ * composition, so the signs follow a hiding at once.
+ */
+data class MapHiddenNotices(val ids: Set<String>, private val acks: Map<String, Long>) {
+    fun acknowledged(item: Disruption): Boolean = noticeAcknowledged(item, acks)
+}
+
+/** The notices the map leaves out now (see MapHiddenNotices). */
+fun mapHiddenNotices(): MapHiddenNotices = MapHiddenNotices(HiddenNotices.ids, NoticeAcks.acks)
 
 /** The quiet row at the end of "My routes" that opens the notices hidden from the maps; nothing while none is. */
 @Composable
@@ -472,7 +494,8 @@ fun HiddenNoticesSheet(onDismiss: () -> Unit) {
  * where the user is (or the middle of the map), and home. Positions only; nothing is stored.
  */
 internal fun disruptionAnchors(prefs: AppPrefs, source: RoutingSource): List<Pair<Double, Double>> =
-    listOfNotNull(
-        source.searchNear ?: source.searchRegion,
-        prefs.loadFavoritePlaces().firstOrNull { it.icon == PlaceIcon.Home }?.place?.position,
+    // rv130 review: away from home only where the user is (see disruptionRegionAnchors), so the overview asks no Berlin hubs there.
+    disruptionRegionAnchors(
+        home = prefs.loadFavoritePlaces().firstOrNull { it.icon == PlaceIcon.Home }?.place?.position,
+        here = source.searchNear ?: source.searchRegion,
     )

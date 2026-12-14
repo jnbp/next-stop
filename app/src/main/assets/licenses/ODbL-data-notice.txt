@@ -1,0 +1,25 @@
+Data bundled with Next Stop
+===========================
+
+The data files in the app (assets/) are not covered by the GPL of the app's code. They are
+databases under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+
+OpenStreetMap
+  osm-berlin.json, transfer-paths-berlin.json, transfer-walks-berlin.json,
+  osm-change-positions.ndjson, rail-tunnels-germany.json, and every file in osm-regions/
+  are Derivative Databases of OpenStreetMap data.
+  Contains information from OpenStreetMap, © OpenStreetMap contributors, which is made
+  available under the Open Database License (ODbL) 1.0.
+  https://www.openstreetmap.org/copyright
+  The station identifiers in these files are those of VBB Verkehrsverbund
+  Berlin-Brandenburg GmbH (open data, CC BY 4.0).
+
+vbb-change-positions
+  vbb-change-positions.ndjson: the dataset vbb-change-positions by Julius Tens and
+  contributors, ODbL 1.0. https://github.com/derhuerst/vbb-change-positions
+
+Share-alike: these Derivative Databases are offered under the ODbL 1.0, as they are bundled
+here, in the source repository of Next Stop (app/src/main/assets), where the tools that
+build them from OpenStreetMap are too (tools/):
+https://github.com/jnbp/next-stop

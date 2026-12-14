@@ -77,4 +77,4 @@ object LineCasings {
 }
 
 /** The ground of the map as it is shown now (its style follows the setting and the app's look). */
-fun currentMapGround(): Int = mapGroundArgb(isDarkMapStyle(mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark)))
+fun currentMapGround(): Int = mapGroundArgb(isDarkMapStyle(mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark)))

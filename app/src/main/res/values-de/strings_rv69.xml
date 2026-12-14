@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv69: der Schritt "Deine Region" der Einrichtung (docs/regions.md, "The setup"). -->
+    <string name="rv69_setup_region_waiting">Die Liste der Regionen wird geladen …</string>
+    <string name="rv69_setup_region_later">Später</string>
+    <!-- rv69: the same step once on its own screen after an update, for those who set up the app before. -->
+    <string name="rv69_region_upgrade_lead">Seit diesem Update sind die Stationsdaten nicht mehr fest in der App, auch die für Berlin nicht.</string>
+</resources>

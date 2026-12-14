@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, connections: journeys that cannot be done any more (a change missed by the live times, a cancelled ride). -->
+    <string name="r43o_missed_title">Verpasste Verbindungen anzeigen</string>
+    <string name="r43o_missed_text">Zeigt auch Verbindungen, die so nicht mehr klappen, ausgegraut und mit „zu spät“. Sie verdrängen nie eine andere Verbindung. Aus, fehlen sie; die geöffnete oder verfolgte Verbindung steht immer da.</string>
+</resources>

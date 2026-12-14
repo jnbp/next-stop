@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv89: the coverage map of the whole world (zoom, move, reset), a country without station data, the appointment card. -->
+    <string name="rv89_map_reset">Reset view</string>
+    <string name="rv89_map_hint">Tap an area for its data and size. Pinch or double-tap to zoom, move with two fingers.</string>
+    <string name="rv89_no_pack_means">Journeys and departures work here with timetable data from Transitous; platforms, lifts and change walks are missing.</string>
+    <string name="rv89_nearest_title">Nearest regions with station data</string>
+    <string name="rv89_nearest_line">%1$s · %2$d km</string>
+    <string name="appointment_no_thanks">No thanks</string>
+    <string name="rv89_from_stand_in">Instead of your location</string>
+    <string name="rv89_outside_area">Next Stop has no timetable data for this place: here it shows no stops or journeys.</string>
+    <!-- rv89 review: one finger scrolls the page, two move the map; what the colours of the map mean. -->
+    <string name="rv89_map_two_fingers">Use two fingers to move the map</string>
+    <string name="rv89_map_colours">The colour is the data level with the station data of the region; the dark outline shows what is on this phone.</string>
+</resources>

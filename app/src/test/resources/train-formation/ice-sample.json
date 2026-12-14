@@ -1,0 +1,263 @@
+{
+ "departureID": "8000000_D_1",
+ "departurePlatform": "7",
+ "departurePlatformSchedule": "7",
+ "groups": [
+  {
+   "name": "ICE9000",
+   "transport": {
+    "category": "ICE",
+    "destination": {
+     "name": "Musterstadt Hbf"
+    },
+    "journeyID": "20260101-00000000-0000-0000-0000-000000000000",
+    "line": "",
+    "number": 1001,
+    "type": "HIGH_SPEED_TRAIN"
+   },
+   "vehicles": [
+    {
+     "amenities": [
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "AIR_CONDITION"
+      },
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "SEATS_SEVERELY_DISABLED"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 380,
+      "end": 405,
+      "sector": "A"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "CONTROLCAR_FIRST_CLASS",
+      "constructionType": "Apmzf",
+      "hasEconomyClass": false,
+      "hasFirstClass": true
+     },
+     "vehicleID": "938000000000",
+     "wagonIdentificationNumber": 11
+    },
+    {
+     "amenities": [
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "ZONE_QUIET"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 353,
+      "end": 380,
+      "sector": "A"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "PASSENGERCARRIAGE_FIRST_CLASS",
+      "constructionType": "Apmz",
+      "hasEconomyClass": false,
+      "hasFirstClass": true
+     },
+     "vehicleID": "938000000001",
+     "wagonIdentificationNumber": 12
+    },
+    {
+     "amenities": [
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "AIR_CONDITION"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 326,
+      "end": 353,
+      "sector": "B"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "HALFDININGCAR_FIRST_CLASS",
+      "constructionType": "ARmz",
+      "hasEconomyClass": false,
+      "hasFirstClass": true
+     },
+     "vehicleID": "938000000002",
+     "wagonIdentificationNumber": 10
+    },
+    {
+     "amenities": [],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 299,
+      "end": 326,
+      "sector": "C"
+     },
+     "status": "CLOSED",
+     "type": {
+      "category": "PASSENGERCARRIAGE_ECONOMY_CLASS",
+      "constructionType": "Bpmz",
+      "hasEconomyClass": true,
+      "hasFirstClass": false
+     },
+     "vehicleID": "938000000003",
+     "wagonIdentificationNumber": 9
+    },
+    {
+     "amenities": [
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "ZONE_FAMILY"
+      },
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "CABIN_INFANT"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 272,
+      "end": 299,
+      "sector": "C"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "PASSENGERCARRIAGE_ECONOMY_CLASS",
+      "constructionType": "Bpmz",
+      "hasEconomyClass": true,
+      "hasFirstClass": false
+     },
+     "vehicleID": "938000000004",
+     "wagonIdentificationNumber": 8
+    },
+    {
+     "amenities": [],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 245,
+      "end": 272,
+      "sector": "D"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "PASSENGERCARRIAGE_ECONOMY_CLASS",
+      "constructionType": "Bpmz",
+      "hasEconomyClass": true,
+      "hasFirstClass": false
+     },
+     "vehicleID": "938000000005",
+     "wagonIdentificationNumber": 7
+    },
+    {
+     "amenities": [
+      {
+       "amount": 0,
+       "status": "UNDEFINED",
+       "type": "WHEELCHAIR_SPACE"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 218,
+      "end": 245,
+      "sector": "D"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "PASSENGERCARRIAGE_ECONOMY_CLASS",
+      "constructionType": "Bpmz",
+      "hasEconomyClass": true,
+      "hasFirstClass": false
+     },
+     "vehicleID": "938000000006",
+     "wagonIdentificationNumber": 6
+    },
+    {
+     "amenities": [
+      {
+       "amount": 8,
+       "status": "AVAILABLE",
+       "type": "BIKE_SPACE"
+      }
+     ],
+     "orientation": "FORWARDS",
+     "platformPosition": {
+      "start": 191,
+      "end": 218,
+      "sector": "E"
+     },
+     "status": "OPEN",
+     "type": {
+      "category": "CONTROLCAR_ECONOMY_CLASS",
+      "constructionType": "Bpmdzf",
+      "hasEconomyClass": true,
+      "hasFirstClass": false
+     },
+     "vehicleID": "938000000007",
+     "wagonIdentificationNumber": 5
+    }
+   ]
+  }
+ ],
+ "journeyID": "20260101-00000000-0000-0000-0000-000000000000",
+ "platform": {
+  "end": 420,
+  "name": "7",
+  "start": 0,
+  "sectors": [
+   {
+    "name": "G",
+    "start": 0,
+    "end": 80,
+    "cubePosition": 40.0
+   },
+   {
+    "name": "F",
+    "start": 80,
+    "end": 160,
+    "cubePosition": 120.0
+   },
+   {
+    "name": "E",
+    "start": 160,
+    "end": 215,
+    "cubePosition": 187.5
+   },
+   {
+    "name": "D",
+    "start": 215,
+    "end": 270,
+    "cubePosition": 242.5
+   },
+   {
+    "name": "C",
+    "start": 270,
+    "end": 320,
+    "cubePosition": 295.0
+   },
+   {
+    "name": "B",
+    "start": 320,
+    "end": 360,
+    "cubePosition": 340.0
+   },
+   {
+    "name": "A",
+    "start": 360,
+    "end": 420,
+    "cubePosition": 390.0
+   }
+  ]
+ },
+ "sequenceStatus": "MATCHES_SCHEDULE"
+}

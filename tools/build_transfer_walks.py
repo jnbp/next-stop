@@ -33,6 +33,19 @@ Asset (one object per station complex, in the order of osm-berlin.json):
 seconds rounded up (the app makes minutes of them); stepFreeSeconds 0 where no step-free way
 is known; estimate 1 for the straight line. Each pair once (i < j); a walk counts both ways.
 
+With --paths, the ways themselves go to a second file (transfer-paths-<region>.json, read by
+the app only for the small map of a change), one object per complex in the same order:
+    {"id", "n" as above,
+     "r": ["6;7", "", ...]              the platform number of each platform (index 0..P-1)
+     "g": [[i, j, line, kinds, freeLine, freeKinds], ...]}
+for each walk over the network (not the estimates; between two stops only a way that passes
+through a station, not one in the open air all along): line the way from i to j as an encoded
+polyline (Google's algorithm, 6 decimals; a stop's own position is its last point), kinds one
+letter per segment: o open air, t tunnel or underpass, c corridor, passage or covered, b
+bridge, s steps, e escalator, l lift, r ramp, p on a platform. freeLine and freeKinds: the
+step-free way where it differs (absent where it is the same or none is known). The points are
+thinned to those that matter (at most SIMPLIFY_METERS off the line, kinds kept).
+
 Data (c) OpenStreetMap contributors, ODbL 1.0.
 """
 
@@ -84,6 +97,12 @@ AREA_MAX_NODES = 60
 # for a gap in the network: the estimate stands in.
 SUSPICIOUS_DETOUR = 3.0
 SUSPICIOUS_EXTRA_SECONDS = 120.0
+# Points of a path this close to the line through their neighbours (same kind) are left out.
+SIMPLIFY_METERS = 1.5
+FLAG_TUNNEL, FLAG_INDOOR, FLAG_BRIDGE, FLAG_RAMP, FLAG_UNDER = 1, 2, 4, 8, 16
+# The kind of a segment where a loose end joins the network or a stop joins its street (it
+# takes the kind of the segment next to it).
+JOIN = "j"
 GROUND = {"", "0"}
 VERTICAL = {"s", "e", "l"}
 CELL = 0.0002
@@ -95,6 +114,25 @@ def log(text):
 
 def meters(a, b):
     return bsa.meters(a[0], a[1], b[0], b[1])
+
+
+def segment_kind(kind, flags):
+    """The letter of a segment of a way of [kind] with [flags] (walk graph version 2)."""
+    if kind in ("s", "e", "l"):
+        return kind
+    if kind in ("r", "p"):
+        return "p"
+    if flags & FLAG_RAMP:
+        return "r"
+    if flags & FLAG_TUNNEL:
+        return "t"
+    if flags & FLAG_BRIDGE:
+        return "b"
+    if flags & FLAG_INDOOR or kind == "a":
+        return "c"
+    if flags & FLAG_UNDER:
+        return "t"
+    return "o"
 
 
 def levels_of(text):
@@ -120,6 +158,8 @@ class Graph(object):
         self.adj = [[] for _ in range(n)]
         self.way_of = defaultdict(set)
         ways = raw["ways"]
+        flags = raw.get("flags") or [0] * len(ways)
+        self.way_refs = {w: ref for w, ref in raw.get("refs", [])}
         for w, way in enumerate(ways):
             kind, level = way[0], way[1]
             values = levels_of(level)
@@ -152,21 +192,22 @@ class Graph(object):
             ports = [port[(e, w)] for w in ws]
             for x in range(len(ports)):
                 for y in range(x + 1, len(ports)):
-                    self.edge(ports[x], ports[y], ELEVATOR_SECONDS, True)
+                    self.edge(ports[x], ports[y], ELEVATOR_SECONDS, True, "l")
         self.areas = []
         for w, way in enumerate(ways):
             kind, steps, area = way[0], way[2], way[3]
+            seg = segment_kind(kind, flags[w])
             nodes = [port.get((v, w), v) for v in way[4:]]
             if area and len(nodes) > 3 and nodes[0] == nodes[-1]:
                 ring = nodes[:-1]
                 for x in range(len(ring)):
                     a, b = ring[x], ring[(x + 1) % len(ring)]
-                    self.edge(a, b, self.cost(kind, meters(self.points[a], self.points[b])), kind not in ("s", "e"))
+                    self.edge(a, b, self.cost(kind, meters(self.points[a], self.points[b])), kind not in ("s", "e"), seg)
                 sample = ring if len(ring) <= AREA_MAX_NODES else ring[::int(math.ceil(len(ring) / float(AREA_MAX_NODES)))]
                 for x in range(len(sample)):
                     for y in range(x + 2, len(sample)):
                         a, b = sample[x], sample[y]
-                        self.edge(a, b, self.cost(kind, meters(self.points[a], self.points[b])), kind not in ("s", "e"))
+                        self.edge(a, b, self.cost(kind, meters(self.points[a], self.points[b])), kind not in ("s", "e"), seg)
                 if kind in ("r", "p", "a"):
                     self.areas.append((kind, levels_of(way[1]), [self.points[v] for v in ring], ring))
                 continue
@@ -199,7 +240,7 @@ class Graph(object):
                     seconds = ELEVATOR_SECONDS / len(lengths)
                 else:
                     seconds = self.cost(kind, length)
-                self.edge(a, b, seconds, kind not in ("s", "e"))
+                self.edge(a, b, seconds, kind not in ("s", "e"), seg)
         self.grid = defaultdict(list)
         for v, (lat, lon) in enumerate(self.points):
             self.grid[(int(lat / CELL), int(lon / CELL))].append(v)
@@ -211,11 +252,11 @@ class Graph(object):
             return length / ESCALATOR_METERS_PER_SECOND
         return length / SPEED
 
-    def edge(self, a, b, seconds, step_free):
+    def edge(self, a, b, seconds, step_free, seg=JOIN):
         if a == b:
             return
-        self.adj[a].append((b, seconds, step_free))
-        self.adj[b].append((a, seconds, step_free))
+        self.adj[a].append((b, seconds, step_free, seg))
+        self.adj[b].append((a, seconds, step_free, seg))
 
     def near(self, point, radius):
         """(metres, node) of the nodes within [radius] of [point], nearest first."""
@@ -246,7 +287,7 @@ class Graph(object):
         for v in range(len(self.points)):
             # A loose end, or the end of a step-free way that goes on only by steps (the
             # footway from a lift that meets the stairs, not the platform beside them).
-            free = sum(1 for _, _, f in self.adj[v] if f)
+            free = sum(1 for _, _, f, _ in self.adj[v] if f)
             loose = len(self.adj[v]) == 1 or (free == 1 and len(self.adj[v]) > 1)
             if v in self.doors:
                 continue
@@ -282,10 +323,11 @@ class Graph(object):
         log("  %d loose ends joined" % joined)
 
     def way_nodes(self, v):
-        return {u for u, _, _ in self.adj[v]} | {v}
+        return {u for u, _, _, _ in self.adj[v]} | {v}
 
-    def search(self, sources, targets, step_free):
-        """Seconds from the nearest of [sources] to each of [targets] (a set), up to MAX_SECONDS."""
+    def search(self, sources, targets, step_free, parents=None):
+        """Seconds from the nearest of [sources] to each of [targets] (a set), up to MAX_SECONDS;
+        [parents] (a dict), where given, gets node -> (node before it, kind of the segment)."""
 
         # [sources]: a set (each at 0 s) or a dict node -> seconds to start with.
         start = sources if isinstance(sources, dict) else dict.fromkeys(sources, 0.0)
@@ -302,12 +344,14 @@ class Graph(object):
             left.discard(v)
             if seconds > MAX_SECONDS:
                 break
-            for u, cost, free in self.adj[v]:
+            for u, cost, free, seg in self.adj[v]:
                 if step_free and not free:
                     continue
                 total = seconds + cost
                 if total < best.get(u, float("inf")):
                     best[u] = total
+                    if parents is not None:
+                        parents[u] = (v, seg)
                     heapq.heappush(heap, (total, u))
         return {t: best[t] for t in targets if t in done and best[t] <= MAX_SECONDS}
 
@@ -352,11 +396,13 @@ def segments_meters(a1, b1, a2, b2):
 
 # --- Platforms and stops of the station complexes ---------------------------------------
 
-def platform_elements(data):
-    """Axis (as in the asset, rounded) -> the OSM element of the platform."""
+def platform_elements(data, stop_positions=None):
+    """Axis (as in the asset, rounded) -> the OSM element of the platform; [stop_positions], where
+    given, gets axis -> the stop positions of its complex."""
     complexes, _ = bsa.build_complexes(data)
     found = {}
     for members in complexes:
+        positions = [sp for s in members for sp in s.get("stop_positions", [])]
         frame = bsa.complex_frame(members)
         for item in bsa.dedupe([p for s in members for p in s.get("platforms", [])]):
             tags = item["tags"]
@@ -367,7 +413,10 @@ def platform_elements(data):
                 continue
             a = frame.latlon(*shape.axis[0])
             b = frame.latlon(*shape.axis[1])
-            found[(bsa.r6(a[0]), bsa.r6(a[1]), bsa.r6(b[0]), bsa.r6(b[1]))] = item
+            key = (bsa.r6(a[0]), bsa.r6(a[1]), bsa.r6(b[0]), bsa.r6(b[1]))
+            found[key] = item
+            if stop_positions is not None:
+                stop_positions[key] = positions
     return found
 
 
@@ -461,6 +510,165 @@ def level_gap(a, b):
     return int(round(abs(x - y)))
 
 
+# --- The ways of the walks (for the small maps of the app) ------------------------------
+
+def trace(graph, parents, end):
+    """(points, kinds) of the way the search with [parents] found to the node [end]."""
+    nodes = [end]
+    kinds = []
+    seen = {end}
+    v = end
+    while v in parents:
+        u, seg = parents[v]
+        if u in seen:
+            break
+        seen.add(u)
+        nodes.append(u)
+        kinds.append(seg)
+        v = u
+    nodes.reverse()
+    kinds.reverse()
+    return [graph.points[v] for v in nodes], kinds
+
+
+def resolve_joins(kinds):
+    """The kinds with each JOIN taking the kind before it (else after it, else open air)."""
+    out = list(kinds)
+    for k, seg in enumerate(out):
+        if seg == JOIN:
+            before = next((out[x] for x in range(k - 1, -1, -1) if out[x] != JOIN), None)
+            after = next((out[x] for x in range(k + 1, len(out)) if out[x] != JOIN), None)
+            out[k] = before or after or "o"
+    return out
+
+
+def simplify(points, kinds, tolerance=SIMPLIFY_METERS):
+    """The points that matter: segments of no length left out (but a lift's), and within each
+    run of one kind the points at most [tolerance] metres off the line (Douglas-Peucker)."""
+    if len(points) < 2:
+        return list(points), []
+    pts = [points[0]]
+    ks = []
+    for p, seg in zip(points[1:], kinds):
+        if p == pts[-1] and seg != "l":
+            continue
+        pts.append(p)
+        ks.append(seg)
+    if len(pts) < 2:
+        return pts, ks
+    frame = bsa.Frame(pts[0][0], pts[0][1])
+    xy = [frame.xy(*p) for p in pts]
+    keep = [False] * len(pts)
+    keep[0] = keep[-1] = True
+    start = 0
+    for k in range(1, len(ks) + 1):
+        if k == len(ks) or ks[k] != ks[start]:
+            # Points start..k form one run of the kind ks[start].
+            keep[start] = keep[k] = True
+            stack = [(start, k)]
+            while stack:
+                a, b = stack.pop()
+                if b - a < 2:
+                    continue
+                far, worst = 0.0, None
+                for m in range(a + 1, b):
+                    d = bsa.seg_dist(xy[m], xy[a], xy[b])
+                    if d > far:
+                        far, worst = d, m
+                if worst is not None and far > tolerance:
+                    keep[worst] = True
+                    stack.append((a, worst))
+                    stack.append((worst, b))
+            start = k
+    out_pts = [p for p, flag in zip(pts, keep) if flag]
+    out_ks = []
+    last = 0
+    for m in range(1, len(pts)):
+        if keep[m]:
+            out_ks.append(ks[last])
+            last = m
+    return out_pts, out_ks
+
+
+def encode_line(points):
+    """[points] as an encoded polyline (Google's algorithm) with 6 decimals."""
+    out = []
+    last_lat = last_lon = 0
+    for lat, lon in points:
+        ilat, ilon = int(round(lat * 1e6)), int(round(lon * 1e6))
+        for delta in (ilat - last_lat, ilon - last_lon):
+            value = ~(delta << 1) if delta < 0 else delta << 1
+            while value >= 0x20:
+                out.append(chr((0x20 | (value & 0x1F)) + 63))
+                value >>= 5
+            out.append(chr(value + 63))
+        last_lat, last_lon = ilat, ilon
+    return "".join(out)
+
+
+def decode_line(text):
+    """The points of an encoded polyline of encode_line."""
+    points = []
+    index = lat = lon = 0
+    while index < len(text):
+        values = []
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                b = ord(text[index]) - 63
+                index += 1
+                result |= (b & 0x1F) << shift
+                shift += 5
+                if b < 0x20:
+                    break
+            values.append(~(result >> 1) if result & 1 else result >> 1)
+        lat += values[0]
+        lon += values[1]
+        points.append((lat / 1e6, lon / 1e6))
+    return points
+
+
+def path_entry(points, kinds):
+    """(line, kinds) of a way for the paths file, thinned and with the joins resolved."""
+    pts, ks = simplify(points, resolve_joins(kinds))
+    if len(pts) < 2:
+        return None
+    return encode_line(pts), "".join(ks)
+
+
+def platform_number(platform, item, stop_positions):
+    """The number of a platform of the asset: its "ref", else the tags of its OSM element,
+    else the railway:track_ref of the stop positions on its axis."""
+    ref = (platform.get("ref") or "").strip()
+    if ref:
+        return ref
+    if item is not None:
+        tags = item.get("tags", {})
+        for key in ("ref", "local_ref", "railway:track_ref"):
+            value = (tags.get(key) or "").strip()
+            if value and len(value) <= 12:
+                return value
+        words = (tags.get("name") or "").replace(",", " ").split()
+        for k, word in enumerate(words[:-1]):
+            if word.lower() in ("gleis", "gleise", "bahnsteig"):
+                return words[k + 1]
+    axis = platform["a"]
+    refs = sorted({sp["tags"]["railway:track_ref"].strip() for sp in stop_positions
+                   if "lat" in sp and (sp.get("tags") or {}).get("railway:track_ref")
+                   and segment_meters((sp["lat"], sp["lon"]), (axis[0], axis[1]), (axis[2], axis[3])) <= 6.0})
+    return ";".join(refs)
+
+
+def add_way(ways, i, j, normal, free):
+    """The entry of the walk i -> j in the paths file (none without a way)."""
+    if normal is None:
+        return
+    entry = [i, j, normal[0], normal[1]]
+    if free is not None and free != normal:
+        entry += [free[0], free[1]]
+    ways.append(entry)
+
+
 def whole_seconds(seconds):
     """Seconds rounded up, at least 1 (0 in the asset means none)."""
     return max(1, int(math.ceil(seconds - 1e-6)))
@@ -470,8 +678,10 @@ def estimate_seconds(straight):
     return whole_seconds(straight * DETOUR / SPEED)
 
 
-def build(asset, data, graph, report=None):
-    elements = platform_elements(data)
+def build(asset, data, graph, report=None, paths=None):
+    """The complexes of the walks file; [paths], where given (a list), gets those of the paths file."""
+    positions_of = {}
+    elements = platform_elements(data, positions_of)
     stop_points = []
     for area in asset.get("stopAreas", []):
         for p in area["p"]:
@@ -503,6 +713,7 @@ def build(asset, data, graph, report=None):
         stop_index = {p: len(axes) + k for k, p in enumerate(stops)}
         attach = {p: stop_attach(graph, p) for p in stops}
         walks = []
+        ways = []
         for i in range(len(axes)):
             targets = set()
             for j in range(i + 1, len(axes)):
@@ -510,13 +721,24 @@ def build(asset, data, graph, report=None):
             for p in near_of[i]:
                 targets |= {v for v, _ in attach[p]}
             results = {}
+            parents = {False: {}, True: {}} if paths is not None else {False: None, True: None}
             for free in (False, True):
-                results[free] = graph.search(sources[i], targets, free) if sources[i] else {}
+                results[free] = graph.search(sources[i], targets, free, parents[free]) if sources[i] else {}
             a1, b1 = (axes[i][0], axes[i][1]), (axes[i][2], axes[i][3])
 
             def best_to(nodes_with_extra, free):
                 values = [results[free][v] + extra for v, extra in nodes_with_extra if v in results[free]]
                 return min(values) if values else None
+
+            def way_to(nodes_with_extra, free, stop):
+                found = [(results[free][v] + extra, v) for v, extra in nodes_with_extra if v in results[free]]
+                if not found:
+                    return None
+                points, kinds = trace(graph, parents[free], min(found)[1])
+                if stop is not None:
+                    points.append(stop)
+                    kinds.append("o")
+                return path_entry(points, kinds)
 
             pairs = [(j, [(v, 0.0) for v in sources[j]],
                       segments_meters(a1, b1, (axes[j][0], axes[j][1]), (axes[j][2], axes[j][3])))
@@ -546,6 +768,10 @@ def build(asset, data, graph, report=None):
                     counts["graph"] += 1
                     if free_seconds is not None:
                         counts["step-free"] += 1
+                    if paths is not None:
+                        stop = stops[j - len(axes)] if j >= len(axes) else None
+                        add_way(ways, i, j, way_to(ends, False, stop),
+                                way_to(ends, True, stop) if free_seconds is not None else None)
                 if report is not None:
                     report.append({"station": station["name"], "i": i, "j": j, "seconds": seconds,
                                    "free": free_seconds, "straight": straight,
@@ -560,7 +786,8 @@ def build(asset, data, graph, report=None):
             for v, d in attach[stops[k]]:
                 start[v] = min(start.get(v, float("inf")), d / SPEED)
             targets = {v for l in far for v, _ in attach[stops[l]]}
-            results = {free: graph.search(start, targets, free) for free in (False, True)}
+            parents = {False: {}, True: {}} if paths is not None else {False: None, True: None}
+            results = {free: graph.search(start, targets, free, parents[free]) for free in (False, True)}
             for l in far:
                 straight = meters(stops[k], stops[l])
                 ends = attach[stops[l]]
@@ -575,11 +802,28 @@ def build(asset, data, graph, report=None):
                 walks.append([len(axes) + k, len(axes) + l, whole_seconds(seconds),
                               whole_seconds(free_seconds) if free_seconds is not None else 0, 0])
                 counts["stop pairs"] += 1
+                if paths is not None:
+                    def stop_way(free):
+                        found = [(results[free][v] + d / SPEED, v) for v, d in ends if v in results[free]]
+                        if not found:
+                            return None
+                        points, kinds = trace(graph, parents[free], min(found)[1])
+                        return path_entry([stops[k]] + points + [stops[l]], ["o"] + kinds + ["o"])
+                    normal = stop_way(False)
+                    # Only a way through a station (a tunnel, a corridor, steps): the app has
+                    # the ways in the open air from its foot router.
+                    if normal is not None and set(normal[1]) - {"o"}:
+                        add_way(ways, len(axes) + k, len(axes) + l, normal,
+                                stop_way(True) if free_seconds is not None else None)
                 if report is not None:
                     report.append({"station": station["name"], "i": len(axes) + k, "j": len(axes) + l, "seconds": seconds,
                                    "free": free_seconds, "straight": straight, "from": stops[k], "to": stops[l]})
         out.append({"id": (station.get("ids") or [""])[0], "n": station["name"],
                     "p": [list(a) for a in axes], "s": [list(p) for p in stops], "w": walks})
+        if paths is not None:
+            refs = [platform_number(platform, items[k], positions_of.get(axes[k], []))
+                    for k, platform in enumerate(station["platforms"])]
+            paths.append({"id": out[-1]["id"], "n": station["name"], "r": refs, "g": ways})
     log("  %d complexes, %d walks: %d over the network (%d with a step-free way), %d estimates (%d of them for "
         "a detour too long); %d walks between two stops; %d platforms of the asset not found in the extract"
         % (len(out), counts["graph"] + counts["estimate"], counts["graph"], counts["step-free"], counts["estimate"],
@@ -594,6 +838,7 @@ def main(argv=None):
     parser.add_argument("--asset", default=STATION_ASSET, help="the station asset (default: osm-berlin.json)")
     parser.add_argument("--out", default=OUTPUT, help="output (default: app/src/main/assets/transfer-walks-berlin.json)")
     parser.add_argument("--report", default=None, help="also write every walk with its seconds and metres here (JSON)")
+    parser.add_argument("--paths", default=None, help="also write the ways of the walks here (transfer-paths-<region>.json)")
     args = parser.parse_args(argv)
     started = time.time()
     with open(args.source, "r", encoding="utf-8") as handle:
@@ -606,7 +851,8 @@ def main(argv=None):
     graph = Graph(raw)
     del raw
     report = [] if args.report else None
-    stations = build(asset, data, graph, report)
+    paths = [] if args.paths else None
+    stations = build(asset, data, graph, report, paths)
     result = {
         "license": "ODbL 1.0",
         "attribution": "© OpenStreetMap contributors",
@@ -619,6 +865,17 @@ def main(argv=None):
     bsa.write_bytes(os.path.abspath(args.out), raw_out)
     log("Written %s: %d bytes (gzip %d) in %ds" % (os.path.relpath(args.out, ROOT), len(raw_out), bsa.gzip_size(raw_out),
                                                    time.time() - started))
+    if paths is not None:
+        raw_paths = json.dumps({
+            "license": "ODbL 1.0",
+            "attribution": "© OpenStreetMap contributors",
+            "source": "https://www.openstreetmap.org/copyright",
+            "generated": result["generated"],
+            "stations": paths,
+        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        bsa.write_bytes(os.path.abspath(args.paths), raw_paths)
+        log("Written %s: %d bytes (gzip %d), %d ways" % (os.path.relpath(args.paths, ROOT), len(raw_paths),
+                                                         bsa.gzip_size(raw_paths), sum(len(p["g"]) for p in paths)))
     if report is not None:
         with open(args.report, "w", encoding="utf-8") as handle:
             json.dump(report, handle, ensure_ascii=False)

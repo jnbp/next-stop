@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv73_around">rund um</string>
+    <string name="rv73_disruption_watched_title">Störung: %1$s</string>
+    <string name="rv73_disruption_watched_many">Störung auf %1$d gemerkten Wegen und Orten</string>
+    <string name="rv73_disruption_routes_many">Störung auf %1$d gemerkten Wegen</string>
+</resources>

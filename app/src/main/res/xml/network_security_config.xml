@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Everything else keeps Android's defaults (no cleartext, system certificates). The VBN
+    GTFS-RT feed (realtime overlay, see OverlaySource.VbnRt) is only served over http: open data,
+    nothing of the user is sent with it.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">gtfsr.vbn.de</domain>
+    </domain-config>
+</network-security-config>

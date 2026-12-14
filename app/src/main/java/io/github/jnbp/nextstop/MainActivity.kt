@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop
 
+import io.github.jnbp.nextstop.ui.uiTagsAsIds
+import io.github.jnbp.nextstop.ui.RepeatPlanner
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -17,6 +19,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,12 +32,17 @@ import kotlinx.coroutines.launch
 import io.github.jnbp.nextstop.data.AppLanguage
 import io.github.jnbp.nextstop.ui.HapticSetting
 import io.github.jnbp.nextstop.ui.RailTunnelAsset
+import io.github.jnbp.nextstop.ui.AppScreen
+import io.github.jnbp.nextstop.ui.RegionUpgradePage
+import io.github.jnbp.nextstop.ui.RegionUpgradeState
+import io.github.jnbp.nextstop.ui.RegionsPageHost
 import io.github.jnbp.nextstop.ui.ProvideGatedHaptics
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.ui.ACTION_OPEN_TRIP
 import io.github.jnbp.nextstop.ui.AppLinks
 import io.github.jnbp.nextstop.ui.AppRoot
 import io.github.jnbp.nextstop.ui.AppVisibility
+import io.github.jnbp.nextstop.ui.MapMotion
 import io.github.jnbp.nextstop.ui.SystemAnimation
 import io.github.jnbp.nextstop.ui.DisruptionWatch
 import io.github.jnbp.nextstop.ui.DisruptionTap
@@ -47,8 +55,12 @@ import io.github.jnbp.nextstop.ui.Resume
 import io.github.jnbp.nextstop.ui.ResumeLog
 import io.github.jnbp.nextstop.ui.SetupState
 import io.github.jnbp.nextstop.ui.SetupWizard
+import io.github.jnbp.nextstop.ui.rememberShownAppScreen
+import io.github.jnbp.nextstop.ui.wantedAppScreen
 import io.github.jnbp.nextstop.ui.SplashContinuation
 import io.github.jnbp.nextstop.ui.animationsAllowed
+import io.github.jnbp.nextstop.ui.UpdateNoticeHost
+import io.github.jnbp.nextstop.update.StoreBuild
 import io.github.jnbp.nextstop.ui.Startup
 import io.github.jnbp.nextstop.ui.TripState
 import io.github.jnbp.nextstop.ui.refreshTripNotification
@@ -57,6 +69,8 @@ import io.github.jnbp.nextstop.ui.theme.Appearance
 import io.github.jnbp.nextstop.ui.theme.DarkChoice
 import io.github.jnbp.nextstop.ui.theme.appPalette
 import io.github.jnbp.nextstop.ui.theme.NextStopTheme
+import io.github.jnbp.nextstop.ui.StatusBarMap
+import io.github.jnbp.nextstop.ui.statusBarOnDark
 import io.github.jnbp.nextstop.ui.theme.appInDark
 import io.github.jnbp.nextstop.ui.theme.systemDark
 import io.github.jnbp.nextstop.wear.PhoneBridge
@@ -73,6 +87,21 @@ private const val SPLASH_GONE_LATEST = 600L
 // The scrims behind three-button navigation, as the defaults of enableEdgeToEdge.
 private val NAV_SCRIM_LIGHT = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
 private val NAV_SCRIM_DARK = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+
+/**
+ * Gives the status bar light icons over a dark map and dark ones over a light map while a page
+ * on the map is shown (see StatusBarMap), else as the app ([dark]). A composable of its own, so
+ * a change recomposes only this. Applied again whenever [after] (what the bars were last set
+ * for, the palette among it) changes, so it always comes after that and wins.
+ */
+@Composable
+private fun FollowStatusBar(dark: Boolean, after: Any?, apply: (Boolean) -> Unit) {
+    val barDark = statusBarOnDark(dark, StatusBarMap.under, StatusBarMap.dark)
+    DisposableEffect(dark, barDark, after) {
+        apply(barDark)
+        onDispose {}
+    }
+}
 
 class MainActivity : ComponentActivity() {
     // True while the end of the splash screen plays in Compose (see SplashContinuation).
@@ -108,6 +137,8 @@ class MainActivity : ComponentActivity() {
         // The setup comes first until it was finished or skipped once.
         val prefs = AppPrefs(this)
         if (!prefs.setupDone) SetupState.open = true
+        // Else, once after an update: the step "Deine Region" for those who set up before it existed.
+        RegionUpgradeState.decide(this, prefs)
         // The buffers of the transfer rating and the walking pace as set (also done by NextStopApp
         // for every entry point; again here in case the settings were restored meanwhile).
         prefs.applyRatingSettings()
@@ -119,6 +150,8 @@ class MainActivity : ComponentActivity() {
         // The open journey page kept on the device comes back with a restored page (see OpenJourneyKeeper).
         OpenJourneyKeeper.created(this, restored = savedInstanceState != null)
         HapticSetting.load(this)
+        // rv145: the update check of this build (Play's In-App Updates or the GitHub release check).
+        StoreBuild.updates.created(this)
         setContent {
             ProvideGatedHaptics {
             NextStopTheme {
@@ -131,11 +164,26 @@ class MainActivity : ComponentActivity() {
                     refreshTripNotification(this@MainActivity)
                     onDispose {}
                 }
+                // The status bar over a page on the map follows the map's style instead (after the above, so it wins).
+                FollowStatusBar(dark, after = palette) { barDark -> followBars(dark, barDark) }
                 // The setup takes the place of the app; once it closes, the app starts afresh with its choices.
-                Box(modifier = Modifier.fillMaxSize()) {
-                    Crossfade(targetState = SetupState.open, animationSpec = tween(400), label = "setup") { setup ->
-                        if (setup) SetupWizard(onDone = { SetupState.open = false }) else AppRoot()
+                Box(modifier = Modifier.fillMaxSize().uiTagsAsIds()) {
+                    // Once after an update the step "Deine Region" takes its place in the same way (RegionUpgradePage).
+                    // rv98: leaving the app waits a frame, in which its map comes to rest (#284, see AppScreenSwitch.kt).
+                    val screen = rememberShownAppScreen(wantedAppScreen())
+                    Crossfade(targetState = screen, animationSpec = tween(400), label = "setup") { shown ->
+                        when (shown) {
+                            AppScreen.Setup -> SetupWizard(onDone = { SetupState.open = false })
+                            AppScreen.RegionUpgrade -> RegionUpgradePage()
+                            AppScreen.App -> AppRoot()
+                        }
                     }
+                    // The page "Regionen" over whatever page asked for it (see RegionsPage).
+                    if (!SetupState.open) RegionsPageHost()
+                    // rv145: the calm notice of a newer version, over the app's page only (not over the setup).
+                    if (screen == AppScreen.App && !SetupState.open) UpdateNoticeHost()
+                    // rv111: the sheet "Why ~09:20?" over whatever page an estimated time was tapped on.
+                    io.github.jnbp.nextstop.ui.EstimateWhyHost()
                     // Debug and staging builds, or unlocked developer options: the panel of the performance lab, when opened.
                     PerfLabOverlay()
                     // The splash screen ends over the app: its blue and logo fade into it.
@@ -218,9 +266,9 @@ class MainActivity : ComponentActivity() {
         window.setBackgroundDrawable(ColorDrawable(color))
     }
 
-    // Light icons on dark pages and dark icons on light ones.
-    private fun followBars(dark: Boolean) {
-        val bar = if (dark) {
+    // Light icons on dark pages and dark icons on light ones; the status bar by [statusDark] (over the map, its style).
+    private fun followBars(dark: Boolean, statusDark: Boolean = dark) {
+        val bar = if (statusDark) {
             SystemBarStyle.dark(Color.TRANSPARENT)
         } else {
             SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
@@ -258,6 +306,8 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Follows a change of the animator duration scale while the app is in front.
         SystemAnimation.start(this)
+        // rv150: whether this phone animates the map (see MapMotion); once per process.
+        MapMotion.install(this)
         AppVisibility.set(true)
         // The widgets get the position of the app and fresh data while it is in front.
         WidgetUpdates.onAppForeground(this)
@@ -267,6 +317,10 @@ class MainActivity : ComponentActivity() {
         // (there is no job every n minutes, see the battery rule); reads files, so off the main thread.
         val app = applicationContext
         lifecycleScope.launch(Dispatchers.IO) { DisruptionWatch.checkInFront(app) }
+        // rv88plan: the recurring trips due (from the evening before) are planned while the app is in front.
+        RepeatPlanner.inFront(app)
+        // rv145: looks for a newer version while the app is in front, at most once a day (see update/).
+        StoreBuild.updates.inFront(this)
     }
 
     override fun onStop() {
@@ -274,6 +328,7 @@ class MainActivity : ComponentActivity() {
         SystemAnimation.stop(this)
         // Loops on a timer rest from here on (see AppVisibility).
         AppVisibility.set(false)
+        StoreBuild.updates.inBack(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -301,6 +356,9 @@ class MainActivity : ComponentActivity() {
         // A trip of the watch the phone could not take over in the background: followed now.
         PhoneBridge.followTap(intent)
         WidgetLaunch.follow(intent)
+        // rv119: a trip shared by another app (a text, a calendar entry, a ticket PDF); a shared
+        // text that reads as no trip stays a shared place (AppLinks).
+        if (io.github.jnbp.nextstop.ui.TripImportIntake.follow(intent)) return
         // A link of the app: a launcher shortcut, a stop on the home screen, a shared route.
         AppLinks.follow(intent)
     }

@@ -228,7 +228,8 @@ internal fun WakeSheet(journey: Journey, now: OffsetDateTime, rideIndex: Int?, o
     }
     if (picking) {
         val ride = rideIndex?.let { journey.legs.getOrNull(it) } ?: journey.rides.lastOrNull { it.arrival.isAfter(now) }
-        val zone = ZoneId.of("Europe/Berlin")
+        // rv106: the clocks the ride's times are shown in (its stops', Berlin's at home), not always Berlin's.
+        val zone = io.github.jnbp.nextstop.data.zoneForOffset(ride?.arrival ?: now, ZoneId.systemDefault())
         val start = (lead as? WakeLead.At)?.time ?: next?.at ?: ride?.arrival?.minusMinutes(prefs.wakeAlarmMinutes.toLong()) ?: now
         val local = start.atZoneSameInstant(zone)
         val clock = rememberTimePickerState(initialHour = local.hour, initialMinute = local.minute, is24Hour = true)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The official VBB API (Fahrinfo API, HAFAS ReST): the switch for the demo system and the access check. -->
+    <string name="r56vbb_test_title">VBB (official, test system)</string>
+    <string name="r56vbb_test_text">Asks the demo system of the VBB API (%1$s) as the data source “Berlin – VBB (official)”. For development only: stricter request limits, not for everyday use.</string>
+    <string name="r56vbb_check">Check VBB access</string>
+    <string name="r56vbb_check_text">Asks the VBB API once for a stop and its departures and shows whether the access id works.</string>
+    <string name="r56vbb_check_running">Checking …</string>
+    <string name="r56vbb_check_note">Two requests per check. The access id is never shown.</string>
+    <string name="r56vbb_check_again">Check again</string>
+    <string name="r56vbb_check_no_id">No access id: neither in the build (vbbAccessId in secrets.properties) nor entered under Advanced.</string>
+</resources>

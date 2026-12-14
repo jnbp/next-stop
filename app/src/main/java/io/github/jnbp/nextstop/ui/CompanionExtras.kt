@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -81,6 +82,8 @@ internal fun CompanionExtrasStrip(journey: Journey, now: OffsetDateTime, modifie
             // On board by the times only (#224): nothing the position says.
             found.byTimes -> null
             found.kind == FixKind.OnBoardEarly -> stringResource(R.string.companion_on_board, leg.to.plainStopName())
+            // Off its planned way for a while (see RideDiversion): the times of the ride are a guess.
+            found.diversion?.diverted == true -> stringResource(R.string.companion_diverted)
             // The vehicle stands (jam, stop): the time of getting off is the live one (see RideState).
             found.kind == FixKind.OnRide && currentRideState(journey, now).standing -> stringResource(R.string.companion_standing)
             // Waiting at the stop, or on foot from the ride just left: what the position says.
@@ -88,21 +91,13 @@ internal fun CompanionExtrasStrip(journey: Journey, now: OffsetDateTime, modifie
             found.kind == FixKind.Alighted -> journey.legs.drop(found.legIndex + 1).firstOrNull { !it.walking }?.let { next ->
                 stringResource(R.string.companion_walking, shortLine(next.line) ?: next.line.orEmpty())
             }
-            found.kind == FixKind.OnRide -> leg.stopovers.getOrNull(found.nextStop)?.let { stop ->
-                // One station, one name on the page (#157).
-                val name = io.github.jnbp.nextstop.data.journeyStopName(journey, stop.name)
-                if (found.nextStop == leg.stopovers.lastIndex) {
-                    stringResource(R.string.companion_next_stop_exit, name)
-                } else {
-                    stringResource(R.string.companion_next_stop, name)
-                }
-            }
+            // On the ride: the next stop is marked in the ride's stops, the own position on its rail (r37), no card.
             else -> null
         }
     }
-    // Changes of platform of rides not over yet.
-    val legs = journey.legs
-    val shift = shifts.lastOrNull { legs.getOrNull(it.legIndex)?.arrival?.isAfter(now) == true }
+    // A change of platform where a ride still to leave is boarded; one of arrival shows only
+    // in the rows of its ride, as in the details (see bannerPlatformShift).
+    val shift = io.github.jnbp.nextstop.data.bannerPlatformShift(shifts, journey.legs, now)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         SettingReveal(visible = positionText != null) {
             FadeSwap(target = positionText.orEmpty()) { text ->
@@ -210,6 +205,7 @@ internal fun TripAlarmsGroup() {
     var minutes by remember { mutableStateOf(prefs.wakeAlarmMinutes) }
     var platforms by remember { mutableStateOf(prefs.platformAlerts) }
     var lead by remember { mutableStateOf(prefs.plannedLeadMinutes) }
+    var plannedWatch by remember { mutableStateOf(prefs.plannedWatch) }
     val exactMissing = remember { !exactAlarmsAllowed(context) }
     val screenMissing = remember { !fullScreenAllowed(context) }
     val last = 5
@@ -254,6 +250,7 @@ internal fun TripAlarmsGroup() {
                         ground = AppColors.Chip,
                     )
                 }
+                WakeSoundRow(shape = groupShape(2, last))
                 if (exactMissing) {
                     LinkRow(
                         shape = groupShape(2, last),
@@ -283,7 +280,7 @@ internal fun TripAlarmsGroup() {
             },
         )
         SettingsRow(
-            shape = groupShape(last, last),
+            shape = groupShape(4, last),
             title = stringResource(R.string.planned_lead_title),
             text = stringResource(R.string.planned_lead_text),
         ) {
@@ -296,6 +293,22 @@ internal fun TripAlarmsGroup() {
                 },
                 minHeight = 40.dp,
                 ground = AppColors.Chip,
+            )
+        }
+        // rv74: the background checks of planned trips (see PlannedTripWatch).
+        androidx.compose.foundation.layout.Box(modifier = Modifier.testTag(UiTags.PLANNED_WATCH)) {
+            SwitchRow(
+                shape = groupShape(last, last),
+                title = stringResource(R.string.rv74_watch_title),
+                text = stringResource(R.string.rv74_watch_text),
+                checked = plannedWatch,
+                onChange = { value ->
+                    plannedWatch = value
+                    prefs.plannedWatch = value
+                    PlannedTripWatch.schedule(context)
+                    // rv88plan review: the evening jobs of the recurring trips go (or come) with the checks.
+                    RepeatPlanner.scheduleJobs(context)
+                },
             )
         }
     }
@@ -349,6 +362,7 @@ private fun LinkRow(shape: androidx.compose.ui.graphics.Shape, title: String, te
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(title)
             .clickable(onClick = onClick)
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -394,14 +408,20 @@ internal fun togglePlannedTrip(context: Context, journey: Journey, fromName: Str
     ).show()
 }
 
+/** rv74: "Geplant" tapped: when the reminder comes and the live trip starts. */
+internal fun showPlannedTimes(context: Context, journey: Journey) {
+    val trip = PlannedTrips.trips.value.firstOrNull { it.journey.id == journey.id } ?: return
+    Toast.makeText(context, context.getString(R.string.planned_toast, trip.remindAt.clock(), trip.leaveAt.clock()), Toast.LENGTH_LONG).show()
+}
+
 /**
- * The trips planned ahead as compact cards at the top of the start page's sheet: when to
+ * The next trip planned ahead as a compact card at the top of the start page's sheet: when to
  * leave and where to; a tap opens the trip, a cross cancels it (with "Undo", see
- * PlannedTripActions). Each comes and goes softly; nothing shows without one. Reads
- * [PlannedTrips] itself.
+ * PlannedTripActions). rv153: further planned trips show only as thin edges under it. Each
+ * comes and goes softly; nothing shows without one. Reads [PlannedTrips] itself.
  */
 @Composable
-fun PlannedTripCards(modifier: Modifier = Modifier) {
+internal fun PlannedTripCards(modifier: Modifier = Modifier, spans: CardSpans? = null) {
     val context = LocalContext.current
     val all by PlannedTrips.trips.collectAsState()
     // Read the stored list once, off the main thread, and drop what is over; the flow follows
@@ -419,15 +439,27 @@ fun PlannedTripCards(modifier: Modifier = Modifier) {
     val held = remember { arrayOfNulls<List<PlannedTrip>>(1) }
     if (trips.isNotEmpty()) held[0] = trips
     val shown = held[0].orEmpty()
-    SettingReveal(visible = trips.isNotEmpty(), modifier = modifier) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (trip in shown) {
+    // rv135: in the start sheet the planned trips and the tip count as cards, so its middle stage
+    // never ends through them (the tip's buttons were cut under the row "Jetzt / A → B").
+    SettingReveal(visible = trips.isNotEmpty(), modifier = modifier.then(if (spans != null) Modifier.cardSpan(spans, PLANNED_CARDS_SPAN) else Modifier)) {
+        Column {
+            // rv88plan: the next one with its countdown and the state of its last check.
+            val next = trips.firstOrNull()?.takeIf { !it.offered }?.id
+            // rv153: only the next one here; thin edges under it for the others, which "Meine
+            // Wege" lists (a tap on the edges opens them there).
+            for (trip in shown.take(1)) {
                 androidx.compose.runtime.key(trip.id) {
-                    SettingReveal(visible = trips.any { it.id == trip.id }) { PlannedTripCard(trip) }
+                    SettingReveal(visible = trips.any { it.id == trip.id }) {
+                        if (trip.id == next) PlannedNextCard(trip, now) else PlannedTripCard(trip)
+                    }
                 }
             }
+            PlannedStackHint(more = (trips.size - 1).coerceAtLeast(0))
         }
     }
+    // rv119: once, on the start page above its search, with or without planned trips: that a
+    // trip can come from other apps (and the page to import one).
+    TripImportTipLine(modifier = if (spans != null) Modifier.cardSpan(spans, IMPORT_TIP_SPAN) else Modifier)
 }
 
 @Composable
@@ -443,7 +475,7 @@ private fun PlannedTripCard(trip: PlannedTrip) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        GlyphIcon(Glyph.Calendar, color = AppColors.Blue, size = 20.dp)
+        GlyphIcon(if (trip.repeatId != null) Glyph.Refresh else Glyph.Calendar, color = AppColors.Blue, size = 20.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.planned_card_title),

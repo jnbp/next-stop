@@ -219,7 +219,7 @@ private fun httpGet(url: String, headers: Map<String, String>): String {
         connection.connectTimeout = 10_000
         connection.readTimeout = 15_000
         connection.setRequestProperty("Accept", "application/json")
-        connection.setRequestProperty("User-Agent", "NextStop-dev/0.1 (private test build)")
+        connection.setRequestProperty("User-Agent", AppUserAgent.value)
         headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
         val code = connection.responseCode
         if (code !in 200..299) throw HttpStatusException(code)

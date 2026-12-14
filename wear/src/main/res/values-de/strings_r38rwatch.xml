@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r38rwatch: the caption over a clock time on the ride page (from an hour on). -->
+    <string name="r38rwatch_get_off_at">Aussteigen um</string>
+    <string name="r38rwatch_change_at">Umsteigen um</string>
+</resources>

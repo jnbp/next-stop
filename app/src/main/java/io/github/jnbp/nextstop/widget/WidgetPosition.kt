@@ -21,8 +21,11 @@ import io.github.jnbp.nextstop.data.AppPrefs
  * it is ("Location from 25 min ago"), so a stale nearest stop is never taken for the current one.
  */
 
-/** A position of the user and when it was taken, in epoch milliseconds (0: unknown). */
-data class TimedPosition(val latitude: Double, val longitude: Double, val at: Long) {
+/**
+ * A position of the user and when it was taken, in epoch milliseconds (0: unknown); [accuracy]
+ * in metres where Android gave one (not stored with the position of the app).
+ */
+data class TimedPosition(val latitude: Double, val longitude: Double, val at: Long, val accuracy: Float? = null) {
     val pair: Pair<Double, Double> get() = latitude to longitude
 }
 
@@ -57,7 +60,7 @@ internal fun positionAgeMinutes(at: Long?, now: Long): Long? {
     return if (minutes >= POSITION_NOTE_MINUTES) minutes else null
 }
 
-internal fun Location.timed(): TimedPosition = TimedPosition(latitude, longitude, time)
+internal fun Location.timed(): TimedPosition = TimedPosition(latitude, longitude, time, if (hasAccuracy()) accuracy else null)
 
 /** The position the app stored for the widgets, or null. */
 internal fun storedWidgetPosition(prefs: AppPrefs): TimedPosition? =

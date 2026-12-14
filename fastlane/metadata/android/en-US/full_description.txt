@@ -1,51 +1,55 @@
-Next Stop does not stop caring once you pick a connection. It tells you how tight a change really is, where to board, when a faster way turns up and when to get off – on your phone, on your watch and on a page your friends can follow.
+Next Stop is with you for the whole trip, not just the search. It tells you how tight a transfer really is, where to board, what your Plan B is and when to get off. On your phone, on your watch and on a page your friends can follow.
 
-Berlin first, all of Europe on board: timetables for Berlin and Brandenburg from VBB and BVG, the rest including long-distance trains from Transitous (focus on Germany). Station details are available in Germany, based on OpenStreetMap.
+WHERE IT WORKS
+You find connections in many countries, wherever Transitous has timetable data. Best covered are Berlin and Brandenburg, with data from BVG and VBB, followed by all of Germany. Station data with entrances, walkways and boarding positions comes from OpenStreetMap. You download it once for your regions, then it lives on your phone.
 
-PLAN
-• Transfer levels: every change is rated by the walking pace it needs – relaxed, normal, tight or sprint. You choose how tight you go.
-• Exact transfer walks: measured on OpenStreetMap footways – stairs, lifts and platforms. With luggage, a pram or a walking aid every walk counts 1.3 times as long.
-• Through-runs: when your train continues as another line, the app tells you to stay seated.
-• Choose means of transport: S-Bahn, U-Bahn, tram, bus, ferry, regional, long-distance and coach. One switch hides long-distance for the Deutschlandticket.
-• Bike combo: cycle the first and last mile, take the train in between.
-• When to leave: the app tells you when to set off, also for the next appointment in your calendar.
-• Paste from the clipboard in search; "navigate here" links from other apps (geo:, Google Maps) open Next Stop directly.
-• Results as a chart on a time axis or as a list.
+PLANNING
+• Transfer levels Relaxed, Normal, Tight and Sprint. Every transfer is rated by the walking pace it needs, and you decide how tight it may be.
+• Real transfer paths through the station with stairs, lifts and platforms, on the small and on the big map.
+• Earlier connections you can still catch if you hurry, marked "go now" and "quick!".
+• Slower on foot with luggage, a pram or a walking aid, or step-free. Then the app never counts on running.
+• Results as a chart with a time axis or as a list.
+• Tap an estimated time to see what it is based on.
+• Choose modes, hide long-distance trains for the Deutschlandticket, cycle the first and last mile.
+• Plan trips and let them repeat, with a countdown on the start page and a check before you leave.
+• Bring in trips from other apps, from shared text, a calendar entry or a ticket PDF.
 
-ON THE MOVE
-• Live trip: next step, countdown and stops left with live times – in the app and as a live notification.
-• Boarding hints: "board at the front, middle or rear".
-• Shortcut alert: keeps searching while you ride and speaks up when a faster way turns up.
-• Get-off reminders with sound and vibration; the way is recomputed if you leave the planned walk.
+ON THE WAY
+• Live trip with the next step, countdown and live times, in the app and as a live notification.
+• Plan B under every transfer. When it gets tight or something is cancelled, you see the other ways and how much earlier they arrive.
+• Boarding hint, front, middle or back, so the next transfer stays short.
+• Shortcut alert when there is a faster way during the trip.
+• "Every minute counts" keeps searching, Sprint transfers included.
+• Reminder to get off, with sound and vibration.
 
-MAP, STATIONS, DEPARTURES
-• Vehicles around you from real-time data, with direction. Rail replacement services (SEV) are marked.
-• Stations up close: entrances, lifts with their status, stop positions.
-• Departures for several stops at once, with walking time per stop; save combinations as a favourite. Stop names without the city qualifier, street stops keep their own sign.
-• Place search with OpenStreetMap, saved places, recent destinations.
+MAP AND DEPARTURES
+• Live vehicles on the map, line routes and the search at the bottom.
+• Stations in detail with entrances, lifts and boarding positions. Every stop also opens in Google Maps.
+• Departures for several stops at once, with walking times.
 
 DISRUPTIONS
-• Notices on the main maps as markers you can hide.
-• "My routes": a map of your places, a status pill and a notice line on each card.
-• Disruption watch: a bell per route, places check (radius 250 m to 2 km), your own check times and interval.
-• Notices in the app's language, grouped by line, with details, mini map and links.
+• Notices in the app's language, grouped by line.
+• Hide a notice once read, also right from the notification. It comes back as soon as something changes.
+• Disruption watch for your routes and places.
+• Lift notices only if you need them. With step-free search they are always on.
 
 WEAR OS
-• Tiles for the next departure and favourites, a complication for the watch face.
-• Live trip pages, get-off alerts, a map of the stops nearby, destination search by keyboard or voice.
-• The watch app works without the phone.
+• Tiles, a complication, departures and destination search by keyboard or voice.
+• Live trip and Plan B on your wrist, a reminder to get off and a map, brighter if you like.
+• The watch app also works without the phone.
 
-SHARE
-• Live link: friends follow your trip in any browser, no app needed.
-• Route link: a connection becomes a step-by-step page with live times, also as text.
-• Share to Next Stop from other apps, app shortcuts and widgets for departures, favourites, the trip and the next appointment.
+SHARING
+• Live link so friends can follow your trip in the browser, no app needed.
+• Route link that shows a connection as a page with live times.
+• Widgets for departures, favourites, trip and appointment.
 
-PRIVACY
-• No account, no ads, no analytics, no tracking, no crash reporting.
-• No server of ours in between: requests go straight from your device to the timetable, map and search services.
-• Permissions for features only: location, notifications; contacts and calendar only if you allow them, and never stored.
+PRIVACY AND BATTERY
+• No account, no ads, no analytics, no tracking.
+• No server of ours in between. Requests go straight from your device to the timetable, map and search services, region data comes from GitHub.
+• In the background only for a live trip, planned trips and the disruption watch, if you turn it on.
+• Permissions only for features. Contacts and calendar only if you allow them, and never stored.
 
 OPEN SOURCE
-Next Stop is free software under the GPL-3.0. The source code is at https://github.com/jnbp/next-stop, where you can also report bugs and suggest ideas.
+Next Stop is free software under the GPL-3.0. The source code and the app as an APK are at https://github.com/jnbp/next-stop.
 
-Note: Next Stop is an independent app and not affiliated with BVG, VBB or Deutsche Bahn. Timetable data comes from public services and may differ. Map data © OpenStreetMap contributors.
+Note: Next Stop is an independent app and is not affiliated with BVG, VBB or Deutsche Bahn. Timetable data comes from public services and may differ. Map data © OpenStreetMap contributors.

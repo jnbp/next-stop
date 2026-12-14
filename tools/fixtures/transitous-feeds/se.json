@@ -1,0 +1,24 @@
+{
+    "maintainers": [
+        {
+            "name": "Mathis Brüchert",
+            "github": "mbruchert"
+        },
+        {
+            "name": "Marcus Lundblad",
+            "github": "mlundblad"
+        }
+    ],
+    "sources": [
+        {
+            "name": "Trafiklab",
+            "type": "transitland-atlas",
+            "transitland-atlas-id": "f-u-se",
+            "fix": true,
+            "drop-agency-names": [
+                "Flixbus"
+            ],
+            "script": "se-Trafiklab.lua"
+        }
+    ]
+}

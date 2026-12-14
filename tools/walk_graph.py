@@ -19,6 +19,14 @@ Output (compact, coordinates with 6 decimals, about 0.1 m):
              level the level tag ("" none); steps the step_count (0 unknown); area 1 for a
              closed area to be crossed in a straight line
     "elevators": [i, ...]  highway=elevator nodes   "doors": [i, ...]  entrance=* nodes
+    "flags": [f, ...]      per way (version 2): what it passes through, a sum of FLAG_TUNNEL 1
+             (tunnel=yes, a pedestrian tunnel or underpass), FLAG_INDOOR 2 (corridor, indoor=*,
+             covered=yes, tunnel=building_passage), FLAG_BRIDGE 4 (bridge=*), FLAG_RAMP 8
+             (ramp=yes, incline on a way without steps), FLAG_UNDER 16 (layer < 0, a level below
+             0, location=underground)
+    "refs":  [[w, ref], ...]  the platform number of a platform way w (ref, local_ref,
+             railway:track_ref, else "Gleis 3" / "Bahnsteig 3" of its name)
+Readers of version 1 ignore the last two (the ways are unchanged).
 
 Read in three steps, each cached beside the input file (.extract-cache/): the walkable ways
 without locations (their tags decide), the locations of a few probe nodes of each way to
@@ -54,7 +62,13 @@ PROBE_MARGIN_METERS = 1500.0
 PROBE_EVERY = 8
 # Nodes of a kept way this far beyond the radius are cut off (one more stays for the edge).
 CUT_MARGIN_METERS = 50.0
-GRAPH_VERSION = 1
+GRAPH_VERSION = 2
+
+FLAG_TUNNEL = 1
+FLAG_INDOOR = 2
+FLAG_BRIDGE = 4
+FLAG_RAMP = 8
+FLAG_UNDER = 16
 
 # Streets and paths a person may walk on (the street stands for its sidewalks).
 WALK_HIGHWAYS = {
@@ -117,8 +131,53 @@ def walk_kind(tags):
     return kind, level, steps, area
 
 
+def way_flags(tags):
+    """What a walkable way with [tags] passes through (a sum of the FLAG_* values)."""
+    flags = 0
+    tunnel = tags.get("tunnel")
+    if tunnel in ("yes", "passage", "culvert"):
+        flags |= FLAG_TUNNEL
+    if (tunnel == "building_passage" or tags.get("highway") == "corridor" or tags.get("covered") in ("yes", "arcade")
+            or tags.get("indoor") in ("yes", "corridor", "room", "area")):
+        flags |= FLAG_INDOOR
+    if tags.get("bridge") not in (None, "no"):
+        flags |= FLAG_BRIDGE
+    incline = (tags.get("incline") or "").strip()
+    if tags.get("highway") != "steps" and (tags.get("ramp") == "yes" or tags.get("highway") == "ramp"
+                                          or (incline and incline not in ("0", "0%", "no", "none"))):
+        flags |= FLAG_RAMP
+    layer = (tags.get("layer") or "").strip()
+    level = (tags.get("level") or "").split(";")[0].strip()
+    try:
+        below = float(level) < 0
+    except ValueError:
+        below = False
+    if layer.startswith("-") or below or tags.get("location") == "underground":
+        flags |= FLAG_UNDER
+    return flags
+
+
+def platform_ref(tags):
+    """The number of a platform ("3", "3;4", "A") from its tags; empty where none is tagged."""
+    for key in ("ref", "local_ref", "railway:track_ref"):
+        value = (tags.get(key) or "").strip()
+        if value and len(value) <= 12:
+            return value
+    name = tags.get("name") or ""
+    words = name.replace(",", " ").split()
+    for i, word in enumerate(words[:-1]):
+        if word.lower() in ("gleis", "gleise", "bahnsteig", "bstg.", "gl."):
+            return words[i + 1]
+    return ""
+
+
+def walk_extra(tags, kind):
+    """(flags, platform ref) of a walkable way of [kind] (as walk_kind gives it)."""
+    return way_flags(tags), platform_ref(tags) if kind[0] in ("r", "p") else ""
+
+
 def scan_walk_ways(path):
-    """(id, (kind, level, steps, area), node ids) of the ways a person may walk on."""
+    """(id, (kind, level, steps, area, flags, ref), node ids) of the ways a person may walk on."""
     clock = ex.Clock()
     processor = osmium.FileProcessor(path, osmium.osm.WAY).with_filter(
         osmium.filter.KeyFilter("highway", "railway", "public_transport", "indoor"))
@@ -126,9 +185,10 @@ def scan_walk_ways(path):
     count = 0
     for way in processor:
         count += 1
-        kind = walk_kind(ex.tag_dict(way.tags))
+        tags = ex.tag_dict(way.tags)
+        kind = walk_kind(tags)
         if kind is not None and len(way.nodes) >= 2:
-            records.append((way.id, kind, array("q", [node.ref for node in way.nodes])))
+            records.append((way.id, kind + walk_extra(tags, kind), array("q", [node.ref for node in way.nodes])))
     ex.log("  %s  %d ways read, %d walkable" % (clock, count, len(records)))
     return records
 
@@ -150,7 +210,7 @@ def scan_walk_nodes(path):
 
 
 def scan_platform_relations(path):
-    """(id, (kind, level, steps, area), outer way ids) of the platforms drawn as multipolygons."""
+    """(id, (kind, level, steps, area, flags, ref), outer way ids) of the platforms drawn as multipolygons."""
     clock = ex.Clock()
     processor = osmium.FileProcessor(path, osmium.osm.RELATION).with_filter(
         osmium.filter.TagFilter(("railway", "platform"), ("public_transport", "platform"), ("highway", "pedestrian"),
@@ -165,7 +225,7 @@ def scan_platform_relations(path):
             continue
         ways = array("q", [m.ref for m in relation.members if m.type == "w" and m.role in ("outer", "")])
         if ways:
-            records.append((relation.id, kind, ways))
+            records.append((relation.id, kind + walk_extra(tags, kind), ways))
     ex.log("  %s  %d platforms and areas drawn as multipolygons" % (clock, len(records)))
     return records
 
@@ -332,7 +392,16 @@ def build_graph(paths, stations, cache, radius=WALK_RADIUS_METERS):
     index_of = {}
     nodes = []
     out_ways = []
-    for wid, (kind, level, steps, area), refs in candidates:
+    flags_out = []
+    refs_out = []
+
+    def add_run(kind, level, steps, area, flags, ref, run):
+        if ref:
+            refs_out.append([len(out_ways), ref])
+        flags_out.append(flags)
+        out_ways.append([kind, level, steps, area] + run)
+
+    for wid, (kind, level, steps, area, flags, ref), refs in candidates:
         points = [locate(storages, ref) for ref in refs]
         inside = [p is not None and near.hit(*p) for p in points]
         if not any(inside):
@@ -355,10 +424,10 @@ def build_graph(paths, stations, cache, radius=WALK_RADIUS_METERS):
                 run.append(index_of[ref])
             elif run:
                 if len(run) >= 2:
-                    out_ways.append([kind, level, steps, is_area] + run)
+                    add_run(kind, level, steps, is_area, flags, ref, run)
                 run = []
         if len(run) >= 2:
-            out_ways.append([kind, level, steps, is_area] + run)
+            add_run(kind, level, steps, is_area, flags, ref, run)
     flat = []
     for lat, lon in nodes:
         flat.append(round(lat, 6))
@@ -372,6 +441,8 @@ def build_graph(paths, stations, cache, radius=WALK_RADIUS_METERS):
         "ways": out_ways,
         "elevators": sorted(index_of[n] for n in elevators if n in index_of),
         "doors": sorted(index_of[n] for n in doors if n in index_of),
+        "flags": flags_out,
+        "refs": refs_out,
     }
     ex.log("  %s  walk graph: %d nodes, %d ways, %d elevators, %d doors"
            % (clock, len(nodes), len(out_ways), len(graph["elevators"]), len(graph["doors"])))

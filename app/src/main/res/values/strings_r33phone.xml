@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The round button in the corner of the open small map of a change: the walk on the big map. -->
+    <string name="r33_map_full_screen">Map in full screen</string>
+    <!-- The take button of a way of "Andere Wege": an outlined pill, and what it reads out. -->
+    <string name="r33_take_way">Take</string>
+    <string name="r33_take_way_spoken">Take this way</string>
+    <!-- The round button at the end of the chip row of a change: search the other ways again now. -->
+    <string name="r33_ways_refresh">Search other ways again</string>
+    <!-- The age of the result of "Andere Wege", read out. -->
+    <plurals name="r33_ways_age_seconds_spoken">
+        <item quantity="one">Searched %d second ago</item>
+        <item quantity="other">Searched %d seconds ago</item>
+    </plurals>
+    <plurals name="r33_ways_age_minutes_spoken">
+        <item quantity="one">Searched %d minute ago</item>
+        <item quantity="other">Searched %d minutes ago</item>
+    </plurals>
+</resources>

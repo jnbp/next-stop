@@ -67,3 +67,28 @@ object MapAlive {
     /** True for a map that is there and was not released. */
     fun alive(map: Any?): Boolean = map != null && !released.contains(map)
 }
+
+/** What takes the whole window (MainActivity): the setup, the screen "Deine Region" after an update, or the app with its map. */
+enum class AppScreen { Setup, RegionUpgrade, App }
+
+/** The screen asked for: the setup before the screen after an update, both before the app. */
+fun appScreen(setupOpen: Boolean, upgradeOpen: Boolean): AppScreen = when {
+    setupOpen -> AppScreen.Setup
+    upgradeOpen -> AppScreen.RegionUpgrade
+    else -> AppScreen.App
+}
+
+/**
+ * Whether the map of the app rests because another screen is asked for in its place (#284,
+ * rv98): the map goes with the app as a whole then, not by itself, so nothing hides it a frame
+ * before (see rememberMapKept). It is hidden as soon as the other screen is asked for, which
+ * pauses its render thread in that frame, before its view can be detached.
+ */
+fun mapRestsFor(wanted: AppScreen): Boolean = wanted != AppScreen.App
+
+/**
+ * The screen to compose while [shown] is on screen and [wanted] is asked for: leaving the app
+ * waits until the frame that hid its map is over (the map rests then); any other change at once.
+ */
+fun screenToShow(shown: AppScreen, wanted: AppScreen): AppScreen =
+    if (shown == AppScreen.App && wanted != AppScreen.App) AppScreen.App else wanted

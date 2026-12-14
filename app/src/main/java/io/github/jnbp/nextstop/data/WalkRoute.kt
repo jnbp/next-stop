@@ -69,6 +69,65 @@ fun walkMinutesFor(meters: Double, factor: Double = walkSpeedFactor): Long =
     if (meters <= 0.0) 0L else ceil(meters * factor / WALK_METERS_PER_MINUTE - 1e-9).toLong().coerceAtLeast(1L)
 
 /**
+ * A way on foot the router sent is not believed where it is at least this many times its
+ * straight line and this many metres longer: a way asked from the point of a whole station
+ * (in the middle of its tracks) to a stop at its door ran out of the station, around it and
+ * back, 11 minutes for 140 m. A real way around a river or a railway is rarely both.
+ */
+const val DOUBTED_WAY_FACTOR = 3.0
+const val DOUBTED_WAY_EXTRA_METERS = 300.0
+
+/** True for a way of [wayMeters] between two points [directMeters] apart that is not believed (see [DOUBTED_WAY_FACTOR]). */
+fun doubtedFootWay(directMeters: Double, wayMeters: Double): Boolean =
+    wayMeters >= DOUBTED_WAY_FACTOR * directMeters && wayMeters - directMeters >= DOUBTED_WAY_EXTRA_METERS
+
+/**
+ * A walk this many times the typical walk of its station (and at least
+ * [IMPLAUSIBLE_LONG_SECONDS]) is not believed either, whatever its straight line.
+ */
+const val IMPLAUSIBLE_TYPICAL_FACTOR = 3.0
+const val IMPLAUSIBLE_LONG_SECONDS = 600
+
+/**
+ * A walk long for its station is only doubted where its way is also at least this many times
+ * its straight line: a long walk that runs about as far as its ends lie apart (a stop at the
+ * far end of a big station, a long way at an airport) is simply long, not a gap in the network.
+ */
+const val IMPLAUSIBLE_TYPICAL_DETOUR = 2.0
+
+// The pace of the measured walks (the assets' "metersPerMinute").
+private const val PLAUSIBLE_METERS_PER_MINUTE = 75.0
+
+/**
+ * The plausibility rule for every walk the app computes or measures: a walk of [seconds]
+ * between two places [straightMeters] apart is implausible where its way would be far longer
+ * than the straight line (see [doubtedFootWay], at the pace of [metersPerMinute]) or, with
+ * [typicalSeconds] (the median walk of its station), where it is [IMPLAUSIBLE_TYPICAL_FACTOR]
+ * times that and at least [IMPLAUSIBLE_LONG_SECONDS] long, with a way at least
+ * [IMPLAUSIBLE_TYPICAL_DETOUR] times its straight line. Such a walk is not used: the app
+ * takes its rules of thumb or the straight line instead (a gap in the walking network once
+ * made a change at a big station a 24-minute walk).
+ */
+fun implausibleWalk(
+    seconds: Int,
+    straightMeters: Double,
+    typicalSeconds: Int? = null,
+    metersPerMinute: Double = PLAUSIBLE_METERS_PER_MINUTE,
+): Boolean {
+    val way = seconds * metersPerMinute / 60.0
+    if (doubtedFootWay(straightMeters, way)) return true
+    return typicalSeconds != null && seconds >= IMPLAUSIBLE_LONG_SECONDS && seconds > IMPLAUSIBLE_TYPICAL_FACTOR * typicalSeconds &&
+        way >= IMPLAUSIBLE_TYPICAL_DETOUR * straightMeters
+}
+
+/**
+ * True where the minutes of [walk] are only about right: the router's way for it was not
+ * believed (see [doubtedFootWay]), so it is drawn straight and timed by its plan and the
+ * straight line. The screens then say "ca.".
+ */
+fun walkMinutesAbout(walk: Leg): Boolean = walk.walking && !walk.cycling && FootPaths.doubted(walk)
+
+/**
  * The whole minutes to show for the walk [walk]: what was planned for it (departure to
  * arrival), but never less than its way as drawn (the real way on foot where known, to its
  * target) takes at the app's pace ([walkMinutesFor]). A provider often counts a long way through
@@ -80,7 +139,11 @@ fun shownWalkMinutes(walk: Leg): Long {
     val path = FootPaths.pathFor(walk)
     val target = walk.walkTarget?.position
     val points = if (target != null && path.isNotEmpty() && path.last() != target) path + target else path
-    return maxOf(planned, walkMinutesFor(routeMeters(points)))
+    val drawn = routeMeters(points)
+    // A drawn way far longer than the straight line between its ends is not believed, wherever
+    // it came from (router, provider, measured way): the plan's minutes stay (see doubtedFootWay).
+    if (points.size >= 2 && doubtedFootWay(routeMeters(listOf(points.first(), points.last())), drawn)) return planned
+    return maxOf(planned, walkMinutesFor(drawn))
 }
 
 /**

@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.StartFrom
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -74,13 +75,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.ChartShortLegs
-import io.github.jnbp.nextstop.data.ChartTotalTime
+import io.github.jnbp.nextstop.data.TransferComfort
 import io.github.jnbp.nextstop.data.OsmLine
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import io.github.jnbp.nextstop.ui.theme.Appearance
 import io.github.jnbp.nextstop.ui.theme.ColorChoice
 import io.github.jnbp.nextstop.ui.theme.DarkChoice
-import io.github.jnbp.nextstop.ui.theme.MapStyleChoice
 import io.github.jnbp.nextstop.ui.theme.NotificationLook
 import io.github.jnbp.nextstop.ui.theme.VehicleDirectionChoice
 import io.github.jnbp.nextstop.widget.WidgetColorChoice
@@ -343,6 +343,12 @@ internal fun StartVehiclesPreview(on: Boolean) {
     SketchPane(key = on) { reveal -> startVehiclesSketch(on, reveal) }
 }
 
+/** The map when the app opens: the nearest stop marked with its green ring, or no stop marked yet. */
+@Composable
+internal fun PreselectStopPreview(on: Boolean) {
+    SketchPane(key = on) { reveal -> preselectStopSketch(on, reveal) }
+}
+
 /** A station close up: its stop positions, entrances and lifts, or one plain marker. */
 @Composable
 internal fun StationDetailsPreview(on: Boolean) {
@@ -408,6 +414,14 @@ internal fun StartLayoutPreview(classic: Boolean) {
         labels = listOf(stringResource(R.string.start_layout_sheet), stringResource(R.string.start_layout_classic)),
         selected = if (classic) 1 else 0,
     ) { index, reveal -> startLayoutSketch(classic = index == 1, reveal = reveal) }
+}
+
+/** "Von" at the start: the nearest stop, an empty field, or the current location, in the field over the map. */
+@Composable
+internal fun StartFromPreview(selected: StartFrom, labels: List<String>) {
+    SketchOptions(labels = labels, selected = selected.ordinal) { index, reveal ->
+        startFromSketch(StartFrom.entries[index], reveal)
+    }
 }
 
 /** The part of the start page a setting of the start page stands for (see [StartPagePreview]). */
@@ -527,22 +541,6 @@ internal fun SkipPlanPreview(skip: Boolean, list: Boolean) {
     SketchPane(key = skip to list) { reveal -> skipPlanSketch(skip, list, reveal) }
 }
 
-/** The connections as a chart (columns on a time axis) or as a list. */
-@Composable
-internal fun ConnectionsViewPreview(list: Boolean) {
-    SketchOptions(
-        labels = listOf(stringResource(R.string.view_chart), stringResource(R.string.view_list)),
-        selected = if (list) 1 else 0,
-    ) { index, _ ->
-        val inset = 6.dp.toPx()
-        if (index == 0) {
-            chartSketch(inset, inset, size.width - inset * 2, size.height - inset * 2)
-        } else {
-            listSketch(inset, inset, size.width - inset * 2, size.height - inset * 2)
-        }
-    }
-}
-
 /** The connection detail under the chart, or on a page of its own. */
 @Composable
 internal fun ConnectionsFullPreview(full: Boolean) {
@@ -553,6 +551,12 @@ internal fun ConnectionsFullPreview(full: Boolean) {
 @Composable
 internal fun ChartChangeStopsPreview(on: Boolean) {
     SketchPane(key = on) { reveal -> chartChangeStopsSketch(on, reveal) }
+}
+
+/** Journeys that cannot be done any more in the chart: left out, or greyed with "zu spät" (r43). */
+@Composable
+internal fun ChartMissedPreview(on: Boolean) {
+    SketchPane(key = on) { reveal -> chartMissedSketch(on, reveal) }
 }
 
 /** The choice of connecting departures at a change, or only the planned one. */
@@ -577,16 +581,6 @@ internal fun BoardingHintsPreview(on: Boolean) {
 @Composable
 internal fun AlightReminderPreview(on: Boolean) {
     SketchPane(key = on) { reveal -> alightReminderSketch(on, reveal) }
-}
-
-/**
- * The total time of each connection in the chart: none, a line above or below each column
- * (it moves with it), or small chips pinned to the top or bottom edge, as the chart draws them.
- */
-@Composable
-internal fun ChartTotalTimePreview(selected: ChartTotalTime) {
-    val labels = TOTAL_TIME_SKETCH_MINUTES.map { durationLabel(it) }
-    SketchPane(key = selected) { reveal -> chartTotalTimeSketch(selected, labels, reveal) }
 }
 
 /** Short rides in the chart: each in a small block of its own, or a run of them as one block with the colours and names of their lines. */
@@ -676,13 +670,7 @@ private fun sketchLineName(color: Color): String = SKETCH_LINE_NAMES.getOrElse(S
 
 /** The map style chosen in the settings, with "automatic" as the app shows it now. */
 private fun previewMapColors(): List<Color> {
-    val style = Appearance.mapStyle
-    val shown = if (style == MapStyleChoice.Auto) {
-        if (AppColors.palette.dark) MapStyleChoice.Dark else MapStyleChoice.Light
-    } else {
-        style
-    }
-    return mapStyleColors(shown)
+    return mapStyleColors(Appearance.shownMapStyle(AppColors.palette.dark))
 }
 
 /** A piece of map in the chosen style: ground, a river, a park and three roads. */
@@ -911,6 +899,18 @@ private fun DrawScope.startVehiclesSketch(on: Boolean, reveal: Float) {
             vehicleMark(spot, color, scale = own)
         }
     }
+    ownPosition(me)
+}
+
+private fun DrawScope.preselectStopSketch(on: Boolean, reveal: Float) {
+    previewMap()
+    val me = Offset(size.width * 0.42f, size.height * 0.6f)
+    val nearest = Offset(size.width * 0.62f, size.height * 0.38f)
+    val other = Offset(size.width * 0.2f, size.height * 0.3f)
+    drawIcon(signIcon("H", 0.6f), other)
+    drawIcon(signIcon("U", 0.5f), nearest)
+    // On: the nearest stop's ring fades in over its sign, as the map marks it.
+    if (on) drawIcon(signIcon("U", 0.5f, ring = true), nearest, alpha = reveal.coerceIn(0f, 1f))
     ownPosition(me)
 }
 
@@ -1187,6 +1187,34 @@ private fun DrawScope.startLayoutSketch(classic: Boolean, reveal: Float) {
     }
 }
 
+private fun DrawScope.startFromSketch(choice: StartFrom, reveal: Float) {
+    previewMap()
+    val played = reveal.coerceIn(0f, 1f)
+    val stop = Offset(size.width * 0.7f, size.height * 0.58f)
+    val own = Offset(size.width * 0.38f, size.height * 0.7f)
+    drawIcon(signIcon("H", 0.6f, ring = choice == StartFrom.NearestStop), stop)
+    ownPosition(own)
+    // The field "Von" at the top: a stop, nothing but the quiet question, or the own position.
+    val margin = 6.dp.toPx()
+    val field = 18.dp.toPx()
+    val width = size.width - margin * 2
+    block(AppColors.Card, margin, margin, width, field, radius = field / 2)
+    val x = margin + 7.dp.toPx()
+    val middle = margin + field / 2
+    val bar = middle - 1.5.dp.toPx()
+    when (choice) {
+        StartFrom.NearestStop -> {
+            drawIcon(signIcon("H", 0.4f), Offset(x + 4.dp.toPx(), middle), alpha = played)
+            textBar(x + 12.dp.toPx(), bar, width * 0.4f, color = AppColors.Blue, alpha = played)
+        }
+        StartFrom.Empty -> textBar(x, bar, width * 0.3f, alpha = 0.35f)
+        StartFrom.CurrentLocation -> {
+            drawCircle(AppColors.Blue, radius = 3.5.dp.toPx(), center = Offset(x + 3.5.dp.toPx(), middle), alpha = played)
+            textBar(x + 11.dp.toPx(), bar, width * 0.45f, color = AppColors.Blue, alpha = played)
+        }
+    }
+}
+
 // The share of the width of the start page sketch left free beside its parts.
 private const val START_FREE = 0.38f
 
@@ -1278,12 +1306,8 @@ private fun DrawScope.nearbyRadiusSketch(fraction: Float, largest: Int) {
     val full = size.height * 0.44f
     val radius = full * fraction.coerceIn(0f, 1.2f)
     drawCircle(AppColors.Blue.copy(alpha = 0.1f), radius = radius, center = center)
-    drawCircle(
-        color = AppColors.Blue.copy(alpha = 0.7f),
-        radius = radius,
-        center = center,
-        style = Stroke(width = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-    )
+    // rv107: the edge of the circle, dashed like every outline (see DashedOutline.kt).
+    drawDashedCircle(AppColors.Blue.copy(alpha = 0.7f), center, radius)
     NEARBY_STOPS.forEachIndexed { index, (metres, angle) ->
         val distance = full * metres / largest.coerceAtLeast(1)
         val stop = Offset(center.x + kotlin.math.cos(angle) * distance, center.y + kotlin.math.sin(angle) * distance)
@@ -1386,6 +1410,31 @@ private fun DrawScope.chartChangeStopsSketch(on: Boolean, reveal: Float) {
             textBar(x + inner, gapTop + gapHeight * 0.6f, (columnWidth - inner * 2) * 0.4f, alpha = 0.6f, thick = 2.5.dp)
         } else {
             textBar(x + columnWidth * 0.3f, gapTop + gapHeight * 0.4f, columnWidth * 0.4f, alpha = 0.6f, thick = 2.5.dp)
+        }
+    }
+}
+
+private fun DrawScope.chartMissedSketch(on: Boolean, reveal: Float) {
+    val columns = 4
+    val gap = size.width * 0.04f
+    val columnWidth = (size.width - gap * (columns + 1)) / columns
+    for (line in 1..3) {
+        val y = size.height * line / 4f
+        drawLine(AppColors.Grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+    }
+    // Three journeys that can be done; the second slot holds the missed one, only with the setting.
+    val rides = listOf(Triple(0.08f, 0.42f, 0.5f), Triple(0.14f, 0.5f, 0.58f), Triple(0.22f, 0.56f, 0.64f), Triple(0.32f, 0.62f, 0.7f))
+    rides.forEachIndexed { column, (start, change, next) ->
+        val missed = column == 1
+        if (missed && !on) return@forEachIndexed
+        val x = gap + column * (columnWidth + gap)
+        val end = (next + 0.26f).coerceAtMost(0.94f)
+        val alpha = if (missed) 0.35f * reveal.coerceIn(0f, 1f) else 1f
+        block(SketchLines[column % SketchLines.size], x, size.height * start, columnWidth, size.height * (change - start), alpha = alpha)
+        block(SketchLines[(column + 1) % SketchLines.size], x, size.height * next, columnWidth, size.height * (end - next), alpha = alpha)
+        if (missed) {
+            // Its word "zu spät" in red under the column.
+            textBar(x + columnWidth * 0.15f, size.height * (end + 0.03f), columnWidth * 0.7f * reveal.coerceIn(0f, 1f), color = AppColors.DelayRed, alpha = 0.9f, thick = 3.dp)
         }
     }
 }
@@ -1523,60 +1572,6 @@ private fun DrawScope.alightReminderSketch(on: Boolean, reveal: Float) {
                 size = Size(waveRadius * 2, waveRadius * 2),
                 style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
             )
-        }
-    }
-}
-
-// The total times of the three columns of the sketch of the total time, in minutes.
-private val TOTAL_TIME_SKETCH_MINUTES = listOf(38L, 52L, 65L)
-
-// The columns of that sketch: start and end of its rides (fractions of the plot) and their sketch line.
-private val TOTAL_TIME_SKETCH_COLUMNS = listOf(
-    listOf(SketchBlock(0.04f, 0.42f, 0), SketchBlock(0.52f, 0.78f, 1)),
-    listOf(SketchBlock(0.18f, 0.88f, 2)),
-    listOf(SketchBlock(0.30f, 0.56f, 1), SketchBlock(0.64f, 0.96f, 3)),
-)
-
-private fun DrawScope.chartTotalTimeSketch(setting: ChartTotalTime, labels: List<String>, reveal: Float) {
-    val alpha = reveal.coerceIn(0f, 1f)
-    val textSize = 9.sp.toPx()
-    val textColor = AppColors.Muted.toArgb()
-    // The margins at the edges stay the same in every setting, so only the labels move.
-    val margin = 20.dp.toPx()
-    val plotTop = margin
-    val plotHeight = size.height - margin * 2
-    for (line in 1..3) {
-        val y = plotTop + plotHeight * line / 4f
-        drawLine(AppColors.Grid, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
-    }
-    val columns = TOTAL_TIME_SKETCH_COLUMNS.size
-    val columnWidth = minOf(size.width * 0.2f, 64.dp.toPx())
-    val gap = columnWidth * 0.35f
-    val left = (size.width - columns * columnWidth - (columns - 1) * gap) / 2f
-    val lift = (1f - alpha) * 4.dp.toPx()
-    TOTAL_TIME_SKETCH_COLUMNS.forEachIndexed { column, rides ->
-        val x = left + column * (columnWidth + gap)
-        for (ride in rides) {
-            block(SketchLines[ride.line], x, plotTop + plotHeight * ride.start, columnWidth, plotHeight * (ride.end - ride.start), radius = 5.dp.toPx())
-        }
-        val label = labels.getOrNull(column) ?: return@forEachIndexed
-        val centerX = x + columnWidth / 2f
-        val columnTop = plotTop + plotHeight * rides.first().start
-        val columnBottom = plotTop + plotHeight * rides.last().end
-        when (setting) {
-            ChartTotalTime.Off -> Unit
-            // A line right above or below the column, moving with it.
-            ChartTotalTime.Above -> mapText(label, Offset(centerX, columnTop - 7.dp.toPx() + lift), textSize, textColor, alpha = alpha)
-            ChartTotalTime.Below -> mapText(label, Offset(centerX, columnBottom + 7.dp.toPx() - lift), textSize, textColor, alpha = alpha)
-            // A small chip over the column at the edge, all of them on one line (see PinnedTotals).
-            ChartTotalTime.PinnedTop, ChartTotalTime.PinnedBottom -> {
-                val top = setting == ChartTotalTime.PinnedTop
-                val chipHeight = 14.dp.toPx()
-                val chipWidth = minOf(columnWidth, label.length * textSize * 0.6f + 12.dp.toPx())
-                val chipY = if (top) 3.dp.toPx() - lift else size.height - 3.dp.toPx() - chipHeight + lift
-                block(AppColors.Card, centerX - chipWidth / 2f, chipY, chipWidth, chipHeight, radius = chipHeight / 2f, alpha = alpha)
-                mapText(label, Offset(centerX, chipY + chipHeight / 2f), textSize, textColor, alpha = alpha)
-            }
         }
     }
 }

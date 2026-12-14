@@ -55,6 +55,11 @@ WALK_KEYS = ("highway", "railway", "public_transport", "indoor")
 CHUNK_BYTES = 32 << 20
 BATCH = 20000  # ways located together
 WORK_VERSION = 3
+# The ways (with their flags and platform numbers since walk graph version 2) are kept under
+# names of their own, so a new format of their records reads the ways again but keeps the
+# nodes; raise WAYS_FORMAT when the records change.
+WAYS_FORMAT = 3
+WAYS = "w%d-" % WAYS_FORMAT
 
 
 def cell(lat, lon):
@@ -269,7 +274,7 @@ def runs_of(kind, refs, found, plat, plon, near_cells):
                 flags[i] = True
     if not inside:
         return []
-    k, level, steps, area = kind
+    k, level, steps, area, way_flags, ref = kind
     closed = len(refs) > 3 and refs[0] == refs[-1]
     out = []
     n = len(refs)
@@ -287,10 +292,10 @@ def runs_of(kind, refs, found, plat, plon, near_cells):
                 run.append(int(refs[i]))
             elif run:
                 if len(run) >= 2:
-                    out.append((r, [k, level, steps, is_area] + run))
+                    out.append((r, [k, level, steps, is_area, way_flags, ref] + run))
                 run = []
         if len(run) >= 2:
-            out.append((r, [k, level, steps, is_area] + run))
+            out.append((r, [k, level, steps, is_area, way_flags, ref] + run))
     return out
 
 
@@ -322,7 +327,7 @@ def way_step(index):
     count = walkable = kept = 0
     other = False
     batch = []
-    name = os.path.join(work, "ways-%04d.txt" % index)
+    name = os.path.join(work, WAYS + "ways-%04d.txt" % index)
     with open(name + ".part", "w") as handle:
         for obj in osmium.FileProcessor(chunk_buffer(path, blobs, chunks[index]), osmium.osm.WAY | osmium.osm.RELATION):
             if obj.is_relation():
@@ -335,17 +340,18 @@ def way_step(index):
             tags = obj.tags
             if not any(k in tags for k in WALK_KEYS):
                 continue
-            kind = wg.walk_kind(ex.tag_dict(tags))
+            tag_map = ex.tag_dict(tags)
+            kind = wg.walk_kind(tag_map)
             if kind is None or len(obj.nodes) < 2:
                 continue
             walkable += 1
-            batch.append((kind, [n.ref for n in obj.nodes]))
+            batch.append((kind + wg.walk_extra(tag_map, kind), [n.ref for n in obj.nodes]))
             if len(batch) >= BATCH:
                 kept += flush(batch, nodes, near_cells, handle)
         kept += flush(batch, nodes, near_cells, handle)
-    save_pickle(outlines, os.path.join(work, "outlines-%04d.pickle" % index))
+    save_pickle(outlines, os.path.join(work, WAYS + "outlines-%04d.pickle" % index))
     os.replace(name + ".part", name)
-    save_pickle([count, walkable, kept, int(other)], os.path.join(work, "ways-%04d.info" % index))
+    save_pickle([count, walkable, kept, int(other)], os.path.join(work, WAYS + "ways-%04d.info" % index))
     return index, count, walkable, kept, other
 
 
@@ -414,7 +420,7 @@ def main(argv=None):
     state = {"path": args.file, "blobs": blobs, "chunks": chunks, "work": work}
 
     # Multipolygons: the relations are at the end of the file.
-    relations_name = os.path.join(work, "relations.pickle")
+    relations_name = os.path.join(work, WAYS + "relations.pickle")
     relations = load_pickle(relations_name)
     if relations is None:
         clock = ex.Clock()
@@ -435,7 +441,7 @@ def main(argv=None):
                     continue
                 ways = array("q", [m.ref for m in relation.members if m.type == "w" and m.role in ("outer", "")])
                 if ways:
-                    relations.append((relation.id, kind, ways))
+                    relations.append((relation.id, kind + wg.walk_extra(tags, kind), ways))
             if first is None or not first.is_relation():
                 break
         save_pickle(relations, relations_name)
@@ -501,7 +507,7 @@ def main(argv=None):
 
     # Step 3: the ways, from the chunk with the last nodes on.
     def way_info(index):
-        return load_pickle(os.path.join(work, "ways-%04d.info" % index))
+        return load_pickle(os.path.join(work, WAYS + "ways-%04d.info" % index))
 
     winfos = {i: way_info(i) for i in range(last_node_chunk, len(chunks))}
     last_way_chunk = next((i for i in sorted(winfos) if winfos[i] and winfos[i][3]), None)
@@ -530,7 +536,7 @@ def main(argv=None):
            % tuple(sum(winfos[i][k] for i in way_chunks) for k in range(3)))
 
     # Step 4: the runs split by region, with the outlines of the multipolygons.
-    split_done = os.path.join(work, "split.done")
+    split_done = os.path.join(work, WAYS + "split.done")
     if not os.path.exists(split_done):
         clock = ex.Clock()
         nodes = open_nodes(work)
@@ -539,15 +545,15 @@ def main(argv=None):
             for box in boxes[region][0]:
                 for c in box_cells(box):
                     near_cells.setdefault(c, []).append((r, box))
-        outs = [open(os.path.join(work, "%s.ways" % region), "w") for region in regions]
+        outs = [open(os.path.join(work, WAYS + "%s.ways" % region), "w") for region in regions]
         for i in way_chunks:
-            with open(os.path.join(work, "ways-%04d.txt" % i)) as handle:
+            with open(os.path.join(work, WAYS + "ways-%04d.txt" % i)) as handle:
                 for line in handle:
                     r, record = line.split("\t", 1)
                     outs[int(r)].write(record)
         outlines = {}
         for i in way_chunks:
-            outlines.update(load_pickle(os.path.join(work, "outlines-%04d.pickle" % i)))
+            outlines.update(load_pickle(os.path.join(work, WAYS + "outlines-%04d.pickle" % i)))
         rings = 0
         for _, kind, ways in relations:
             parts = [list(outlines[w]) for w in ways if w in outlines]
@@ -578,11 +584,16 @@ def main(argv=None):
         index_of = {}
         order = []
         out_ways = []
-        with open(os.path.join(work, "%s.ways" % region)) as handle:
+        flags_out = []
+        refs_out = []
+        with open(os.path.join(work, WAYS + "%s.ways" % region)) as handle:
             for line in handle:
                 record = json.loads(line)
+                if record[5]:
+                    refs_out.append([len(out_ways), record[5]])
+                flags_out.append(record[4])
                 run = []
-                for ref in record[4:]:
+                for ref in record[6:]:
                     i = index_of.get(ref)
                     if i is None:
                         i = index_of[ref] = len(order)
@@ -603,6 +614,8 @@ def main(argv=None):
             "ways": out_ways,
             "elevators": sorted(index_of[n] for n in elevators if n in index_of),
             "doors": sorted(index_of[n] for n in doors if n in index_of),
+            "flags": flags_out,
+            "refs": refs_out,
         }
         ex.log("  %s: %d nodes, %d ways, %d elevators, %d doors"
                % (region, len(order), len(out_ways), len(graph["elevators"]), len(graph["doors"])))

@@ -7,23 +7,23 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 /**
- * The walks of changes measured over the walking network: a tiny fixture of S Lichterfelde Ost
- * from transfer-walks-berlin.json (© OpenStreetMap contributors): platform 1/2 of the S25, the
- * platforms 3 and 4, and the stop of the bus 184 in the street.
+ * The walks of changes measured over the walking network: a tiny made-up station, S Beispielweg,
+ * shaped like an S-Bahn station of transfer-walks-berlin.json (© OpenStreetMap contributors):
+ * platform 1/2 of the S25, the platforms 3 and 4, and the stop of a bus in the street.
  */
 class TransferWalkTest {
     private val start: OffsetDateTime = OffsetDateTime.parse("2026-01-01T10:00:00+01:00")
     private fun at(minutes: Long) = start.plusMinutes(minutes)
 
-    private val axis12 = doubleArrayOf(52.429445, 13.327536, 52.430902, 13.329573)
-    private val axis3 = doubleArrayOf(52.429281, 13.327974, 52.43022, 13.329589)
-    private val axis4 = doubleArrayOf(52.429131, 13.328235, 52.43009, 13.329607)
-    private val busStop = 52.428718 to 13.328268
-    private val farStop = 52.429919 to 13.333118
+    private val axis12 = doubleArrayOf(52.459445, 13.355536, 52.460902, 13.357573)
+    private val axis3 = doubleArrayOf(52.459281, 13.355974, 52.46022, 13.357589)
+    private val axis4 = doubleArrayOf(52.459131, 13.356235, 52.46009, 13.357607)
+    private val busStop = 52.458718 to 13.356268
+    private val farStop = 52.459919 to 13.361118
 
     private val complex = TransferWalkStation(
-        id = "900064301",
-        name = "Lichterfelde Ost",
+        id = "900000301",
+        name = "Beispielweg",
         platforms = listOf(axis12, axis3, axis4),
         stops = listOf(busStop, farStop),
         walks = mapOf(
@@ -76,7 +76,7 @@ class TransferWalkTest {
     @Test
     fun theComplexIsFoundByIdOrName() {
         val station = OsmStation(
-            "Lichterfelde Ost", listOf("900064301"), "SR", 52.42975, 13.328452,
+            "Beispielweg", listOf("900000301"), "SR", 52.45975, 13.356452,
             listOf(OsmPlatform(axis12[0] to axis12[1], axis12[2] to axis12[3], "1;2", "1", listOf("S25", "S26"))),
             emptyList(), emptyList(),
         )
@@ -101,13 +101,13 @@ class TransferWalkTest {
             listOf(OsmPlatform(hamburgAxis[0] to hamburgAxis[1], hamburgAxis[2] to hamburgAxis[3], "11;12", null, emptyList())),
             emptyList(), emptyList(),
         )
-        val lichterfelde = OsmStation(
-            "Lichterfelde Ost", listOf("900064301"), "SR", 52.42975, 13.328452,
+        val beispielweg = OsmStation(
+            "Beispielweg", listOf("900000301"), "SR", 52.45975, 13.356452,
             listOf(OsmPlatform(axis12[0] to axis12[1], axis12[2] to axis12[3], "1;2", "1", listOf("S25"))),
             emptyList(), emptyList(),
         )
         // Both packs' complexes are found, by id and by name.
-        assertSame(complex, joined.of(lichterfelde))
+        assertSame(complex, joined.of(beispielweg))
         assertSame(hamburg, joined.of(hamburgStation))
         assertSame(hamburg, joined.of(hamburgStation.copy(ids = emptyList())))
         assertNull(index.of(hamburgStation))
@@ -118,11 +118,11 @@ class TransferWalkTest {
         assertSame(other, TransferWalkIndex.EMPTY + other)
 
         // The same complex in two packs: the first one's is found, unless only the other knows its platforms.
-        val again = TransferWalkStation("900064301", "Lichterfelde Ost", listOf(axis12), emptyList(), emptyMap())
-        assertSame(complex, (index + TransferWalkIndex(listOf(again))).of(lichterfelde))
-        assertSame(again, (TransferWalkIndex(listOf(again)) + index).of(lichterfelde))
-        val elsewhere = TransferWalkStation("900064301", "Lichterfelde Ost", listOf(doubleArrayOf(52.0, 13.0, 52.1, 13.1)), emptyList(), emptyMap())
-        assertSame(complex, (TransferWalkIndex(listOf(elsewhere)) + index).of(lichterfelde))
+        val again = TransferWalkStation("900000301", "Beispielweg", listOf(axis12), emptyList(), emptyMap())
+        assertSame(complex, (index + TransferWalkIndex(listOf(again))).of(beispielweg))
+        assertSame(again, (TransferWalkIndex(listOf(again)) + index).of(beispielweg))
+        val elsewhere = TransferWalkStation("900000301", "Beispielweg", listOf(doubleArrayOf(52.0, 13.0, 52.1, 13.1)), emptyList(), emptyMap())
+        assertSame(complex, (TransferWalkIndex(listOf(elsewhere)) + index).of(beispielweg))
     }
 
     @Test
@@ -134,15 +134,15 @@ class TransferWalkTest {
         assertNull(index.ofStops(busStop, 52.0 to 13.0))
     }
 
-    private val place = Stop("900064301", "S Lichterfelde Ost", 52.42975, 13.328452, null, setOf("suburban", "bus"))
+    private val place = Stop("900000301", "S Beispielweg", 52.45975, 13.356452, null, setOf("suburban", "bus"))
     private val elsewhere = Stop("900000001", "Somewhere", 52.5, 13.4, null)
     private val s25 = Leg(
         "S25", "suburban", false, elsewhere.name, place.name, at(0), at(0), at(10), at(10), null, "1", null, false,
         fromPlace = elsewhere, toPlace = place, tripId = "s25",
     )
     private val bus = Leg(
-        "184", "bus", false, place.name, elsewhere.name, at(15), at(15), at(30), at(30), null, null, null, false,
-        fromPlace = place, toPlace = elsewhere, tripId = "184",
+        "170", "bus", false, place.name, elsewhere.name, at(15), at(15), at(30), at(30), null, null, null, false,
+        fromPlace = place, toPlace = elsewhere, tripId = "170",
         boardingSpot = WalkTarget(WalkTargetKind.StopPosition, null, busStop.first, busStop.second),
     )
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r37wlive: the action page of the live trip with its phases, and the overview. -->
+    <string name="r37wlive_on_board">On board</string>
+    <string name="r37wlive_advance_spoken">Next phase: %s</string>
+    <string name="r37wlive_back">Back</string>
+    <string name="r37wlive_walk_short">%1$d m · %2$d′</string>
+    <string name="r37wlive_walk_map_spoken">Open the map of the walk</string>
+    <string name="r37wlive_sun_left">Sun on the left</string>
+    <string name="r37wlive_sun_right">Sun on the right</string>
+    <string name="r37wlive_from_platform">from %1$s (%2$s)</string>
+    <string name="r37wlive_from_platform_plain">from %s</string>
+    <string name="r37wlive_done">Done</string>
+    <string name="r37wlive_next_short">Next: %s</string>
+    <string name="r37wlive_arrive_at_place">arr. %1$s · %2$s</string>
+</resources>

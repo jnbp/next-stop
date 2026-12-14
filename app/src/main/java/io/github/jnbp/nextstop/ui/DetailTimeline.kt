@@ -30,7 +30,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +91,8 @@ import io.github.jnbp.nextstop.data.rideStopName
 import io.github.jnbp.nextstop.data.rideTown
 import io.github.jnbp.nextstop.data.shownRideStop
 import io.github.jnbp.nextstop.ui.companion.CompanionLayout
+import io.github.jnbp.nextstop.ui.companion.PlanBBlock
+import io.github.jnbp.nextstop.ui.companion.PlanBDetail
 import io.github.jnbp.nextstop.ui.companion.towards
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import java.time.Duration
@@ -178,9 +182,9 @@ internal fun TimelineJourneyBody(
             if (swapped && before != null) addAll(keptAfterSwap(seenOpen[0].orEmpty(), before.legs, legs))
         }
     }
-    // The connection pickers tapped by hand, by keepLegs: each turned from how the setting
-    // "Anschlusswahl" shows it (B4, the same setting as the Live-Fahrt). The arriving ride of
-    // a picker is the leg before keepLegs: a swap keeps the picker it was made at.
+    // The blocks of Plan B unfolded by hand, by keepLegs (rv90: folded by default, whatever
+    // "Anschlusswahl" says). The arriving ride of a change is the leg before keepLegs: a swap
+    // keeps the block it was unfolded at.
     val toggledPickers = remember(journey.id) {
         mutableStateListOf<Int>().apply {
             if (swapped && before != null) addAll(keptAfterSwap(seenOpen[1].orEmpty().map { it - 1 }, before.legs, legs).map { it + 1 })
@@ -210,7 +214,9 @@ internal fun TimelineJourneyBody(
     }
     val overBefore: (Int) -> Boolean = { rideIndex -> detailPartOver(followed, legs.getOrNull(rideIndex)?.departure?.toInstant()?.toEpochMilli(), now) }
     val openNow = open.toList()
-    val plan = remember(journey, shown, openNow, stopsFailed) {
+    // r64: how the request for the stops between went; a ride without them shows a row that says so.
+    val fetch = RideStopsFetch.of(journey)
+    val plan = remember(journey, shown, openNow, stopsFailed, fetch) {
         detailItems(
             walking = legs.map { it.walking },
             walkMinutes = legs.map { Duration.between(it.departure, it.arrival).toMinutes() },
@@ -218,8 +224,21 @@ internal fun TimelineJourneyBody(
         ) { index ->
             val leg = shown[index]
             val known = leg.stopovers.size >= 2
-            detailStopRows(if (known) leg.stopovers.size else 2, known, index in openNow, stopsFailed)
+            val expanded = index in openNow
+            val unknown = if (known || !(expanded || rideMayHaveStopsBetween(leg))) null else unknownStopsNote(true, fetch, stopsFailed)
+            detailStopRows(if (known) leg.stopovers.size else 2, known, expanded, stopsFailed, unknown)
         }
+    }
+    // rv160: the notices at their rides; the summary row at the top leads to the first of them.
+    val noticeStepFree = rememberStepFree()
+    val noticeAcks = io.github.jnbp.nextstop.data.NoticeAcks.acks
+    val noticeDrill = NoticeDrill.notice
+    val noticesShown = remember(journey, noticeStepFree, noticeAcks, noticeDrill) {
+        io.github.jnbp.nextstop.data.alertingWarnings(if (noticeDrill == null) journey.warnings else journey.warnings + noticeDrill, noticeStepFree)
+    }
+    val noticeHost = rememberLegNoticeHost(journey.id, legs, noticesShown)
+    SideEffect {
+        noticeHost.state.scrollTo = { legIndex -> rideHeadItemIndex(plan, legIndex)?.let { list.animateScrollToItem(it) } }
     }
     // "Nur nächste ausgeklappt" (#202): on the detail page the first walk (or change) with a map.
     val nextWalk = remember(journey, plan, OsmStations.loaded) {
@@ -244,7 +263,7 @@ internal fun TimelineJourneyBody(
         delay(FOLD_GLIDE_MILLIS)
         swapGlide.value = false
     }
-    val glide = foldGlide || swapGlide.value
+    val glide = foldGlide || swapGlide.value || rememberStopsGlide(journey, animate)
     var foldToggles by remember { mutableIntStateOf(0) }
     LaunchedEffect(foldToggles) {
         if (foldToggles == 0) return@LaunchedEffect
@@ -268,7 +287,7 @@ internal fun TimelineJourneyBody(
     // One form of the sun chip on the whole page (#236).
     val sunChipPage = remember(journey.id) { io.github.jnbp.nextstop.data.SunChipPage() }
     // The small maps open larger in place and the walk cards unfold them, as in the calm Live-Fahrt.
-    CompositionLocalProvider(LocalMiniMapInPlace provides true, LocalWalkCardStyle provides WalkCardStyle.Calm, LocalSunChipPage provides sunChipPage) {
+    CompositionLocalProvider(LocalMiniMapInPlace provides true, LocalWalkCardStyle provides WalkCardStyle.Calm, LocalSunChipPage provides sunChipPage, LocalLegNotices provides noticeHost) {
         LazyColumn(
             state = list,
             modifier = modifier
@@ -290,6 +309,7 @@ internal fun TimelineJourneyBody(
                             // The next ride's head pushes this one up with a gap, its bottom corners rounding (#251).
                             ground = ground,
                             leg = leg,
+                            legIndex = entry.legIndex,
                             open = entry.legIndex in openNow,
                             onToggle = { toggle(entry.legIndex) },
                             onCourse = if (legs[entry.legIndex].tripId == null) null else ({ onCourse(legs[entry.legIndex]) }),
@@ -315,7 +335,6 @@ internal fun TimelineJourneyBody(
                             item = entry,
                             journey = state.journey,
                             shown = state.shown,
-                            openNow = openNow,
                             changes = state.changes,
                             offers = offers,
                             toggledPickers = toggledPickers,
@@ -323,7 +342,6 @@ internal fun TimelineJourneyBody(
                             toggle = toggle,
                             onStopAction = onStopAction,
                             onAdapt = onAdapt,
-                            onCourse = onCourse,
                             onFocusWalk = onFocusWalk,
                             top = top,
                             otherWays = otherWays,
@@ -333,9 +351,40 @@ internal fun TimelineJourneyBody(
                         }
                     }
                 }
+                // r62: the earlier start of the journey (see EarlierStartOffer) in its own row under
+                // its change, so it fades beneath a pinned head as one piece and never shows cut.
+                if (entry is DetailItem.Change) {
+                    item(key = entry.key + ":earlier", contentType = EARLIER_CONTENT_TYPE) {
+                        val fade = if (pinsHeads) rememberWholeHeadFade(list, entry.key + ":earlier", HEAD_CONTENT_TYPE) else Modifier
+                        val moves = if (animate) {
+                            Modifier.animateItem(fadeInSpec = Motion.fadeIn(), placementSpec = if (glide) Motion.settle() else null, fadeOutSpec = Motion.fadeOut())
+                        } else {
+                            Modifier.animateItem(fadeInSpec = null, placementSpec = null, fadeOutSpec = null)
+                        }
+                        Box(modifier = moves.then(fade)) { EarlierStartOffer(swapState.journey, entry.nextIndex, onAdapt) }
+                    }
+                }
             }
         }
     }
+}
+
+/**
+ * r64: true for a moment after the stops between of a ride of [journey] arrived, so the rows
+ * below glide to their new places instead of jumping (none without animations).
+ */
+@Composable
+private fun rememberStopsGlide(journey: Journey, animate: Boolean): Boolean {
+    val known = remember(journey) { journey.legs.map { it.stopovers.size >= 2 } }
+    val seen = remember(journey.id) { arrayOfNulls<List<Boolean>>(1) }
+    val glide = remember(known) { mutableStateOf(animate && seen[0] != null && seen[0] != known) }
+    seen[0] = known
+    LaunchedEffect(known) {
+        if (!glide.value) return@LaunchedEffect
+        delay(FOLD_GLIDE_MILLIS)
+        glide.value = false
+    }
+    return glide.value
 }
 
 /** What a body row of the detail page draws, kept whole for the row that crossfades away. */
@@ -355,11 +404,30 @@ private fun detailSwapKey(item: DetailItem, legs: List<Leg>): String = when (ite
     else -> ""
 }
 
+/** r64: the test tag of the note between the ends of a ride (see UiTags.RIDE_STOPS_LOADING). */
+private fun stopsNoteTag(kind: StopsNote): String = when (kind) {
+    StopsNote.Loading -> UiTags.RIDE_STOPS_LOADING
+    StopsNote.Failed -> UiTags.RIDE_STOPS_UNAVAILABLE
+    StopsNote.None -> UiTags.RIDE_STOPS_NONE
+}
+
 // How long after a fold of the stops the rows below glide to their places (#250): the settle spring's time.
 private const val FOLD_GLIDE_MILLIS = 600L
 
+/**
+ * rv135: the least height of the row at the head of the lazy body (the notices of the journey,
+ * see DetailItem.Top). Empty, it was of zero height, and a lazy list without padding above takes
+ * a first item of zero height for one scrolled out of view: the list starts at the next one and
+ * no longer composes it. A notice that came later (a refresh of the journey, the lift data, the
+ * walkthrough's NoticeDrill) then never showed until the page was pulled down. One dp keeps it.
+ */
+internal val DETAIL_TOP_MIN_HEIGHT = 1.dp
+
 // The content type of the ride heads, which stay pinned (#129) and fade what scrolls beneath them (#238).
 private const val HEAD_CONTENT_TYPE = "head"
+
+// The content type of the row of an earlier start under a change (r62), which fades as one piece.
+private const val EARLIER_CONTENT_TYPE = "earlier"
 
 /** One item of the lazy body other than a ride's head (see [DetailItem]). */
 @Composable
@@ -367,7 +435,6 @@ private fun DetailBodyItem(
     item: DetailItem,
     journey: Journey,
     shown: List<Leg>,
-    openNow: List<Int>,
     changes: List<TripChange>,
     offers: Map<String, Alternatives>,
     toggledPickers: SnapshotStateList<Int>,
@@ -375,16 +442,20 @@ private fun DetailBodyItem(
     toggle: (Int) -> Unit,
     onStopAction: (Stop, StopAction) -> Unit,
     onAdapt: (Int, Journey) -> Unit,
-    onCourse: (Leg) -> Unit,
     onFocusWalk: (Leg) -> Unit,
     top: @Composable () -> Unit,
     otherWays: Boolean,
 ) {
     val legs = journey.legs
     when (item) {
-        DetailItem.Top -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
+        // rv135: never of zero height (see DETAIL_TOP_MIN_HEIGHT), so a notice that comes later still shows.
+        DetailItem.Top -> Column(modifier = Modifier.heightIn(min = DETAIL_TOP_MIN_HEIGHT), verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
         is DetailItem.Stay -> journey.via?.let { stay -> DetailStayRow(stay.minutes, stay.place.name.plainStopName()) }
-        is DetailItem.Walk -> Column {
+        // r62: a last walk only into the station the last ride arrives at is no walk (see lastWalkStaysInStation).
+        // rv62: in its place a quiet line with its minutes (see InStationNote).
+        is DetailItem.Walk -> if (item.legIndex == legs.lastIndex && remember(journey) { lastWalkStaysInStation(journey) }) {
+            InStationNote(journey, Modifier.padding(start = CONNECTOR_INDENT + PART_RAIL + 14.dp, top = ITEM_GAP))
+        } else Column {
             // A walk at the start is over once the first ride left (only while followed).
             val firstRide = legs.indexOfFirst { !it.walking }
             CompanionWalkPart(
@@ -420,10 +491,7 @@ private fun DetailBodyItem(
             onUnfold = { toggle(item.legIndex) },
             onStopAction = onStopAction,
         )
-        is DetailItem.RideFoot -> DetailRideFoot(
-            open = item.legIndex in openNow,
-            onCourse = if (legs[item.legIndex].tripId == null) null else ({ onCourse(legs[item.legIndex]) }),
-        )
+        is DetailItem.RideFoot -> DetailRideFoot()
         is DetailItem.Change -> DetailChangeItem(
             journey = journey,
             item = item,
@@ -432,7 +500,6 @@ private fun DetailBodyItem(
             onAdapt = onAdapt,
             onFocusWalk = onFocusWalk,
             toggled = toggledPickers,
-            firstKeepLegs = changes.firstOrNull()?.keepLegs,
             over = overBefore(item.nextIndex),
             otherWays = otherWays,
         )
@@ -563,17 +630,19 @@ private fun DetailRidePre(journey: Journey, index: Int, onFocusWalk: (Leg) -> Un
  * The head of a ride's card: its badge, where it goes and, below, when and from which platform
  * it leaves, when it arrives and how long it takes, with the whole train name where the badge
  * leaves its number out. A tap unfolds or folds the stops (the chevron says which); a long
- * press opens the course of the line, which the foot also offers as a link while unfolded.
+ * press opens the course of the line, which the head also offers as a link next to the duration
+ * while unfolded.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DetailRideHead(ground: Modifier, leg: Leg, open: Boolean, onToggle: () -> Unit, onCourse: (() -> Unit)?) {
+private fun DetailRideHead(ground: Modifier, leg: Leg, legIndex: Int, open: Boolean, onToggle: () -> Unit, onCourse: (() -> Unit)?) {
     var menuOpen by remember { mutableStateOf(false) }
     val headLabel = stringResource(if (open) R.string.stops_hide else R.string.stops_show)
     val headState = stringResource(if (open) R.string.companion_stops_open else R.string.companion_stops_folded)
     val courseLabel = stringResource(R.string.line_course)
     // The ground of the card's top part as cardPart(top = true) draws it, drawn by [ground] (#251).
-    Box(modifier = Modifier.fillMaxWidth().then(ground).padding(start = 12.dp, end = 14.dp).padding(top = 12.dp, bottom = 4.dp)) {
+    // rv160: a short ring when the summary row of the notices led here.
+    Box(modifier = Modifier.fillMaxWidth().testTag(UiTags.RIDE_HEAD).then(ground).legNoticeGlow(legIndex, RoundedCornerShape(topStart = CARD_RADIUS, topEnd = CARD_RADIUS)).padding(start = 12.dp, end = 14.dp).padding(top = 12.dp, bottom = 4.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -604,26 +673,30 @@ private fun DetailRideHead(ground: Modifier, leg: Leg, open: Boolean, onToggle: 
                     modifier = if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken },
                 )
                 // The whole name with the train number ("FEX 021857") where the badge leaves it out;
-                // then ab · Gleis · an · Dauer, as the Live-Fahrt (#92).
+                // then only the ride's duration: ab, Gleis and an stand in the stop rows below. Read
+                // out still whole, ab · Gleis · an · Dauer as the Live-Fahrt (#92), the times as the
+                // delay setting says (#227).
                 val whole = if (replacement != null) null else fullLineName(leg.line)
                 val duration = durationLabel(minutesBetween(leg.departure, leg.arrival).coerceAtLeast(0))
-                Text(
-                    // The times as the delay setting says (#227).
-                    text = joinedText(
-                        listOfNotNull(
-                            whole?.let { AnnotatedString(it) },
-                            delayedTimeText(R.string.companion_departs_at, boardingTime(leg), AppColors.Muted),
-                            platformLabel(leg.departurePlatform, leg.product)?.let { AnnotatedString(it) },
-                            delayedTimeText(R.string.arrival_at, alightingTime(leg), AppColors.Muted),
-                            AnnotatedString(duration),
-                        ),
+                val spokenTimes = joinedText(
+                    listOfNotNull(
+                        whole?.let { AnnotatedString(it) },
+                        delayedTimeText(R.string.companion_departs_at, boardingTime(leg), AppColors.Muted),
+                        platformLabel(leg.departurePlatform, leg.product)?.let { AnnotatedString(it) },
+                        delayedTimeText(R.string.arrival_at, alightingTime(leg), AppColors.Muted),
+                        AnnotatedString(duration),
                     ),
-                    color = AppColors.Muted,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                ).text.let { io.github.jnbp.nextstop.data.spokenEstimatedTimes(it, stringResource(R.string.estimated_prefix)) }
+                // The course of the line as a link next to the duration while the stops are unfolded.
+                RideHeadTimesLine(
+                    times = listOfNotNull(whole, duration).joinToString(" · "),
+                    spokenTimes = spokenTimes,
+                    open = open,
+                    onCourse = onCourse,
                 )
             }
+            // rv160: "⚠ Störung" where this ride carries a notice; it unfolds the text below the head.
+            LegNoticeFlag(legIndex, modifier = Modifier.padding(start = 6.dp))
             Chevron(open = open, modifier = Modifier.padding(start = 6.dp))
         }
         if (onCourse != null) {
@@ -653,6 +726,8 @@ private fun DetailRideInfo(journey: Journey, index: Int, leg: Leg) {
         modifier = Modifier.cardPart().padding(start = 4.dp, top = 2.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // rv160: the text of the notice this ride carries, while its flag is unfolded.
+        LegNoticeBody(index)
         if (leg.cancelled) {
             Text(
                 text = stringResource(R.string.cancelled_ride_tag),
@@ -665,17 +740,20 @@ private fun DetailRideInfo(journey: Journey, index: Int, leg: Leg) {
                     .padding(horizontal = 6.dp, vertical = 1.dp),
             )
         }
+        if (leg.replaces != null) ReplacementRideTag(leg)
         leg.railReplacement?.let { RailReplacementTag(it) }
         // Where to board this ride for a short change to the next one; the last ride to a place: the way out.
         // One row with occupancy, step-free, bicycles and the sunny side as small chips (#220).
         val following = remember(journey, own) { rideAfter(journey, own) }
         CompactRideHints(own) { hintModifier ->
             if (following != null) {
-                CarriageHint(arriving = own, next = following, modifier = hintModifier)
+                CarriageHint(arriving = own, next = following, modifier = hintModifier, walkMinutes = walkBetween(journey, own))
             } else if (own === journey.rides.lastOrNull() && journey.legs.last().walking && journey.legs.last().toPlace?.kind != PlaceKind.Stop) {
                 DestinationHint(journey = journey, ride = own, modifier = hintModifier)
             }
         }
+        // The formation of a long-distance or regional train, where the setting is on (unofficial source).
+        TrainFormationStrip(leg = own, next = following)
         // One vehicle that changes its line on the way: no change, only a note.
         own.throughRuns.lastOrNull { it.lineChanges }?.let { run ->
             Text(
@@ -722,17 +800,21 @@ private fun DetailStopItem(
             .drawBehind { drawStopRail(color, card, lime, ink, row, first, last, isEnd, isDestination) },
     ) {
         when (row) {
-            is DetailStopRow.Stop -> DetailStopLine(leg, stops, row.index, lastIndex, onStopAction)
+            is DetailStopRow.Stop -> Box(modifier = if (row.index in 1 until lastIndex) Modifier.testTag(UiTags.RIDE_STOP_BETWEEN) else Modifier) {
+                DetailStopLine(leg, stops, row.index, lastIndex, onStopAction)
+            }
             is DetailStopRow.Folded -> Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = STOP_ROW)
+                    .testTag(UiTags.RIDE_STOPS_COUNT)
                     .clickable(onClick = onUnfold)
                     .padding(start = RAIL_COLUMN),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    text = pluralStringResource(R.plurals.companion_more_stops, row.count, row.count) + " ▾",
+                    // r45fb: "5 Zwischenhalte" in blue, no arrow: the head of the ride has its chevron.
+                    text = pluralStringResource(R.plurals.r45fb_intermediate_stops, row.count, row.count),
                     color = AppColors.Blue,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 14.sp,
@@ -742,14 +824,17 @@ private fun DetailStopItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = STOP_ROW)
+                    .testTag(stopsNoteTag(row.kind))
                     .padding(start = RAIL_COLUMN),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                when (row.kind) {
-                    StopsNote.Loading -> LoadingRow(text = stringResource(R.string.stops_loading), compact = true)
-                    StopsNote.Failed -> Text(text = stringResource(R.string.stops_failed), color = AppColors.Muted, fontSize = 13.sp)
-                    StopsNote.None -> Text(text = stringResource(R.string.stops_none), color = AppColors.Muted, fontSize = 13.sp)
+                // r64: one quiet line in the height of the row it turns into ("5 Zwischenhalte"), so nothing below jumps.
+                val text = when (row.kind) {
+                    StopsNote.Loading -> R.string.r64s_stops_loading
+                    StopsNote.Failed -> R.string.r64s_stops_unavailable
+                    StopsNote.None -> R.string.stops_none
                 }
+                Text(text = stringResource(text), color = AppColors.Muted, fontSize = 13.sp)
             }
         }
     }
@@ -829,37 +914,43 @@ private fun DetailStopLine(leg: Leg, stops: List<Stopover>?, index: Int, lastInd
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val end = boarding || destination
-        Text(
-            text = name,
-            color = AppColors.Ink,
-            fontWeight = if (destination) FontWeight.ExtraBold else if (end) FontWeight.Bold else FontWeight.Normal,
-            fontSize = if (end) 16.sp else 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        // r45fb: the stops between smaller and muted, with their time, as in the Live-Fahrt.
+        val quiet = io.github.jnbp.nextstop.ui.companion.quietStopRow(index, lastIndex, next = false)
         val platform = when {
             boarding -> platformLabel(leg.departurePlatform, leg.product)
             destination -> platformLabel(leg.arrivalPlatform, leg.product)
             else -> null
         }
-        if (platform != null) {
-            // A platform other than the timetable's: marked like a delay.
-            val moved = if (boarding) {
-                platformMoved(leg.departurePlatform, leg.plannedDeparturePlatform)
-            } else {
-                platformMoved(leg.arrivalPlatform, leg.plannedArrivalPlatform)
-            }
-            Text(
-                text = platform,
-                color = if (moved) AppColors.AmberInk else AppColors.Muted,
-                fontWeight = if (moved) FontWeight.ExtraBold else FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .then(
-                        if (moved) {
+        // A platform other than the timetable's: marked like a delay.
+        val moved = platform != null && if (boarding) {
+            platformMoved(leg.departurePlatform, leg.plannedDeparturePlatform)
+        } else {
+            platformMoved(leg.arrivalPlatform, leg.plannedArrivalPlatform)
+        }
+        // The platform never squeezes the name: the name wraps onto a second line, and where it
+        // and the platform do not fit on one line, the platform goes under it.
+        StopNameAndPlatform(
+            modifier = Modifier.weight(1f),
+            trailing = 8.dp,
+            name = {
+                // rv79: where even two lines are too few, the generic words go before the end is cut.
+                FittedName(
+                    name = name,
+                    color = if (quiet) AppColors.Muted else AppColors.Ink,
+                    fontWeight = if (destination) FontWeight.ExtraBold else if (end) FontWeight.Bold else FontWeight.Normal,
+                    fontSize = if (end) 16.sp else if (quiet) 13.sp else 15.sp,
+                    maxLines = 2,
+                )
+            },
+            platform = platform?.let { label ->
+                {
+                    Text(
+                        text = label,
+                        color = if (moved) AppColors.AmberInk else AppColors.Muted,
+                        fontWeight = if (moved) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        modifier = if (moved) {
                             Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(AppColors.AmberContainer)
@@ -867,16 +958,17 @@ private fun DetailStopLine(leg: Leg, stops: List<Stopover>?, index: Int, lastInd
                         } else {
                             Modifier
                         },
-                    ),
-            )
-        }
+                    )
+                }
+            },
+        )
         // One time column in every row, tabular figures: the platforms stand on one line (#237).
         StopTimeColumn(modifier = Modifier.padding(start = 4.dp)) {
             when {
                 boarding -> LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime)
-                destination -> LegTime(leg.arrival, leg.plannedArrival, leg.arrivalDelayMinutes, leg.realtime, estimated = leg.arrivalEstimated)
+                destination -> LegTime(leg.arrival, leg.plannedArrival, leg.arrivalDelayMinutes, leg.realtime, estimated = leg.arrivalEstimated, basis = leg.arrivalBasis)
                 // A stop between: its departure with the delay of that time (#226), as the delay setting says (#227).
-                else -> stop?.let { stopTimeBetween(it) }?.let { time -> DelayedTime(time = time) }
+                else -> stop?.let { stopTimeBetween(it) }?.let { time -> DelayedTime(time = time, fontSize = 13.sp, fontWeight = FontWeight.Normal, plain = AppColors.Muted) }
             }
         }
         if (place != null && dots) {
@@ -909,30 +1001,21 @@ private fun DetailStopLine(leg: Leg, stops: List<Stopover>?, index: Int, lastInd
 // The room of the ⋮ at the end of a stop row, kept in the rows without it (#237).
 private val STOP_DOTS_ROOM = 32.dp
 
-/** The foot of a ride's card: while unfolded, the link to the whole course of the line. */
+/**
+ * The foot of a ride's card: only its rounded bottom. The link to the whole course of the line
+ * stands in the head, next to the duration, so it is not shown twice here.
+ */
 @Composable
-private fun DetailRideFoot(open: Boolean, onCourse: (() -> Unit)?) {
-    Box(modifier = Modifier.cardPart(bottom = true).padding(start = RAIL_COLUMN - 6.dp, bottom = 10.dp)) {
-        if (open && onCourse != null) {
-            Text(
-                text = stringResource(R.string.line_course) + " ›",
-                color = AppColors.Blue,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClick = onCourse)
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-            )
-        }
-    }
+private fun DetailRideFoot() {
+    Box(modifier = Modifier.cardPart(bottom = true).padding(start = RAIL_COLUMN - 6.dp, bottom = 10.dp))
 }
 
 /**
  * A change between two rides, as the Live-Fahrt shows it (the blue card of BlueChangeEntry:
  * the minutes, the rating as a chip, the step from platform to platform, the walk with its map
- * and Google Maps, the same platform), then under it the chips "Anschluss" and "Andere Wege" with
- * their shared row of tiles (#243), and the other stops where the very same rides can be changed.
+ * and Google Maps, the same platform), then under it Plan B, folded (rv90, as the Live-Fahrt has
+ * it; before, the chips "Anschluss" and "Andere Wege", #243), and the other stops where the very
+ * same rides can be changed.
  */
 @Composable
 private fun DetailChangeItem(
@@ -943,7 +1026,6 @@ private fun DetailChangeItem(
     onAdapt: (Int, Journey) -> Unit,
     onFocusWalk: (Leg) -> Unit,
     toggled: SnapshotStateList<Int>,
-    firstKeepLegs: Int?,
     over: Boolean,
     otherWays: Boolean,
 ) {
@@ -962,16 +1044,11 @@ private fun DetailChangeItem(
             TransferRow(changeTime(arriving, next, walk?.let { minutesBetween(it.departure, it.arrival) } ?: 0L))
             ChangeHint(arriving = arriving, next = next, modifier = Modifier.padding(start = LINK_INDENT))
         } else {
-            val options = connectionOptions(change, offers[offerKey(journey.id, change.keepLegs)])
-            // Switched off in the settings: no choice and no chip for it.
-            val canPick = connectionChoiceOn.value && options.size >= 2 && !over
-            val mode = CompanionLayout.pickers
-            val open = canPick && detailPickerOpen(mode, change.keepLegs, firstKeepLegs, change.keepLegs in toggled)
-            // Other ways from this change on, as in the Live-Fahrt (#243); taken, they adapt the journey shown.
-            // Not in a preview (#120, the preview of another way): it has nothing to adapt.
-            val ways = otherWays && !over
-            // The blue change card (the rating once, as its chip); under it, on the page ground and
-            // in line with it, the chips "Anschluss" and "Andere Wege" and their shared row of tiles (#243).
+            // rv90: Plan B as in the Live-Fahrt (in place of the chips "Anschluss" and "Andere Wege",
+            // #243): every way on from this change, folded by default; taken, it adapts the journey
+            // shown. Not in a preview (#120, the preview of another way): it has nothing to adapt.
+            val planB = otherWays && !over
+            val open = change.keepLegs in toggled
             CompanionChangePart(
                 journey = journey,
                 change = change,
@@ -983,31 +1060,27 @@ private fun DetailChangeItem(
                 maps = true,
                 detour = null,
                 modifier = Modifier.padding(start = CONNECTOR_INDENT),
-                below = if (!canPick && !ways) {
+                below = if (!planB) {
                     null
                 } else {
                     {
-                        ChangeChoiceArea(
+                        PlanBBlock(
                             journey = journey,
                             change = change,
                             now = java.time.OffsetDateTime.now(),
-                            connection = if (!canPick) {
-                                null
-                            } else {
-                                ConnectionChipState(
-                                    on = open,
-                                    // A toggle in every setting, "Alle ausgeklappt" too: it only starts open (r7plan).
-                                    onToggle = { if (change.keepLegs in toggled) toggled.remove(change.keepLegs) else toggled.add(change.keepLegs) },
-                                )
-                            },
-                            ways = ways,
-                            onTakeWay = { option -> onAdapt(change.keepLegs, option) },
-                        ) { TransferChoice(journey.id, change, offers, onAdapt) }
+                            // The connecting departures the page loads for the picked journey (one request per change).
+                            alternatives = offers[offerKey(journey.id, change.keepLegs)],
+                            expanded = open,
+                            onToggle = { if (open) toggled.remove(change.keepLegs) else toggled.add(change.keepLegs) },
+                            detail = PlanBDetail(onTake = onAdapt),
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
                     }
                 },
             )
         }
         AltChangeOffers(journey, item.nextIndex, onAdapt)
+        // The earlier start follows in a row of its own (r62, see TimelineJourneyBody).
     }
 }
 

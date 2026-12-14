@@ -20,6 +20,7 @@ import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.PositionSample
 import io.github.jnbp.nextstop.data.RideTracker
 import io.github.jnbp.nextstop.data.matchPosition
+import io.github.jnbp.nextstop.data.noEvidence
 
 /**
  * The position of the device for the trip companion ("Standort im Begleiter nutzen"): asked for
@@ -73,6 +74,8 @@ object CompanionLocation {
 
     /** Starts the positions for the companion; does nothing when they run or are not [wanted]. On the main thread. */
     fun start(context: Context) {
+        // rv116: a simulated trip brings its own positions (see TripSimulation): no GPS for it.
+        if (TripSimulation.active) return
         if (listener != null || !wanted(context)) return
         val appContext = context.applicationContext
         val locations = appContext.getSystemService(LocationManager::class.java) ?: return
@@ -136,8 +139,6 @@ object CompanionLocation {
     private fun take(location: Location, started: Int) {
         val context = app ?: return
         if (started != round) return
-        val journey = TripState.journey.value ?: return
-        val now = OffsetDateTime.now()
         val sample = PositionSample(
             latitude = location.latitude,
             longitude = location.longitude,
@@ -147,6 +148,24 @@ object CompanionLocation {
             // A cached position (underground) comes old: it is no evidence then (#224).
             ageMillis = ((SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L),
         )
+        take(context, sample, started, real = true)
+    }
+
+    /**
+     * rv116: a position of the simulated live trip (see TripSimulation), matched like a fix of the
+     * GPS, on the same thread; without a GPS request and without the choice of its precision.
+     */
+    fun simulated(context: Context, sample: PositionSample) {
+        val appContext = context.applicationContext
+        val started = round
+        worker.execute { take(appContext, sample, started, real = false) }
+    }
+
+    /** A position, on the worker thread: matched there; what follows from it is posted to the main thread. */
+    private fun take(context: Context, sample: PositionSample, started: Int, real: Boolean) {
+        if (started != round) return
+        val journey = TripState.journey.value ?: return
+        val now = OffsetDateTime.now()
         val before = tripStep(journey, now)
         val fix = matchPosition(journey, sample, now, CompanionPosition.fix.value)
         synchronized(lock) {
@@ -155,6 +174,8 @@ object CompanionLocation {
             // The arrival on board, blended and eased, before anything reads the new fix.
             RideTracker.take(journey, fix, now)
             CompanionPosition.fix.value = fix
+            // rv81: where the traveller is, for the walk under way on the map (only a position that says so).
+            if (!noEvidence(sample)) CompanionPosition.spot = sample
         }
         val after = tripStep(journey, now)
         // A new step, or the time of getting off moved by the position: notification and watch follow at once.
@@ -164,7 +185,7 @@ object CompanionLocation {
         // Precise positions only close to where to get off.
         val wantPrecise = (fix.kind == FixKind.OnRide || fix.kind == FixKind.AtEnd || fix.kind == FixKind.OnBoardEarly) &&
             fix.metersToEnd <= PRECISE_METERS
-        context.mainExecutor.execute { follow(context, journey, now, fix.kind, after.kind, stepChanged, wantPrecise, started) }
+        context.mainExecutor.execute { follow(context, journey, now, fix.kind, after.kind, stepChanged, wantPrecise, started, real) }
     }
 
     /** What follows from a fix, on the main thread: the notification, the reminders, the precision asked for. */
@@ -177,14 +198,16 @@ object CompanionLocation {
         stepChanged: Boolean,
         wantPrecise: Boolean,
         started: Int,
+        real: Boolean = true,
     ) {
-        if (started != round || listener == null) return
+        if (started != round || (real && listener == null)) return
         if (stepChanged) {
             DiagLog.d(TAG) { "step by position: $stepKind ($fixKind)" }
             if (TripState.serviceRunning.value) postTripNotification(context, tripNotification(context, journey, now))
         }
         AlightReminders.check(context)
         WakeAlarm.check(context)
+        if (!real) return
         if (wantPrecise != precise) {
             precise = wantPrecise
             val locations = manager ?: return

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv129share: the row "Import trip" under the planned trips of "My routes". -->
+    <string name="trip_import_planned_hint">Ticket PDF, calendar entry or text</string>
+</resources>

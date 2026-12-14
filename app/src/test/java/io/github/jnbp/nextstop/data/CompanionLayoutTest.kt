@@ -123,23 +123,49 @@ class CompanionLayoutTest {
         val rows = stopRows(count = 10, position = 2.4f, expanded = false)
         assertEquals(
             listOf(
-                // #187: the boarding stop and the stops passed stay above the traveller.
+                // #187: the boarding stop stays above the traveller; r37: one stop passed between stays single.
                 StopRowSpec.Single(0),
                 StopRowSpec.Single(1),
                 StopRowSpec.Single(2),
                 StopRowSpec.Single(3),
-                StopRowSpec.Single(4),
-                StopRowSpec.Folded(5, 7),
-                StopRowSpec.Single(8),
+                StopRowSpec.Folded(4, 8),
                 StopRowSpec.Single(9),
             ),
             rows,
         )
     }
 
+    // r37 (the owner 21.11.): a ride of 15 stops showed about ten rows folded. Now only the boarding
+    // stop, the last stop passed, the next one and the exit; the rest in one or two fold rows.
+    @Test
+    fun foldedShowsOnlyBoardingLastPassedNextAndExit() {
+        val rows = stopRows(count = 15, position = 4.3f, expanded = false)
+        assertEquals(
+            listOf(
+                StopRowSpec.Single(0),
+                StopRowSpec.Folded(1, 3, passed = true),
+                StopRowSpec.Single(4),
+                StopRowSpec.Single(5),
+                StopRowSpec.Folded(6, 13),
+                StopRowSpec.Single(14),
+            ),
+            rows,
+        )
+        // Before boarding: the boarding stop, the next one, the rest folded, the exit.
+        assertEquals(
+            listOf(StopRowSpec.Single(0), StopRowSpec.Single(1), StopRowSpec.Folded(2, 13), StopRowSpec.Single(14)),
+            stopRows(count = 15, position = -1f, expanded = false),
+        )
+        // Never more than six rows, wherever the traveller is.
+        for (tenth in 0..140) assertTrue(stopRows(count = 15, position = tenth / 10f, expanded = false).size <= 6)
+        // The traveller's dot lies between the last stop passed and the next one.
+        val dot = rowPosition(rows, 4.3f)
+        assertTrue(dot > 2f && dot < 3f)
+    }
+
     @Test
     fun oneStopAloneIsNeverFoldedAndShortRidesShowAll() {
-        assertEquals((0..5).map { StopRowSpec.Single(it) }, stopRows(count = 6, position = -1f, expanded = false))
+        assertEquals((0..3).map { StopRowSpec.Single(it) }, stopRows(count = 4, position = -1f, expanded = false))
         assertEquals((0..3).map { StopRowSpec.Single(it) }, stopRows(count = 4, position = 0.2f, expanded = false))
     }
 
@@ -158,20 +184,16 @@ class CompanionLayoutTest {
     }
 
     // #187: the card showed only the last stop passed above the own dot, as if the ride had
-    // begun there. The boarding stop always stays, every stop passed with it while few.
+    // begun there. The boarding stop always stays; r37: two or more stops between it and the
+    // last one passed fold.
     @Test
     fun theBoardingStopAlwaysStaysAboveTheTraveller() {
         val few = stopRows(count = 8, position = 2.5f, expanded = false)
         assertEquals(listOf(0, 1, 2), few.take(3).map { (it as StopRowSpec.Single).index })
-        // Four passed (0..3): all of them still single.
-        val four = stopRows(count = 9, position = 3.2f, expanded = false)
-        assertEquals((0..3).map { StopRowSpec.Single(it) }, four.take(4))
-        // Five passed (0..4): boarding, "3 Halte gefahren", the last one passed.
         val many = stopRows(count = 12, position = 4.6f, expanded = false)
         assertEquals(listOf(StopRowSpec.Single(0), StopRowSpec.Folded(1, 3, passed = true), StopRowSpec.Single(4)), many.take(3))
         // The fold ahead is not one of the stops passed.
         assertTrue(many.filterIsInstance<StopRowSpec.Folded>().any { !it.passed })
-        // The traveller's dot lies between the last stop passed and the next one.
         val dot = rowPosition(many, 4.6f)
         assertTrue(dot > 2f && dot < 3f)
     }
@@ -180,7 +202,7 @@ class CompanionLayoutTest {
     fun theDotMovesSmoothlyOverTheRowsAndThroughAFold() {
         val rows = stopRows(count = 10, position = 2.4f, expanded = false)
         assertEquals(2.4f, rowPosition(rows, 2.4f), delta)
-        assertEquals(4f, rowPosition(rows, 4f), delta)
+        assertEquals(3f, rowPosition(rows, 3f), delta)
         // Entering the fold, and inside it, the dot never jumps back.
         val samples = generateSequence(2f) { it + 0.1f }.takeWhile { it <= 9f }.map { rowPosition(rows, it) }.toList()
         samples.zipWithNext().forEach { (a, b) -> assertTrue("$a then $b", b >= a - delta) }

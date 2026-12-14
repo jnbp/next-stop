@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv69: the step "Your region" of the setup (docs/regions.md, "The setup"). -->
+    <string name="rv69_setup_region_waiting">Loading the list of regions …</string>
+    <string name="rv69_setup_region_later">Later</string>
+    <!-- rv69: the same step once on its own screen after an update, for those who set up the app before. -->
+    <string name="rv69_region_upgrade_lead">Since this update, station data is no longer built into the app, not even for Berlin.</string>
+</resources>

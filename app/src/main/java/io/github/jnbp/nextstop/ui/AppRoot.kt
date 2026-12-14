@@ -1,12 +1,33 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.mapPlaceLabel
+import io.github.jnbp.nextstop.data.withKnownCourseLive
+import androidx.compose.ui.platform.testTag
+import io.github.jnbp.nextstop.data.historyWithPick
+import io.github.jnbp.nextstop.data.REPAIR_RESULTS
+import io.github.jnbp.nextstop.data.REPAIR_SEARCH_CAP
+import io.github.jnbp.nextstop.data.repairRequests
+import io.github.jnbp.nextstop.data.repairedJourneys
+import io.github.jnbp.nextstop.data.changeRidesAround
+import io.github.jnbp.nextstop.data.joinedChangeWalk
+import io.github.jnbp.nextstop.data.joinedStationWalk
+import io.github.jnbp.nextstop.data.rideToWalkEnd
+import io.github.jnbp.nextstop.data.StationPaths
+import io.github.jnbp.nextstop.data.changeRidesOf
+import io.github.jnbp.nextstop.data.walkPathFor
+import io.github.jnbp.nextstop.data.drawsStationWay
+import io.github.jnbp.nextstop.data.watchedWalkWay
 import io.github.jnbp.nextstop.data.RescueSearches
+import io.github.jnbp.nextstop.data.StartFromNow
+import io.github.jnbp.nextstop.data.startFromNow
 import io.github.jnbp.nextstop.data.StopAction
 import io.github.jnbp.nextstop.data.CompanionPosition
 import io.github.jnbp.nextstop.data.RideTracker
 import io.github.jnbp.nextstop.data.sameChoiceRide
-import io.github.jnbp.nextstop.data.rescueChoice
 import io.github.jnbp.nextstop.data.failureOfAll
+import io.github.jnbp.nextstop.data.nearbyBoard
+import io.github.jnbp.nextstop.data.addedStopBoards
+import io.github.jnbp.nextstop.data.FlowTiming
 import io.github.jnbp.nextstop.data.followedTripLive
 import io.github.jnbp.nextstop.ui.companion.companionCalmHere
 import io.github.jnbp.nextstop.ui.companion.companionModernHere
@@ -82,6 +103,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -99,6 +121,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -207,6 +230,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -249,9 +273,12 @@ import io.github.jnbp.nextstop.data.withKnownRuns
 import io.github.jnbp.nextstop.data.TrackCache
 import io.github.jnbp.nextstop.data.withLentTrack
 import io.github.jnbp.nextstop.data.withLentTracks
+import io.github.jnbp.nextstop.data.RailFill
+import io.github.jnbp.nextstop.data.rideStopPositions
 import io.github.jnbp.nextstop.data.rideNames
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.Appointment
+import io.github.jnbp.nextstop.data.appointmentLate
 import io.github.jnbp.nextstop.data.Departure
 import io.github.jnbp.nextstop.data.FavoritePlace
 import io.github.jnbp.nextstop.data.HttpStatusException
@@ -332,6 +359,7 @@ import io.github.jnbp.nextstop.data.transferWalkSeconds
 import io.github.jnbp.nextstop.data.Accessibility
 import io.github.jnbp.nextstop.data.samePlatformRecord
 import io.github.jnbp.nextstop.data.ChangePositions
+import io.github.jnbp.nextstop.data.ChartPerfPart
 import io.github.jnbp.nextstop.data.OsmStations
 import io.github.jnbp.nextstop.data.WalkTargetKind
 import io.github.jnbp.nextstop.data.WalkAccess
@@ -351,11 +379,28 @@ import io.github.jnbp.nextstop.data.drivesOnRoads
 import io.github.jnbp.nextstop.data.loadTramNetwork
 import io.github.jnbp.nextstop.data.StationIdentity
 import io.github.jnbp.nextstop.data.plainStopName
+import io.github.jnbp.nextstop.data.RefreshRound
+import io.github.jnbp.nextstop.data.refreshDue
 import io.github.jnbp.nextstop.data.refreshed
 import io.github.jnbp.nextstop.data.resolvePlace
 import io.github.jnbp.nextstop.data.routeId
 import io.github.jnbp.nextstop.data.shortStopName
 import io.github.jnbp.nextstop.data.spliceJourney
+import io.github.jnbp.nextstop.data.adaptBase
+import io.github.jnbp.nextstop.data.withAdapted
+import io.github.jnbp.nextstop.data.MissInputs
+import io.github.jnbp.nextstop.data.fallbackRescueChoice
+import io.github.jnbp.nextstop.data.PhoneSelectionShare
+import io.github.jnbp.nextstop.data.SharedSelection
+import io.github.jnbp.nextstop.data.NextRun
+import io.github.jnbp.nextstop.data.searchProductOf
+import io.github.jnbp.nextstop.data.nextRunOf
+import io.github.jnbp.nextstop.data.missBoardRequests
+import io.github.jnbp.nextstop.data.runsWithoutCourse
+import io.github.jnbp.nextstop.data.stopsAfterBoarding
+import io.github.jnbp.nextstop.data.MISS_BOARD_CAP
+import io.github.jnbp.nextstop.data.MISS_COURSE_CAP
+import io.github.jnbp.nextstop.data.MISS_BOARD_RESULTS
 import io.github.jnbp.nextstop.data.Via
 import io.github.jnbp.nextstop.data.retargetPoints
 import io.github.jnbp.nextstop.data.retargeted
@@ -371,6 +416,7 @@ import io.github.jnbp.nextstop.ui.theme.Appearance
 import io.github.jnbp.nextstop.ui.theme.MapVehiclesChoice
 import io.github.jnbp.nextstop.ui.theme.VehicleDirectionChoice
 import io.github.jnbp.nextstop.wear.PhoneBridge
+import io.github.jnbp.nextstop.widget.RouteUseLog
 import io.github.jnbp.nextstop.widget.WidgetJourneys
 import io.github.jnbp.nextstop.widget.WidgetLaunch
 import io.github.jnbp.nextstop.widget.WidgetUpdates
@@ -681,6 +727,10 @@ private class JourneyPaging {
     // started leaves the newer one's loading flag alone.
     var earlierGen = 0
     var laterGen = 0
+    // rv157: whether a search answered for what is shown (see refLessEdge), and the journey the
+    // view was opened with when no search found it (a planned or imported trip, see withSeeded).
+    var searched = false
+    var seeded: Journey? = null
 
     fun result(outcome: PageOutcome): EdgeResult = EdgeResult(outcome, ++resultSeq)
 }
@@ -718,6 +768,48 @@ private class OfferState {
     // The searches for feeders to long-distance trains made for the open search (#272), by key.
     val feederAsked = mutableSetOf<String>()
     var feederJob by mutableStateOf<Job?>(null)
+    // r44: the answers of the searches for tighter journeys, by the key of their request (the
+    // connecting search a fallback continues with, see MissFallback.kt), and the departures
+    // boards of the changes of the columns shown at Knapp and Sprint (see loadMissBoards).
+    val tightPages = mutableStateMapOf<String, List<Journey>>()
+    val missBoards = mutableStateMapOf<String, List<NextRun>>()
+    val missAsked = mutableSetOf<String>()
+    var missCourses = 0
+    var missJob by mutableStateOf<Job?>(null)
+    // True while boards are being asked for (see loadMissBoards): the selection applies them in batches (see SelectionSession).
+    var missLoading by mutableStateOf(false)
+    // The columns shown last, for the boards still to ask for.
+    var missShown: List<Journey> = emptyList()
+
+    // r49: what the open search is of (see SelectionRequest.search): the chart selection starts
+    // afresh with another one. And how many refreshes the user asked for have been answered
+    // (their results apply at once, see SelectionRequest.refresh).
+    var searchKey by mutableStateOf<Any?>(null)
+    var userRefresh by mutableIntStateOf(0)
+    private var searchRun = 0
+
+    // rv99: whether the open search is at a picked time (see chartSelection: dropLeft).
+    var searchTimed by mutableStateOf(false)
+
+    fun newSearch(from: String, to: String, time: Any?, options: Any?, via: Any?) {
+        searchKey = listOf(++searchRun, from, to, time, options, via)
+        searchTimed = time != null
+    }
+
+    // rv72: the repair searches made for the open search (see BrokenChangeRepair.kt), by key.
+    val repairAsked = mutableSetOf<String>()
+    var repairJob: Job? = null
+
+    fun forgetMiss() {
+        repairJob?.cancel()
+        repairAsked.clear()
+        missJob?.cancel()
+        tightPages.clear()
+        missBoards.clear()
+        missAsked.clear()
+        missCourses = 0
+        missShown = emptyList()
+    }
 }
 
 // The whole trips of the rides of the followed journey, by their handle: all their stops for
@@ -758,6 +850,8 @@ private const val NAV_LABEL_WAIT_MILLIS = 2_500L
 private const val JOURNEY_REFRESH_MILLIS = 30_000L
 private const val JOURNEY_REFRESH_PAUSE_MILLIS = 400L
 private const val MAX_REFRESH_PER_ROUND = 8
+// A journey loaded fresh this recently is left out of a refresh round.
+private const val JOURNEY_MIN_REFRESH_MILLIS = 15_000L
 
 // Journeys that leave later than this have no live data yet: the refresh leaves them alone.
 private const val LIVE_HORIZON_HOURS = 3L
@@ -866,6 +960,9 @@ private val TRAVELLED_COLOR = Color(0xFFB4BBC9)
 // How often the way of a followed ride is split again into behind (grey) and ahead.
 private const val ROUTE_SPLIT_MILLIS = 2_000L
 
+// The planned way of a ride on a diversion, from where it left it: its colour, see-through and dashed.
+private const val DIVERTED_WAY_ALPHA = 0.4f
+
 // The way a vehicle still drives to pick the traveller up: grey and dashed, a little see-through.
 private val APPROACH_COLOR = Color(0xFF8A93A3).copy(alpha = 0.6f)
 
@@ -906,12 +1003,24 @@ private fun tripRoutes(
         // Past its live arrival its track puts the vehicle at the end: the split goes by the traveller's position.
         val overdueOnBoard = phase == RoutePhase.Riding && !now.isBefore(leg.arrival) && fix != null && fix.legIndex == index
         // A ride without a way of its own stays a dashed connector, also once it is split.
+        // On a diversion (see RideDiversion): the planned way from where the vehicle left it is no
+        // longer what it drives, so it stays as a muted, dashed hint; the vehicle is drawn where the traveller is.
+        val divertedAt = fix?.takeIf { it.legIndex == index && it.diversion?.diverted == true }?.alongMeters
         when (phase) {
             RoutePhase.Behind -> listOf(MapRoute(TRAVELLED_COLOR, route.points, dotted = false, dashed = route.dashed))
-            RoutePhase.Riding -> {
-                val vehicle = if (overdueOnBoard) ridePositionOnWay(route.points, fix!!.alongMeters) else vehicleAt(leg)
+            RoutePhase.Riding -> if (divertedAt != null) {
+                val (behind, ahead) = splitWay(route.points, ridePositionOnWay(route.points, divertedAt), leg, now, DoubleArray(2))
+                listOfNotNull(
+                    MapRoute(TRAVELLED_COLOR, behind, dotted = false, dashed = route.dashed).takeIf { behind.size >= 2 },
+                    MapRoute(route.color.copy(alpha = DIVERTED_WAY_ALPHA), ahead, dotted = false, dashed = true, arrows = false).takeIf { ahead.size >= 2 },
+                )
+            } else {
+                // rv81: a walk under way splits at the traveller's real position and goes on from it (see WalkAhead.kt).
+                val walkOwn = if (leg.walking) CompanionPosition.freshSpot() else null
+                val vehicle = if (overdueOnBoard) ridePositionOnWay(route.points, fix!!.alongMeters) else walkOwn ?: vehicleAt(leg)
                 val at = DoubleArray(2)
-                val (behind, ahead) = splitWay(route.points, vehicle, leg, now, at)
+                val (behind, aheadWay) = splitWay(route.points, vehicle, leg, now, at)
+                val ahead = if (walkOwn != null) walkAheadFrom(walkOwn, aheadWay) else aheadWay
                 // The end of the grey glides with the vehicle until the next split (see RouteSplitGlide):
                 // only where a track places the vehicle (the same one the split went by) and the way is its own.
                 val track = trackOf(leg)
@@ -954,7 +1063,7 @@ private fun splitWay(
     val at = vehicle ?: run {
         val total = Duration.between(leg.departure, leg.arrival).seconds.coerceAtLeast(1)
         val done = Duration.between(leg.departure, now).seconds
-        pointAtShare(path, (done.toFloat() / total).coerceIn(0f, 1f))
+        pointAtShareOf(path, done.toDouble() / total)
     }
     val scale = cos(Math.toRadians(at.first))
     var bestIndex = 0
@@ -1020,9 +1129,20 @@ private fun approachRoute(ride: Leg, course: TripCourse, now: OffsetDateTime): M
  * the next one begins, and two rides that meet without a walk get a dotted link. [ride]
  * may draw the way of a ride differently, as one or more ways.
  */
-/** A walk alone as a dotted way, to the stop position or entrance it leads to; empty without a way. */
-private fun walkRoutes(walk: Leg): List<MapRoute> {
-    val path = FootPaths.pathFor(walk)
+/**
+ * A walk alone as a dotted way, to the stop position or entrance it leads to; empty without a
+ * way. The walk of a change that is no leg of [journey] (see changeFocusWalk) is joined to the
+ * end of the ride before it and the start of the ride after it (see joinedChangeWalk).
+ */
+private fun walkRoutes(walk: Leg, journey: Journey? = null): List<MapRoute> {
+    // A walk of a change through a station whose measured way is known: that way, to the platform or stop itself.
+    if (journey != null && drawsStationWay(walk, journey.legs)) {
+        val around = changeRidesOf(journey.legs, walk)
+        val station = joinedStationWalk(walkPathFor(walk, journey.legs), around?.first?.path, around?.second?.path)
+        return if (station.size >= 2) listOf(MapRoute(WALK_COLOR, thinned(station), dotted = true)) else emptyList()
+    }
+    val rides = journey?.takeIf { walk.walkTarget == null }?.let { changeRidesAround(it.legs, walk) }
+    val path = FootPaths.pathFor(walk).let { joinedChangeWalk(it, rides?.first?.path?.lastOrNull(), rides?.second?.path?.firstOrNull()) }
     val target = walk.walkTarget?.position
     val way = when {
         target == null || path.lastOrNull() == target || path.isEmpty() -> path
@@ -1051,19 +1171,111 @@ private fun walkBetween(
     return PathJoin.clipWalk(inner, start, end)
 }
 
+/**
+ * The ways on the big map while it shows the walk of [focus] (rv159, rv166): its journey around
+ * it, and the walk itself exactly as its small map draws it, its own points (see focusWay,
+ * WalkWay.points), in place of the journey's own drawing of that walk or change. No dotted link
+ * joins it to the rides: their ways are led to its ends instead (see rideAnchors). A walk
+ * re-routed from where the traveller left it is drawn as before.
+ */
+private fun focusRoutes(focus: WalkFocus): List<MapRoute> {
+    val journey = focus.journey
+    val way = focusWay(focus)
+    if (FootPaths.hasDetour(way.walk)) {
+        return if (journey != null && journey.legs.any { it === focus.walk }) journeyRoutes(journey) else journeyRoutes(journey) + walkRoutes(focus.walk, journey)
+    }
+    val points = way.points
+    val walk = if (points.size < 2) {
+        emptyList()
+    } else {
+        listOf(if (way.walk.cycling) MapRoute(BIKE_COLOR, thinned(points), dotted = false) else MapRoute(WALK_COLOR, thinned(points), dotted = true))
+    }
+    val around = journeyRoutes(journey, focused = way)
+    WalkDrawProbe.drawnOnBigMap(points, extraWalkSegments(around, points))
+    return around + walk
+}
+
+/** rv166: the dotted ways of [routes] that touch an end of the walk [points] (see walkEndLinks). */
+private fun extraWalkSegments(routes: List<MapRoute>, points: List<Pair<Double, Double>>): Int =
+    walkEndLinks(routes.filter { it.dotted }.map { it.points }, points)
+
+/**
+ * rv166: where the ways of the rides of [legs] are led to (see rideToWalkEnd): the end of a ride
+ * to the start of the walk after it, the start of a ride to the end of the walk before it, for
+ * the ways through stations drawn whole (see stationWalkPoints) and the walk in focus
+ * ([focused], its [focusedPoints]). By index into [legs]: first the end the ride is led from
+ * (its start), second the end it is led to.
+ */
+private fun rideAnchors(
+    legs: List<Leg>,
+    all: List<Leg>?,
+    focused: WalkWay?,
+    focusedPoints: List<Pair<Double, Double>>?,
+): Map<Int, Pair<Pair<Double, Double>?, Pair<Double, Double>?>> {
+    val anchors = HashMap<Int, Pair<Pair<Double, Double>?, Pair<Double, Double>?>>()
+    fun led(index: Int, start: Pair<Double, Double>? = null, end: Pair<Double, Double>? = null) {
+        if (index !in legs.indices || legs[index].walking) return
+        val old = anchors[index]
+        anchors[index] = (start ?: old?.first) to (end ?: old?.second)
+    }
+    legs.forEachIndexed { index, leg ->
+        val before = legs.getOrNull(index - 1)
+        val points: List<Pair<Double, Double>>? = when {
+            leg.walking && focused != null && isFocusedWalk(focused, leg) -> focusedPoints
+            leg.walking -> stationWalkPoints(leg, all)
+            else -> null
+        }
+        if (leg.walking && points != null && points.size >= 2) {
+            led(index - 1, end = points.first())
+            led(index + 1, start = points.last())
+        }
+        if (!leg.walking && before != null && !before.walking) {
+            val change = when {
+                focused != null && isFocusedChange(focused, before, leg) -> focusedPoints
+                stopSpotMeters(before, leg) != null -> null
+                else -> changeWalkWay(before, leg)?.takeIf { it.stationWay != null }?.points
+            }
+            if (change != null && change.size >= 2) {
+                led(index - 1, end = change.first())
+                led(index, start = change.last())
+            }
+        }
+        if (!leg.walking && focused != null && focusedPoints != null && focusedPoints.size >= 2 && isFocusedBoarding(focused, leg)) {
+            led(index, start = focusedPoints.last())
+        }
+    }
+    return anchors
+}
+
+/** rv166: the measured way through a station of the walk leg [walk] as its small map draws it, whole; null without one. */
+private fun stationWalkPoints(walk: Leg, legs: List<Leg>?): List<Pair<Double, Double>>? =
+    if (drawsStationWay(walk, legs)) walkPathFor(walk, legs).takeIf { it.size >= 2 } else null
+
 private fun journeyRoutes(
     journey: Journey?,
+    focused: WalkWay? = null,
     ride: (Leg, MapRoute) -> List<MapRoute> = { _, route -> listOf(route) },
 ): List<MapRoute> {
     val legs = journey?.legs.orEmpty().filter { it.path.size >= 2 }
     val routes = mutableListOf<MapRoute>()
+    val anchors = rideAnchors(legs, journey?.legs, focused, focused?.points)
     legs.forEachIndexed { index, leg ->
         val before = legs.getOrNull(index - 1)
         if (leg.walking) {
-            // A walk the provider knows only as a straight line follows the real way on foot once it is known.
-            val path = FootPaths.pathFor(leg)
+            // A walk the provider knows only as a straight line follows the real way on foot once it is known;
+            // a walk of a change, the measured way through its station where the bundled data has one.
             val rideEnd = before?.takeIf { !it.walking }?.path?.last()
             val rideStart = legs.getOrNull(index + 1)?.takeIf { !it.walking }?.path?.first()
+            // The walk shown on its own on the big map: drawn by focusRoutes as its small map has it.
+            if (focused != null && isFocusedWalk(focused, leg)) return@forEachIndexed
+            val station = stationWalkPoints(leg, journey?.legs)
+            if (station != null) {
+                // rv166: the measured way exactly as its small map draws it, no link to the rides:
+                // their ways are led to its ends (see rideAnchors).
+                routes.add(MapRoute(WALK_COLOR, thinned(station), dotted = true))
+                return@forEachIndexed
+            }
+            val path = FootPaths.pathFor(leg)
             // A walk that leaves its station by an exit (or goes in by an entrance) keeps that
             // end of its way, joined straight to the platform: clipped near the platform it
             // would cut the exit off.
@@ -1085,7 +1297,7 @@ private fun journeyRoutes(
             val spot = leg.boardingSpot
             val stopPoint = leg.fromPlace?.position
             if (before == null && index == 0 && spot != null && stopPoint != null && distanceMeters(stopPoint, spot.position) > 15 &&
-                hasBoardingPositionMap(leg)
+                hasBoardingPositionMap(leg) && !(focused != null && isFocusedBoarding(focused, leg))
             ) {
                 routes.add(MapRoute(WALK_COLOR, thinned(FootPaths.wayBetween(stopPoint, spot.position)), dotted = true))
             }
@@ -1094,6 +1306,8 @@ private fun journeyRoutes(
                 when {
                     // Both rides stop at the same bus or tram stop: nothing to walk.
                     spots != null && spots <= SAME_SPOT_METERS -> Unit
+                    // The change shown on its own on the big map: drawn by focusRoutes.
+                    spots != null && focused != null && isFocusedChange(focused, before, leg) -> Unit
                     // Between two stop positions of a bus or tram stop: the real way on foot once it is known.
                     spots != null -> routes.add(
                         MapRoute(
@@ -1102,7 +1316,22 @@ private fun journeyRoutes(
                             dotted = true,
                         ),
                     )
-                    else -> routes.add(MapRoute(WALK_COLOR, listOf(before.path.last(), leg.path.first()), dotted = true))
+                    // The change shown on its own on the big map: drawn by focusRoutes.
+                    focused != null && isFocusedChange(focused, before, leg) -> Unit
+                    // A change without a walk leg boarded elsewhere: the way its small map shows (see
+                    // changeWalkWay): through the station whole where it is measured (rv166, the rides
+                    // are led to its ends), joined to the rides on foot otherwise; the straight link without a way.
+                    else -> {
+                        val change = changeWalkWay(before, leg)?.takeIf { it.points.size >= 2 }
+                        val way = change?.let { if (it.stationWay != null) it.points else drawnWalkPoints(it, before.path, leg.path) }
+                        routes.add(
+                            if (way != null) {
+                                MapRoute(WALK_COLOR, thinned(way), dotted = true)
+                            } else {
+                                MapRoute(WALK_COLOR, listOf(before.path.last(), leg.path.first()), dotted = true)
+                            },
+                        )
+                    }
                 }
             }
             // A bus without a way of its own (only the straight lines between its stops, as for a
@@ -1111,7 +1340,16 @@ private fun journeyRoutes(
             val stopPoints = legStopPoints(leg)
             val noWay = movesWithoutWay(leg.product, leg.path, stopPoints)
             val road = if (noWay) busRoad(stopPoints) else null
-            routes.addAll(ride(leg, MapRoute(lineColor(leg), thinned(road ?: leg.path), dotted = false, dashed = noWay && road == null)))
+            // A train with air hops no source lent a track: along the railways the app knows (see RailFill), only drawn so.
+            val drawn = road ?: RailFill.drawn(leg.tripId?.let { "j|$it" }, leg.product, leg.line, leg.path, rideStopPositions(leg))
+            // rv166: led to the ends of the walks around it, where they are drawn whole (see rideAnchors).
+            val way = anchors[index]?.let { (start, end) ->
+                var led = drawn
+                if (end != null) led = rideToWalkEnd(led, end, arriving = true)
+                if (start != null) led = rideToWalkEnd(led, start, arriving = false)
+                led
+            } ?: drawn
+            routes.addAll(ride(leg, MapRoute(lineColor(leg), thinned(way), dotted = false, dashed = noWay && road == null)))
         }
     }
     return routes
@@ -1140,7 +1378,11 @@ private fun legStopPoints(leg: Leg): List<Pair<Double, Double>> =
 private fun courseRoutes(course: TripCourse): List<MapRoute> {
     val stops = course.stops.mapNotNull { it.place?.position }
     val color = lineColor(course)
-    if (course.path.size >= 2 && !movesWithoutWay(course.product, course.path, stops)) return listOf(MapRoute(color, course.path, dotted = false))
+    if (course.path.size >= 2 && !movesWithoutWay(course.product, course.path, stops)) {
+        // Its air hops along the railways the app knows (see RailFill), only drawn so.
+        val way = RailFill.drawn("c|${course.tripId}", course.product, course.line, course.path, course.stops.map { it.place?.position })
+        return listOf(MapRoute(color, way, dotted = false))
+    }
     // A bus without a way of its own: along the streets through its stops once known (see busRoad).
     if (stops.size >= 2 && drivesOnRoads(course.product)) busRoad(stops)?.let { return listOf(MapRoute(color, thinned(it), dotted = false)) }
     return when {
@@ -1165,7 +1407,7 @@ private fun journeySpots(journey: Journey): List<Spot> {
     val first = journey.legs.first()
     val last = journey.legs.last()
     (first.path.firstOrNull() ?: first.fromPlace?.position)?.let {
-        spots.add(Spot(SpotKind.Start, it, first.from.plainStopName()))
+        spots.add(Spot(SpotKind.Start, it, mapPlaceLabel(first.from.plainStopName())))
     }
     // A change is where a ride ends that has another ride after it, with or without a walk between them.
     journey.rides.dropLast(1).forEach { arriving ->
@@ -1174,7 +1416,7 @@ private fun journeySpots(journey: Journey): List<Spot> {
         }
     }
     (last.path.lastOrNull() ?: last.toPlace?.position)?.let {
-        spots.add(Spot(SpotKind.End, it, last.to.plainStopName()))
+        spots.add(Spot(SpotKind.End, it, mapPlaceLabel(last.to.plainStopName())))
     }
     return spots
 }
@@ -1360,6 +1602,25 @@ private suspend fun fetchLevels(
 }
 
 /**
+ * rv79: [fetchLevels] for a new search, the pages handed to [onBatch] as they come (see
+ * fetchAsTheyCome): first that of [preferred] (the chosen level), the others merged in later.
+ */
+private suspend fun levelPagesAsTheyCome(
+    levels: Collection<TransferComfort>,
+    preferred: TransferComfort,
+    fetch: suspend (TransferComfort) -> JourneyPage,
+    onBatch: suspend (List<LevelPage>, Boolean) -> Unit,
+): List<LevelPage> {
+    val first = levels.firstOrNull { it.minutes == preferred.minutes } ?: levels.first()
+    return fetchAsTheyCome(levels, first, LEVEL_SOLO_WAIT_MILLIS, fetch, empty = { it.journeys.isEmpty() }) { batch, isFirst ->
+        onBatch(batch.map { (level, page) -> LevelPage(level, page, null) }, isFirst)
+    }.map { (level, result) -> LevelPage(level, result.getOrNull(), result.exceptionOrNull() as? Exception) }
+}
+
+// rv79: a level's journeys wait this long at most for those of the chosen level before they show.
+private const val LEVEL_SOLO_WAIT_MILLIS = 2_500L
+
+/**
  * [found] with the journeys of [pages] added: for every connection (by [journeyKey]) the
  * loosest level whose search found it, so a journey that only the search without any change
  * time found can be told from one the provider offers with its normal change times.
@@ -1377,14 +1638,45 @@ private fun withFoundLevels(found: Map<String, TransferComfort>, pages: List<Lev
 
 /** [journeys] each with the level of the loosest search that found it (see [withFoundLevels]). */
 private fun withFound(journeys: List<Journey>, found: Map<String, TransferComfort>): List<Journey> =
-    journeys.map { journey -> found[journeyKey(journey)]?.let { journey.copy(foundLevel = it) } ?: journey }
+    journeys.map { shown ->
+        // rv108: with the names HAFAS gave meanwhile (see withKnownKinds): a page that waited never shows an old kind.
+        val journey = io.github.jnbp.nextstop.data.withKnownKinds(shown)
+        found[journeyKey(journey)]?.let { journey.copy(foundLevel = it) } ?: journey
+    }
+
+/**
+ * rv108 review: [journeys] with the timetable's name back on a train that showed its number
+ * alone where its lookup ended before the list was shown: a list merged off the main thread
+ * (see mergedOffMain) may be assigned after the version count of that end was taken in, and
+ * nothing else would ever name the train again.
+ */
+@Composable
+private fun SettledKindsEffect(journeys: List<Journey>?, update: (List<Journey>) -> Unit) {
+    LaunchedEffect(journeys) {
+        val list = journeys ?: return@LaunchedEffect
+        if (list.none { journey -> journey.legs.any { io.github.jnbp.nextstop.data.isPendingKindLeg(it) } }) return@LaunchedEffect
+        val settled = list.map { io.github.jnbp.nextstop.data.withKnownKinds(it) }
+        if (settled.indices.any { settled[it] !== list[it] }) update(settled)
+    }
+}
+
+/**
+ * [shown] with the journeys of [pages] merged in (see mergeSearchPages), each with its level of
+ * [found] (see [withFound]), and their changes rated: off the main thread, where it cost a page
+ * of earlier or later journeys its frames once hours of them were loaded. [AppRoot] takes it
+ * where the journeys did not change meanwhile, else it merges anew (see pageMerged).
+ */
+private suspend fun mergedOffMain(shown: List<Journey>, found: Map<String, TransferComfort>, pages: List<LevelPage>): List<Journey> =
+    withContext(Dispatchers.Default) {
+        withFound(ChartPerf.time(ChartPerfPart.Merge) { mergeSearchPages(shown, pages.flatMap { it.page!!.journeys }, OffsetDateTime.now()) }, found).onEach { journeyComfort(it) }
+    }
 
 /**
  * The category of every journey of [journeys] by its id, always from the very journey that is
  * shown (see [journeyComfort]), so the filter, the tag and the changes of a journey agree.
  */
 private fun levelsOf(journeys: List<Journey>?): Map<String, TransferComfort> =
-    journeys.orEmpty().associate { it.id to journeyComfort(it) }
+    journeys?.let { list -> io.github.jnbp.nextstop.data.withChangeCaps(list).associate { it.id to journeyComfort(it) } }.orEmpty()
 
 /** Whether the page [screen] shows the lists of the journeys found (see listsShown in AppRoot). */
 private fun journeyListsShown(screen: Screen): Boolean = screen == Screen.Connections || screen == Screen.Plan
@@ -1407,6 +1699,214 @@ private fun <T> rememberWhileShown(shown: Boolean, vararg keys: Any?, calculatio
     }
     @Suppress("UNCHECKED_CAST")
     return held.value as T
+}
+
+// AppRoot's own method is close to the JVM's limit of 64 KB of bytecode (MethodTooLargeException
+// in the build): what it does is kept in functions and lambdas of their own where it can be,
+// like the parts of r44 below. Keep additions to AppRoot's body small.
+
+// r44: what the fallbacks of rule 3 are worked out from (the boards and connecting searches
+// loaded in the foreground, see MissBoardsEffect); only at Knapp and Sprint with the setting on.
+@Composable
+private fun rememberMissSelectionInputs(offerState: OfferState, foldSameWays: Boolean): MissInputs {
+    val missBoardCount = offerState.missBoards.size
+    val tightPageCount = offerState.tightPages.size
+    val missInputs = remember(missBoardCount, tightPageCount) {
+        if (missBoardCount == 0) MissInputs.EMPTY else MissInputs(offerState.missBoards.toMap(), offerState.tightPages.toMap())
+    }
+    return if (foldSameWays) missInputs else MissInputs.EMPTY
+}
+
+// r47 review: the selection of the chart (see rememberChartSelection), with the boards of rule 3
+// and whether they are still loading.
+@Composable
+private fun chartSelection(
+    holder: SelectionHolder,
+    offerState: OfferState,
+    listsShown: Boolean,
+    journeys: List<Journey>?,
+    level: TransferComfort,
+    rating: Int,
+    now: OffsetDateTime,
+    keep: Set<String>,
+    relaxedBuffer: Int,
+    showMissed: Boolean,
+    foldSameWays: Boolean,
+    from: Stop?,
+    to: Stop?,
+    state: ConnectionsState,
+): JourneySelection {
+    val selection = rememberChartSelection(
+        holder, listsShown, journeys, level, rating, now, keep, relaxedBuffer, showMissed,
+        rememberMissSelectionInputs(offerState, foldSameWays), offerState.missLoading, foldSameWays, from?.name, to?.name, state,
+        offerState.searchKey, offerState.userRefresh,
+        // rv99: a search from now, the list's earlier ones not asked for: what has left is no new column.
+        // rv103: nor the chart's (a scroll or pull of the user at its start; the page up front does not count).
+        dropLeft = !offerState.searchTimed && !state.listEarlier && !state.chartEarlier,
+        hurryMinutes = rememberHurryEarlier(),
+    )
+    // r49: while the result is still that of the level before, without what speaks of the level.
+    return remember(selection, level) { selection.forLevel(level) }
+}
+
+// r44: the set the chart shows, for a search of the watch for the same way (see
+// PhoneSelectionShare). Not skippable: like the SideEffect it was in AppRoot, it runs with
+// every composition of AppRoot.
+@NonSkippableComposable
+@Composable
+private fun ShareShownSelection(
+    listsShown: Boolean,
+    visibleSelection: JourneySelection,
+    shareFrom: String?,
+    shareTo: String?,
+    shownComfort: TransferComfort,
+) {
+    SideEffect {
+        val shown = visibleSelection.shown
+        if (listsShown && shown != null && shareFrom != null && shareTo != null) {
+            // r49: the level these columns were selected for (for a moment after a tap not the chosen one).
+            PhoneSelectionShare.latest = SharedSelection(shareFrom, shareTo, visibleSelection.level ?: shownComfort, System.currentTimeMillis(), shown, visibleSelection.tails, visibleSelection.earlierStarts.mapValues { io.github.jnbp.nextstop.data.earlierStartLeave(it.value) })
+        }
+    }
+}
+
+// r44: the departures of the stop of every change of the columns shown at Knapp and Sprint,
+// for the next run of the line when that change does not work (rule 3, the tails; see
+// MissFallback.kt). Battery: only while the results are on screen, at most MISS_BOARD_CAP
+// boards and MISS_COURSE_CAP courses per search, each change once (cached until the search
+// closes); runs whose terminus does not tell whether they go the way get their course asked.
+@Composable
+private fun MissBoardsEffect(
+    offerState: OfferState,
+    source: RoutingSource,
+    scope: CoroutineScope,
+    appStarted: Boolean,
+    listsShown: Boolean,
+    shown: List<Journey>?,
+    shownComfort: TransferComfort,
+    foldSameWays: Boolean,
+) {
+    LaunchedEffect(listsShown, appStarted, shown, shownComfort, foldSameWays) {
+        if (listsShown && appStarted && foldSameWays && shownComfort.ordinal >= TransferComfort.Risky.ordinal) {
+            offerState.missShown = shown.orEmpty()
+            loadMissBoards(offerState, source, scope, appStarted)
+        } else {
+            offerState.missJob?.cancel()
+        }
+    }
+}
+
+/**
+ * rv72: journeys whose change broke by the live times get the same rides up to it with the next
+ * way on that can be caught (see BrokenChangeRepair.kt): one connecting search per broken change
+ * and live arrival, at most REPAIR_SEARCH_CAP per search, in the foreground only (the open
+ * search's list). The journeys made join the list as those of tighter changes do.
+ */
+@Composable
+private fun RepairJourneysEffect(
+    offerState: OfferState,
+    source: RoutingSource,
+    scope: CoroutineScope,
+    appStarted: Boolean,
+    journeys: List<Journey>?,
+    destination: Stop?,
+    options: SearchOptions,
+    current: () -> List<Journey>?,
+    update: (List<Journey>) -> Unit,
+) {
+    LaunchedEffect(journeys, appStarted) {
+        // rv72 review: off screen nothing is asked (battery rule); a search cut short is asked again back on screen.
+        if (!appStarted) offerState.repairJob?.cancel()
+        if (journeys == null || !appStarted || offerState.repairJob?.isActive == true) return@LaunchedEffect
+        val to = destination ?: return@LaunchedEffect
+        if (repairRequests(journeys, offerState.repairAsked, 1).isEmpty()) return@LaunchedEffect
+        offerState.repairJob = scope.launch {
+            while (true) {
+                val list = current() ?: break
+                val requests = repairRequests(list, offerState.repairAsked, REPAIR_SEARCH_CAP - offerState.repairAsked.size)
+                if (requests.isEmpty()) break
+                for (request in requests) {
+                    offerState.repairAsked += request.key
+                    try {
+                        val (sample, keep) = request.journeys.first()
+                        val page = source.journeys(
+                            from = request.stop.copy(distanceMeters = null),
+                            to = to,
+                            options = options.copy(via = viaAhead(sample, sample.legs.take(keep))),
+                            results = REPAIR_RESULTS,
+                            departure = request.from,
+                            arrival = null,
+                        )
+                        val added = repairedJourneys(request, page.journeys)
+                        val now = current()
+                        if (now != null && added.isNotEmpty()) {
+                            val merged = withTighterJourneys(now, added)
+                            if (merged !== now) update(merged)
+                        }
+                    } catch (e: CancellationException) {
+                        // Cut short (off screen, another search): not asked after all.
+                        offerState.repairAsked -= request.key
+                        throw e
+                    } catch (e: Exception) {
+                        // Without an answer the broken journey stays as it is.
+                    }
+                    delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                }
+            }
+        }
+    }
+}
+
+private fun loadMissBoards(offerState: OfferState, source: RoutingSource, scope: CoroutineScope, appStarted: Boolean) {
+    if (!appStarted || offerState.missJob?.isActive == true) return
+    offerState.missLoading = true
+    offerState.missJob = scope.launch {
+        try {
+            loadMissBoardsNow(offerState, source)
+        } finally {
+            // Not where another load has begun meanwhile (this one was cancelled for it).
+            val own = coroutineContext[Job]
+            if (offerState.missJob.let { it == null || it === own }) offerState.missLoading = false
+        }
+    }
+}
+
+private suspend fun loadMissBoardsNow(offerState: OfferState, source: RoutingSource) {
+    run {
+        while (true) {
+            // r50: one at a time, so a board that came in spares those of the same stop it covers.
+            val requests = missBoardRequests(offerState.missShown, offerState.missAsked, minOf(1, MISS_BOARD_CAP - offerState.missAsked.size), MissInputs(offerState.missBoards.toMap()))
+            if (requests.isEmpty()) break
+            for (request in requests) {
+                offerState.missAsked += request.key
+                try {
+                    val departures = source.departures(request.stop.id, MISS_BOARD_RESULTS, setOf(searchProductOf(request.ride.product)), request.from)
+                    var runs = departures.mapNotNull { nextRunOf(it, request.stop) }
+                    for (run in runsWithoutCourse(runs, request.ride, request.threshold)) {
+                        if (offerState.missCourses >= MISS_COURSE_CAP) break
+                        val trip = run.leg.tripId ?: continue
+                        offerState.missCourses++
+                        val stops = try {
+                            source.tripStopovers(trip)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                        val after = stopsAfterBoarding(stops, request.stop, run.leg.departure) ?: continue
+                        runs = runs.map { if (it === run) it.copy(stopsAfter = after) else it }
+                        delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                    }
+                    offerState.missBoards[request.key] = runs
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Without the board the change has no known fallback: nothing is hidden there.
+                }
+                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+            }
+        }
+    }
 }
 
 // SeekableTransitionState drives the pages for the predictive back.
@@ -1471,9 +1971,13 @@ fun AppRoot() {
     // False (the default): no selector of transfer levels, searches show normal and relaxed
     // journeys; a tap on "show the hidden ones" widens only the open search (comfortOverride).
     var transferChoice by remember { mutableStateOf(prefs.transferChoice) }
+    // The relaxed buffer of a fixed level (see withinRelaxedBuffer), set under the level in the settings.
+    // Shared with the sheet of the rating, which offers it too (see relaxedBufferShown).
+    val relaxedBufferSetting = remember { relaxedBufferShown.apply { intValue = prefs.relaxedBufferMinutes } }
     var comfortOverride by remember { mutableStateOf<TransferComfort?>(null) }
     // The boarding hints read the setting wherever they are drawn.
     LaunchedEffect(boardingHints) { boardingHintsOn.value = boardingHints }
+    LaunchedEffect(Unit) { trainFormationOn.value = prefs.trainFormation }
     // True: connection detail and companion ask which connecting departure to take.
     var connectionChoice by remember { mutableStateOf(prefs.connectionChoice) }
     LaunchedEffect(connectionChoice) { connectionChoiceOn.value = connectionChoice }
@@ -1493,6 +1997,7 @@ fun AppRoot() {
         StationDetailSetting.load(context)
         EntranceSetting.load(context)
         StopNameSetting.load(context)
+        NightLineSetting.load(context)
         MapNoticeSetting.load(context)
         HiddenNotices.load(context)
         OsmStations.load(context)
@@ -1510,7 +2015,9 @@ fun AppRoot() {
     var connectionsFull by remember { mutableStateOf(prefs.connectionsFull) }
     // True: the chart names the stops of the changes between the rides.
     var chartChangeStops by remember { mutableStateOf(prefs.chartChangeStops) }
-    var chartTotalTime by remember { mutableStateOf(prefs.chartTotalTime) }
+    // True: the chart shows journeys that cannot be done any more, greyed (r43; see journeySelection).
+    var chartMissed by remember { mutableStateOf(prefs.chartMissed) }
+    var chartFoldSameWays by remember { mutableStateOf(prefs.chartFoldSameWays) }
     // The favourite places of the start page, and the one whose place the search is asking for.
     var favoritePlaces by remember { mutableStateOf(prefs.loadFavoritePlaces()) }
     var editingPlace by remember { mutableStateOf<Int?>(null) }
@@ -1605,6 +2112,8 @@ fun AppRoot() {
     val adaptedFrom = remember { mutableStateMapOf<String, Journey>() }
     // The journeys whose stops on the way are being loaded right now.
     val stopsLoading = remember { mutableSetOf<String>() }
+    // When each journey of the search was last loaded fresh, by its id (see the refresh rounds).
+    val refreshedAt = remember { HashMap<String, Long>() }
     // The trip whose line course is open, and what was loaded for it.
     var courseRequest by remember { mutableStateOf<CourseRequest?>(null) }
     var course by remember { mutableStateOf<TripCourse?>(null) }
@@ -1760,10 +2269,16 @@ fun AppRoot() {
     // Whether the selected stop is marked on the map: its pin highlighted, its card on the map
     // tab. A tap on the bare map lets go of it; picking a stop, or another stop becoming the
     // selected one, marks it again. The stop stays the start of a search and of the departures.
-    var stopMarked by remember { mutableStateOf(true) }
+    // With "Haltestelle beim Öffnen vorauswählen" off, the app opens without a marked stop
+    // and the stop the app selects by itself is not marked: one picked by hand marks itself.
+    var stopMarked by remember { mutableStateOf(stopMarkedAtOpen(PreselectStopSetting.on(context))) }
+    // rv114: the stop marked by hand (tapped, picked, shown on the map); null for one the app marked itself.
+    var handMarkedStop by remember { mutableStateOf<String?>(null) }
     // Another stop becoming the selected one by itself (the stops around a new map position)
     // does not push away the card of a pinned place: only one card shows at a time.
-    LaunchedEffect(selectedStopId) { if (pinned == null) stopMarked = true }
+    LaunchedEffect(selectedStopId) {
+        stopMarked = stopMarkedAfterSelect(PreselectStopSetting.on(context), pinned != null, stopMarked, onMapTab = tab == Tab.Map)
+    }
     // Only one card at the bottom of the map: what was picked last replaces what was there.
     // A pinned place lets go of the marked stop, a stop marked again lets go of the place.
     LaunchedEffect(pinned) { if (pinned != null) stopMarked = false }
@@ -1771,7 +2286,12 @@ fun AppRoot() {
     // A stop tapped on the map of the start page: the start sheet shows its card (its
     // departures, from here, to here) until it is let go or another stop becomes the selected one.
     var mapPickedStopId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(stopMarked) { if (!stopMarked) mapPickedStopId = null }
+    LaunchedEffect(stopMarked) {
+        if (!stopMarked) {
+            mapPickedStopId = null
+            handMarkedStop = null
+        }
+    }
     // A long press on a stop sign of the map: its small menu at the point pressed (on the screen).
     var stopMenu by remember { mutableStateOf<Pair<Stop, PointF>?>(null) }
     val stopMenuHaptics = LocalHapticFeedback.current
@@ -1802,6 +2322,38 @@ fun AppRoot() {
     var nearbyLoaded by remember { mutableStateOf(false) }
     // "Wann los?" on the departures tab: the list by the latest time to set off on foot.
     var leaveOrderOn by remember { mutableStateOf(prefs.leaveOrder) }
+    // "Alle Einstellungen zurücksetzen" (see SettingsReset): the settings held here read their defaults.
+    LaunchedEffect(SettingsReset.generation) {
+        if (SettingsReset.generation == 0) return@LaunchedEffect
+        delayDisplay = prefs.delayDisplay
+        options = prefs.searchOptions
+        // The journeys on the tiles were found with the old options.
+        placeTrips.clear()
+        startVehicles = prefs.startVehicles
+        startMapChosen = prefs.startMap
+        startClassic = prefs.startClassic
+        startCards = prefs.startCards
+        startDepartures = prefs.startDepartures
+        calendarTile.startCalendar = prefs.startCalendar
+        boardingHints = prefs.boardingHints
+        transferChoice = prefs.transferChoice
+        comfortOverride = null
+        relaxedBufferSetting.intValue = prefs.relaxedBufferMinutes
+        connectionChoice = prefs.connectionChoice
+        planFirst = prefs.planFirst
+        listView = prefs.connectionsList
+        connectionsFull = prefs.connectionsFull
+        chartChangeStops = prefs.chartChangeStops
+        chartMissed = prefs.chartMissed
+        chartFoldSameWays = prefs.chartFoldSameWays
+        fitLine = prefs.fitLine
+        nearbyOn = prefs.nearbyDepartures
+        nearbyRadius = prefs.nearbyRadius
+        leaveOrderOn = prefs.leaveOrder
+        // The data sources, in case the reset included them (the access keys stay either way).
+        sourceChoice = prefs.sourceChoice
+        ownServer = prefs.ownServer
+    }
     // More stops on the departures tab beside the selected one ([extraAnchor]), their departures
     // merged with its own. They belong to that selection: another selected stop (a tap on a
     // stop, the nearest one after a long way) lets go of them.
@@ -1884,18 +2436,19 @@ fun AppRoot() {
     var firstHint by remember { mutableStateOf<FirstHint?>(null) }
     // The places picked in searches, the newest first; kept on the device.
     var searchHistory by remember { mutableStateOf(prefs.loadSearchHistory()) }
+    // r39whint: places picked on the watch join the history meanwhile (PhoneBridge.takeWatchPicks): read it again.
+    LaunchedEffect(Unit) { PhoneBridge.historyFromWatch.drop(1).collect { searchHistory = prefs.loadSearchHistory() } }
 
     // A picked place goes to the top of the history, once; the own position is no place to remember.
     fun rememberSearch(place: Stop) {
         if (place.id == CURRENT_LOCATION_ID) return
         val entry = place.copy(distanceMeters = null)
-        searchHistory = (listOf(entry) + searchHistory.filter { it.id != entry.id }).take(MAX_SEARCH_HISTORY)
-        prefs.saveSearchHistory(searchHistory)
+        // On the history as stored: a place picked on the watch meanwhile stays (r39whint).
+        searchHistory = prefs.updateSearchHistory { historyWithPick(it, entry, MAX_SEARCH_HISTORY) }
     }
 
     fun forgetSearch(place: Stop) {
-        searchHistory = searchHistory.filter { it.id != place.id }
-        prefs.saveSearchHistory(searchHistory)
+        searchHistory = prefs.updateSearchHistory { history -> history.filter { it.id != place.id } }
     }
     var journeys by remember { mutableStateOf<List<Journey>?>(null) }
     // A long-distance train found at HAFAS under another name (#271), or with its live times
@@ -1910,6 +2463,7 @@ fun AppRoot() {
             if (followed != null && renamed !== followed) TripState.journey.compareAndSet(followed, renamed)
         }
     }
+    SettledKindsEffect(journeys) { journeys = it }
     // A track lent to a train after its journey was shown (#280: a foreign feed's copy of a
     // German train, looked up in the background): the connections and the followed trip take it in place.
     LaunchedEffect(Unit) {
@@ -1989,6 +2543,8 @@ fun AppRoot() {
             connectionsState = ConnectionsState().apply {
                 selectedId = kept.selectedId?.takeIf { id -> list.any { it.id == id } }
                 detailPage = kept.detailPage && selectedId != null
+                // The app's own pick comes back as its own, not as the user's (r43 review).
+                if (kept.autoPicked) autoPick = selectedId
             }
             planning = kept.planning
         }
@@ -2008,7 +2564,7 @@ fun AppRoot() {
             listOf(
                 tab, companionOpen, companion?.id, origin?.id, destination?.id, via, journeyTime,
                 journeys?.size, journeys?.firstOrNull()?.id, journeys?.lastOrNull()?.id,
-                connectionsState.selectedId, connectionsState.detailPage, planning,
+                connectionsState.selectedId, connectionsState.detailPage, planning, connectionsState.autoPick,
             )
         },
         snapshot = {
@@ -2026,6 +2582,7 @@ fun AppRoot() {
                 selectedId = connectionsState.selectedId,
                 detailPage = connectionsState.detailPage,
                 planning = planning,
+                autoPicked = connectionsState.selectedId != null && connectionsState.userPick == null,
             )
         },
     )
@@ -2164,11 +2721,15 @@ fun AppRoot() {
         while (true) {
             // Where the board is: the colour of a line depends on where it runs (see LineColors.rideStyle).
             val boardPlace = (stops.firstOrNull { it.id == stopId } ?: foundStops.firstOrNull { it.id == stopId })?.position
+            val timing = FlowTiming("board")
             try {
                 departures = source.departures(stopId, DEPARTURE_PAGE, options.products, departuresFrom).placedAt(boardPlace)
+                timing.done(departures.size)
+                // A board is a look at that place on purpose: its region may offer its station data (see hereCard).
+                RegionPacks.boardAt(boardPlace)
                 departuresError = null
                 departuresLoaded = true
-                LiveFreshness.mark(LiveSource.Departures)
+                LiveFreshness.markBoard(departures)
                 // The later pages the user loaded, with fresh live times as well.
                 val pages = morePages
                 if (pages.isNotEmpty()) {
@@ -2223,37 +2784,18 @@ fun AppRoot() {
                     .filter { (it.distanceMeters ?: Int.MAX_VALUE) <= nearbyRadius && it.kind == PlaceKind.Stop }
                     .sortedBy { it.distanceMeters }
                     .take(nearbyStopsKept(nearbyRadius))
-                val lists = coroutineScope {
-                    around.map { stop ->
-                        async {
-                            try {
-                                // For "when to leave" each stop from when the user can be there.
-                                val from = if (leaveOrderOn) {
-                                    leaveDeparturesFrom(leaveStopWalkSeconds(here, stop), departuresFrom, OffsetDateTime.now())
-                                } else {
-                                    departuresFrom
-                                }
-                                Result.success(
-                                    source.departures(stop.id, NEARBY_DEPARTURES_PER_STOP, options.products, from)
-                                        .map { it.copy(stop = stop.copy(distanceMeters = null)) },
-                                )
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Result.failure(e)
-                            }
-                        }
-                    }.awaitAll()
+                // rv82: shown as the stops answer, not after the slowest (see nearbyBoard).
+                nearbyDepartures = nearbyBoard(around, load = { stop ->
+                    // For "when to leave" each stop from when the user can be there.
+                    val from = if (leaveOrderOn) leaveDeparturesFrom(leaveStopWalkSeconds(here, stop), departuresFrom, OffsetDateTime.now()) else departuresFrom
+                    source.departures(stop.id, NEARBY_DEPARTURES_PER_STOP, options.products, from).map { it.copy(stop = stop.copy(distanceMeters = null)) }
+                }, kept = nearbyDepartures, timing = FlowTiming("nearby board")) { board ->
+                    nearbyDepartures = board
+                    nearbyLoaded = true
                 }
-                // Every stop failed (no network, the sources down): that is no empty board (#196).
-                failureOfAll(lists)?.let { throw it }
-                val seenRuns = HashSet<String>()
-                nearbyDepartures = lists.flatMap { it.getOrDefault(emptyList()) }
-                    .filter { departure -> departure.tripId == null || seenRuns.add(departure.tripId) }
-                    .let { inDepartureOrder(it) }
                 departuresError = null
                 nearbyLoaded = true
-                LiveFreshness.mark(LiveSource.Departures)
+                LiveFreshness.markBoard(nearbyDepartures)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -2288,27 +2830,11 @@ fun AppRoot() {
         }
         extraBoardsFor = question
         while (true) {
-            val asked = addedStops
-            val lists = coroutineScope {
-                asked.map { stop ->
-                    async {
-                        try {
-                            val from = if (extraLeaveFrom) {
-                                leaveDeparturesFrom(leaveStopWalkSeconds(center, stop), departuresFrom, OffsetDateTime.now())
-                            } else {
-                                departuresFrom
-                            }
-                            stop.id to source.departures(stop.id, DEPARTURE_PAGE, options.products, from).placedAt(stop.position)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            // One stop that fails keeps what it had; the others still show.
-                            stop.id to extraBoards[stop.id]
-                        }
-                    }
-                }.awaitAll()
-            }
-            extraBoards = lists.mapNotNull { (id, list) -> list?.let { id to it } }.toMap()
+            // rv82: each stop as it answers; one that fails keeps what it had (see addedStopBoards).
+            extraBoards = addedStopBoards(addedStops, extraBoards, load = { stop ->
+                val from = if (extraLeaveFrom) leaveDeparturesFrom(leaveStopWalkSeconds(center, stop), departuresFrom, OffsetDateTime.now()) else departuresFrom
+                source.departures(stop.id, DEPARTURE_PAGE, options.products, from).placedAt(stop.position)
+            }) { extraBoards = it }
             delay(30_000)
         }
     }
@@ -2369,7 +2895,42 @@ fun AppRoot() {
     }
 
     val selectedStop = stops.firstOrNull { it.id == selectedStopId } ?: foundStops.firstOrNull { it.id == selectedStopId }
-    val startPlace = origin ?: selectedStop
+    // "Von" at the start as set ("Start „Von“ beim App-Start", see startFromNow): the nearest stop,
+    // nothing until a start is chosen, or the current location; read once per start of the app.
+    // A start the user chose, or a stop picked by hand (not a move of the map), ends it for this run.
+    val startFromSet = remember { StartFromSetting.value(context) }
+    var startChosen by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { origin != null }.first { it }
+        startChosen = true
+    }
+    val startFromShown = startFromNow(startFromSet, startChosen, !usingFallback)
+    // rv71 "Startort beim Öffnen": a start fixed by hand may go back to the own position (see StartOnOpen.kt).
+    StartOnOpenWatch(
+        fixed = origin?.takeIf { it.id != CURRENT_LOCATION_ID } ?: stops.firstOrNull { it.id == selectedStopId }?.takeIf { viewHeld && startChosen },
+        own = devicePosition,
+        nearest = stops.firstOrNull(),
+        busy = startBusy(companionSeen.value != null, journeys != null),
+        label = io.github.jnbp.nextstop.data.startFromLabel(origin != null, viewHeld, startFromShown, !usingFallback, locationTrouble != LocationTrouble.None),
+        reset = {
+            val before = Triple(origin, viewHeld, selectedStopId)
+            origin = null
+            viewHeld = false
+            startChosen = false
+            selectedStopId = stops.firstOrNull()?.id
+            requestPosition();
+            {
+                origin = before.first
+                viewHeld = before.second
+                selectedStopId = before.third
+                startChosen = true
+            }
+        },
+        start = { picked -> viewHeld = false; val here = devicePosition; if (picked == null && here == null) originPending[0] = true else origin = picked?.copy(distanceMeters = null) ?: currentLocationStop(currentLocationName, here!!); if (picked == null) requestPosition() },
+    )
+    // The start of a search where none was chosen: the selected (nearest) stop, unless "Von" is left empty.
+    val shownStartStop = if (startFromShown == StartFromNow.Empty) null else selectedStop
+    val startPlace = origin ?: shownStartStop
     // The lines of the stop whose card the map shows; asked for once per stop.
     val cardStopId = if (stopMarked) selectedStopId else null
     LaunchedEffect(cardStopId) {
@@ -2393,6 +2954,24 @@ fun AppRoot() {
         !courseView
     // The search of the map tab lies over the map like every search: meanwhile the map is not "the map tab".
     val onMapTab = tab == Tab.Map && !courseView && searchMode == null
+    // rv114: the map tab opens idle, its search docked at the bottom: the card of a stop the app
+    // marked by itself goes; one marked by hand stays (see stopMarkedOnMapTab).
+    // rv114 review: the mark the map tab let go of comes back on the other tabs, as before (the
+    // ring of the preselected stop on the start page's map), unless a stop was marked by hand meanwhile.
+    var markLetGoOnMap by remember { mutableStateOf(false) }
+    LaunchedEffect(handMarkedStop) { if (handMarkedStop != null) markLetGoOnMap = false }
+    LaunchedEffect(onMapTab) {
+        if (!onMapTab) return@LaunchedEffect
+        val kept = stopMarkedOnMapTab(stopMarked, handMarkedStop != null && handMarkedStop == selectedStopId)
+        if (stopMarked && !kept) markLetGoOnMap = true
+        stopMarked = kept
+    }
+    LaunchedEffect(tab) {
+        if (tab != Tab.Map && markLetGoOnMap) {
+            stopMarked = stopMarkedAfterMapTab(stopMarked, PreselectStopSetting.on(context), pinned != null)
+            markLetGoOnMap = false
+        }
+    }
 
     // What covers the map, in pixels of the screen: [0] the top edge of the start page's
     // sheet or cards, [1] the height of the map, [2] the top edge of the stop card on the
@@ -2422,8 +3001,8 @@ fun AppRoot() {
         val coverTop = when {
             onStart -> mapCover[0]
             onMapTab && stopMarked && selectedStop != null -> mapCover[2]
-            // The top of the tab bar.
-            else -> height - mapCover[3] - (navInset - SHEET_NAV_GAP).value * density
+            // The top of the tab bar; on the map tab above its docked search (see MapSearchDock).
+            else -> MapSearchDock.bottomEdge(height - mapCover[3] - (navInset - SHEET_NAV_GAP).value * density, density)
         }
         if (height.isNaN() || coverTop.isNaN() || coverTop > height) return target
         val visibleTop = statusTop + MAP_TOP_COVER_DP * density
@@ -2644,9 +3223,23 @@ fun AppRoot() {
     val visiblePattern = rememberWhileShown(listsShown, journeys, patternFilter?.lines, patternFrom) {
         AllocProbe.measure(AllocProbe.PAGE_LISTS) { patternView(journeys, patternFilter?.lines, patternFrom) }
     }
-    val visibleSelection = rememberWhileShown(listsShown, journeys, shownComfort, journeyLevels, selectionRating, listNow) {
-        AllocProbe.measure(AllocProbe.PAGE_LISTS) { journeySelection(journeys, shownComfort, journeyLevels) }
-    }
+    val followedId = companion?.id
+    // The journey open on its detail page stays in the list too: a refresh that makes it clearly
+    // worse than another one (see withoutClearlyWorse) must not swap the page under the reader.
+    val openId = connectionsState.selectedId.takeIf { connectionsState.detailPage }
+    // r43: the column picked in the chart stays too, so it never goes under the finger; only the
+    // user's pick, not the one the app kept in view after another level (r43 review).
+    val pickedId = connectionsState.userPick
+    val keptIds = remember(followedId, openId, pickedId) { setOfNotNull(followedId, openId, pickedId) }
+    // Only with a fixed level: without the selector a search shows normal and relaxed as before.
+    val relaxedBuffer = if (transferChoice) relaxedBufferSetting.intValue else 0
+    // r47 review: worked out off the main thread, the last result shown meanwhile (see
+    // SelectionHolder.kt); its memories (what was hidden and shown before) live in its session.
+    val selectionHolder = rememberSelectionHolder()
+    // r50: only with the app on screen (appStarted): in the background nothing is worked out or woken.
+    val visibleSelection = chartSelection(selectionHolder, offerState, listsShown && appStarted, journeys, shownComfort, selectionRating, listNow, keptIds, relaxedBuffer, chartMissed, chartFoldSameWays, origin ?: shownStartStop, destination, connectionsState)
+    // r44: the set the chart shows, for a search of the watch for the same way (see PhoneSelectionShare).
+    ShareShownSelection(listsShown, visibleSelection, (origin ?: shownStartStop)?.id, destination?.id, shownComfort)
     val visibleJourneys = visiblePattern?.takeIf { it.running }?.matching ?: visibleSelection.shown
     val planShown = planWindow(visibleJourneys.orEmpty(), journeyTime, connectionsState.selectedId, listNow)
     val planPicked = planShown.firstOrNull { it.id == connectionsState.selectedId }
@@ -2656,43 +3249,47 @@ fun AppRoot() {
     // The room the page leaves free on the map, as padding in pixels on top and at the bottom:
     // measured from the cards over the map where they reported themselves, else [topDp] and
     // [bottomDp]. [margin] keeps what is framed clear of their edges.
-    fun framePadding(topDp: Int, bottomDp: Int, margin: Float = 20f): Pair<Int, Int> {
-        val height = mapCover[1]
-        val coverTop = frameCover[0]
-        val coverBottom = frameCover[1]
-        var top = topDp * density
-        var bottom = bottomDp * density
-        if (!coverTop.isNaN() && coverTop > 0f && (height.isNaN() || coverTop < height)) top = coverTop + margin * density
-        if (!coverBottom.isNaN() && !height.isNaN() && coverBottom > 0f && coverBottom < height) {
-            bottom = height - coverBottom + margin * density
-        }
-        // The floating "centre on me" button stands above the bottom cover (#165): what is framed stays clear of it.
-        if (MapEdges.locateShown) bottom += LOCATE_FRAME_ROOM_DP * density
-        // What is left must still show something; else the room as designed.
-        if (!height.isNaN() && height - top - bottom < 120f * density) {
-            top = topDp * density
-            bottom = bottomDp * density
-        }
-        return top.roundToInt() to bottom.roundToInt()
-    }
+    // The floating "centre on me" button stands above the bottom cover (#165): what is framed stays clear of it.
+    // rv132: where the room is tight it is won without framing under the blue box (see mapFramePadding).
+    fun framePadding(topDp: Int, bottomDp: Int, margin: Float = 20f, bottomCover: Float = frameCover[1]): Pair<Int, Int> =
+        mapFramePadding(mapCover[1], frameCover[0], bottomCover, topDp, bottomDp, margin, if (MapEdges.locateShown) LOCATE_FRAME_ROOM_DP.toFloat() else 0f, density)
 
     // Moves the map so the points fit between the cards on top and at the bottom.
-    fun fitCamera(points: List<Pair<Double, Double>>, topDp: Int, bottomDp: Int) {
+    // rv137: [bottomCover] where the sheet will rest; with [easeMillis] eased in that time (the
+    // sheet of a line course going away or coming back), not flown.
+    fun fitCamera(points: List<Pair<Double, Double>>, topDp: Int, bottomDp: Int, bottomCover: Float = frameCover[1], easeMillis: Int = 0) {
         val readyMap = map ?: return
         if (points.size < 2) return
         try {
             val bounds = LatLngBounds.Builder()
             points.forEach { bounds.include(LatLng(it.first, it.second)) }
             val side = (40 * density).roundToInt()
-            val (top, bottom) = framePadding(topDp, bottomDp)
+            val (top, bottom) = framePadding(topDp, bottomDp, bottomCover = bottomCover)
             // A panel at the side of the map (landscape) keeps the points to its right.
             val panel = frameCover[2]
             val start = if (!panel.isNaN() && panel > 0f) (panel + 20f * density).roundToInt() else side
-            readyMap.animateCameraScaled(
-                CameraUpdateFactory.newLatLngBounds(bounds.build(), start, top, side, bottom),
-            )
+            val update = CameraUpdateFactory.newLatLngBounds(bounds.build(), start, top, side, bottom)
+            if (easeMillis > 0) readyMap.easeCameraScaled(update, easeMillis) else readyMap.animateCameraScaled(update)
         } catch (e: Exception) {
             // Points without a real extent: leave the map where it is.
+        }
+    }
+
+    // rv103: the sheet of a line course put away or brought back (walkthrough 30: the line stayed in
+    // the upper half): framed anew in the room it leaves once it settled, unless the map was moved
+    // by hand or follows a vehicle (CourseFollow frames that one itself).
+    fun refitCourse(request: CourseRequest) {
+        if (courseCamera.held || request.fromVehicle || !courseFrame.courseFit[0]) return
+        val shown = course?.takeIf { it.tripId == request.tripId } ?: return
+        // rv137: where the sheet will rest is known as it starts to move: framed at once, eased
+        // in step with it; only where that is not known, once it settled (as before).
+        val rest = CourseSheetRest.top
+        scope.launch {
+            if (rest.isNaN()) delay(COURSE_SHEET_SETTLE_MILLIS)
+            // rv103 review: not once the course was closed or another one opened meanwhile.
+            if (!courseCamera.held && courseRequest?.tripId == request.tripId) {
+                fitCamera(shown.path.ifEmpty { shown.stops.mapNotNull { it.place?.position } }, topDp = 130, bottomDp = 360, bottomCover = if (rest.isNaN()) frameCover[1] else rest, easeMillis = if (rest.isNaN()) 0 else COURSE_SHEET_MILLIS)
+            }
         }
     }
 
@@ -2710,9 +3307,12 @@ fun AppRoot() {
                 points.forEach { bounds.include(LatLng(it.first, it.second)) }
                 val side = (48 * density).roundToInt()
                 val (top, bottom) = framePadding(230, 340, margin = 28f)
+                // A panel at the side of the map (landscape) keeps the trip to its right, as fitCamera does.
+                val panel = frameCover[2]
+                val start = if (!panel.isNaN() && panel > 0f) (panel + 20f * density).roundToInt() else side
                 val fitted = readyMap.getCameraForLatLngBounds(
                     bounds.build(),
-                    intArrayOf(side, top, side, bottom),
+                    intArrayOf(start, top, side, bottom),
                 ) ?: return
                 // A frame worked out for no room has no zoom (NaN): the map stays where it is (#284).
                 if (!fitted.zoom.isFinite()) return
@@ -2839,6 +3439,8 @@ fun AppRoot() {
         companion = journey
         companionOpen = true
         followInBackground()
+        // Learnt by the automatic widget as a habit (see RouteUseLog).
+        RouteUseLog.record(context, journey.legs.firstOrNull()?.fromPlace, journey.legs.lastOrNull()?.toPlace, patternLines(journey))
     }
 
     fun closeConnections() {
@@ -2853,6 +3455,7 @@ fun AppRoot() {
         offerState.tightAsked.clear()
         offerState.feederJob?.cancel()
         offerState.feederAsked.clear()
+        offerState.forgetMiss()
         offerState.transferOffers.clear()
         adaptedFrom.clear()
         paging.loadingLater = false
@@ -2865,6 +3468,8 @@ fun AppRoot() {
         journeysError = null
         paging.earlierRefs = emptyMap()
         paging.laterRefs = emptyMap()
+        paging.searched = false
+        paging.seeded = null
         journeyLevels = emptyMap()
         foundLevels = emptyMap()
         destination = null
@@ -2885,6 +3490,7 @@ fun AppRoot() {
     fun forgetJourneyExtras() {
         offerState.tightAsked.clear()
         offerState.feederAsked.clear()
+        offerState.forgetMiss()
         offerState.transferOffers.clear()
         adaptedFrom.clear()
     }
@@ -2894,7 +3500,7 @@ fun AppRoot() {
     // pick and a message stay until the answer is there, and a failure only shows where no
     // journey is left to show.
     fun searchJourneys(keepView: Boolean = false, quiet: Boolean = false) {
-        val from = origin ?: selectedStop ?: return
+        val from = origin ?: shownStartStop ?: return
         val to = destination ?: return
         searchJob?.cancel()
         paging.laterJob?.cancel()
@@ -2921,6 +3527,8 @@ fun AppRoot() {
             val pair = SavedRoute(from.copy(distanceMeters = null), to.copy(distanceMeters = null))
             recentRoutes = (listOf(pair) + recentRoutes.filter { it.id != pair.id }).take(MAX_RECENT_ROUTES)
             prefs.saveRecentRoutes(recentRoutes)
+            // A search from where the user is, for now, is a use the automatic widget learns from.
+            if (journeyTime == null && (origin == null || origin?.id == CURRENT_LOCATION_ID)) RouteUseLog.record(context, from, to, emptyList())
             journeysError = null
             journeysStale = false
             journeyLevels = emptyMap()
@@ -2928,37 +3536,78 @@ fun AppRoot() {
             comfortOverride = null
             ViaDayNotice.clear()
             journeysLoading = true
+            // rv79 review: a pull to refresh of the search before does not show its circle while this one's levels come.
+            journeysAsked = false
             paging.earlierRefs = emptyMap()
             paging.laterRefs = emptyMap()
+            paging.seeded = null
         }
         journeysRefreshing = quiet
         val time = journeyTime
         val levels = searchLevels()
         val askedVia = via
+        if (!quiet) offerState.newSearch(from.id, to.id, time, options, askedVia)
         searchJob = scope.launch {
-            val pages = fetchLevels(levels) { level ->
+            val fetchOne: suspend (TransferComfort) -> JourneyPage = { level ->
                 source.journeys(
                     from = from,
                     to = to,
                     options = options.copy(comfort = level, via = askedVia),
-                    departure = time?.takeIf { !it.arrival }?.time,
+                    departure = if (time == null) io.github.jnbp.nextstop.data.hurrySearchStart(java.time.OffsetDateTime.now(), hurryEarlierNow(prefs)) else time.time.takeIf { !time.arrival },
                     arrival = time?.takeIf { it.arrival }?.time,
                 )
             }
+            // rv79: a new search shows the journeys of the chosen level as soon as they are there and
+            // merges those of the other levels in as they come (see fetchAsTheyCome); a refresh
+            // still replaces the list in one go, so what is shown does not thin out for a moment.
+            var shownEarly = false
+            val pages = if (quiet) {
+                fetchLevels(levels, fetchOne)
+            } else {
+                levelPagesAsTheyCome(levels, options.comfort, fetchOne) { batch, first ->
+                    if (first) {
+                        foundLevels = withFoundLevels(emptyMap(), batch)
+                        journeys = mergedOffMain(emptyList(), foundLevels, batch)
+                        journeysLoading = false
+                        journeysRefreshing = true
+                        shownEarly = true
+                    } else {
+                        val base = journeys.orEmpty()
+                        val nextLevels = withFoundLevels(foundLevels, batch)
+                        val merged = mergedOffMain(base, nextLevels, batch)
+                        foundLevels = nextLevels
+                        journeys = if (journeys === base) merged else withFound(mergeSearchPages(journeys.orEmpty(), batch.flatMap { it.page!!.journeys }, OffsetDateTime.now()), nextLevels)
+                    }
+                    journeyLevels = levelsOf(journeys)
+                    paging.earlierRefs = paging.earlierRefs + batch.mapNotNull { part -> part.page!!.earlierRef?.let { part.level to it } }
+                    paging.laterRefs = paging.laterRefs + batch.mapNotNull { part -> part.page!!.laterRef?.let { part.level to it } }
+                }
+            }
             val found = pages.filter { it.page != null }
             if (found.isNotEmpty()) {
+                // r47 review: merged and rated off the main thread (the first rating of a search read
+                // the change walks and rated every journey there), before anything of the answer shows.
+                val answerLevels = if (shownEarly) foundLevels else withFoundLevels(emptyMap(), found)
+                val answer = if (shownEarly) journeys.orEmpty() else mergedOffMain(emptyList(), answerLevels, found)
                 // An answer clears the message of a search that failed before, whichever way it was asked again.
                 journeysError = null
                 journeysStale = false
                 if (quiet) forgetJourneyExtras()
-                foundLevels = withFoundLevels(emptyMap(), found)
-                journeys = withFound(mergeSearchPages(emptyList(), found.flatMap { it.page!!.journeys }, OffsetDateTime.now()), foundLevels)
+                if (quiet && journeysAsked) offerState.userRefresh++
+                foundLevels = answerLevels
+                // rv104: a refresh keeps the notices it leaves out of the rides shown (see withKnownNotices).
+                journeys = (if (quiet) io.github.jnbp.nextstop.data.withKnownNotices(answer, journeys.orEmpty()) else answer).let { list ->
+                    // rv157: the trip the view was opened with stays in it, as the picked copy.
+                    paging.seeded?.let { kept -> withFound(withSeeded(list, kept, OffsetDateTime.now()), answerLevels) } ?: list
+                }
+                paging.searched = true
                 journeyLevels = levelsOf(journeys)
                 // Through a place on the way with nothing soon: the list says so (#35a).
                 ViaDayNotice.note(askedVia, time?.time, time?.arrival == true, journeys)
-                LiveFreshness.mark(LiveSource.Journeys)
-                paging.earlierRefs = found.mapNotNull { part -> part.page!!.earlierRef?.let { part.level to it } }.toMap()
-                paging.laterRefs = found.mapNotNull { part -> part.page!!.laterRef?.let { part.level to it } }.toMap()
+                LiveFreshness.mark(LiveSource.Journeys, io.github.jnbp.nextstop.data.journeysCarryRealtime(answer))
+                // rv79 review: shown early, the references came with each level and moved on with any page loaded since.
+                paging.earlierRefs = searchEndRefs(shownEarly, paging.earlierRefs, found.map { part -> part.level to part.page!!.earlierRef })
+                paging.laterRefs = searchEndRefs(shownEarly, paging.laterRefs, found.map { part -> part.level to part.page!!.laterRef })
             } else {
                 // The provider found no journey at all, e.g. to a place away from any way it knows:
                 // that is an empty list with its own message, not a failed request.
@@ -2966,7 +3615,8 @@ fun AppRoot() {
                 if (failure == null) {
                     journeysError = null
                     journeysStale = false
-                    journeys = emptyList()
+                    journeys = paging.seeded?.let { listOf(it) } ?: emptyList()
+                    paging.searched = true
                 } else if (!quiet || journeys.isNullOrEmpty()) {
                     // A refresh that fails keeps the journeys it was asked over; with none to show it says why.
                     journeysError = errorText(context, failure)
@@ -3000,15 +3650,38 @@ fun AppRoot() {
         return searchJob
     }
 
-    fun loadLater() {
-        val from = origin ?: selectedStop ?: return
-        val to = destination ?: return
-        if (paging.loadingLater) return
+    // A page of earlier or later journeys [found] merged into those shown, off the main thread
+    // (see mergedOffMain); merged anew here should they have changed meanwhile (fresh live
+    // times, journeys made in the app). The ids shown before, for what the page added.
+    suspend fun pageMerged(found: List<LevelPage>): List<String> {
+        val base = journeys.orEmpty()
+        val baseLevels = foundLevels
+        val nextLevels = withFoundLevels(baseLevels, found)
+        val merged = mergedOffMain(base, nextLevels, found)
+        val current = journeys.orEmpty()
+        val unchanged = current === base && foundLevels === baseLevels
+        foundLevels = if (unchanged) nextLevels else withFoundLevels(foundLevels, found)
+        journeys = if (unchanged) merged else withFound(ChartPerf.time(ChartPerfPart.Merge) { mergeSearchPages(current, found.flatMap { it.page!!.journeys }, OffsetDateTime.now()) }, foundLevels)
+        journeyLevels = levelsOf(journeys)
+        return current.map { it.id }
+    }
+
+    // True where a result of the page will come (a load started or on its way, or the end
+    // said); false where nothing was asked, so the chart forgets the ask (see edgeFollowUp).
+    fun loadLater(): Boolean {
+        val from = origin ?: shownStartStop ?: return false
+        val to = destination ?: return false
+        if (paging.loadingLater) return true
         val references = paging.laterRefs
         // Nothing left to ask for: the chart says so at its edge instead of doing nothing.
         if (references.isEmpty()) {
+            if (refLessEdge(paging.searched) == RefLessEdge.Search) {
+                // rv157: no search answered for what is shown yet: ask it instead of saying the end.
+                refreshJourneys(false)
+                return false
+            }
             paging.laterResult = paging.result(PageOutcome.End)
-            return
+            return true
         }
         paging.loadingLater = true
         val gen = ++paging.laterGen
@@ -3021,10 +3694,7 @@ fun AppRoot() {
                 val found = pages.filter { it.page != null }
                 var added = 0
                 if (found.isNotEmpty()) {
-                    val before = journeys.orEmpty().map { it.id }
-                    foundLevels = withFoundLevels(foundLevels, found)
-                    journeys = withFound(mergeSearchPages(journeys.orEmpty(), found.flatMap { it.page!!.journeys }, OffsetDateTime.now()), foundLevels)
-                    journeyLevels = levelsOf(journeys)
+                    val before = pageMerged(found)
                     added = addedCount(before, journeys.orEmpty().map { it.id })
                     paging.laterRefs = paging.laterRefs - found.map { it.level }.toSet() +
                         found.mapNotNull { part -> part.page!!.laterRef?.let { part.level to it } }
@@ -3035,16 +3705,24 @@ fun AppRoot() {
                 if (paging.laterGen == gen) paging.loadingLater = false
             }
         }
+        return true
     }
 
-    fun loadEarlier() {
-        val from = origin ?: selectedStop ?: return
-        val to = destination ?: return
-        if (paging.loadingEarlier) return
+    // True where a result of the page will come (a load started or on its way, or the end
+    // said); false where nothing was asked, so the chart forgets the ask (see edgeFollowUp).
+    fun loadEarlier(): Boolean {
+        val from = origin ?: shownStartStop ?: return false
+        val to = destination ?: return false
+        if (paging.loadingEarlier) return true
         val references = paging.earlierRefs
         if (references.isEmpty()) {
+            if (refLessEdge(paging.searched) == RefLessEdge.Search) {
+                // rv157: no search answered for what is shown yet: ask it instead of saying the end.
+                refreshJourneys(false)
+                return false
+            }
             paging.earlierResult = paging.result(PageOutcome.End)
-            return
+            return true
         }
         paging.loadingEarlier = true
         val gen = ++paging.earlierGen
@@ -3056,11 +3734,8 @@ fun AppRoot() {
                 val found = pages.filter { it.page != null }
                 var added = 0
                 if (found.isNotEmpty()) {
-                    val before = journeys.orEmpty().map { it.id }
-                    foundLevels = withFoundLevels(foundLevels, found)
                     // The journeys shown win over the same ones on the new page (see mergeSearchPages).
-                    journeys = withFound(mergeSearchPages(journeys.orEmpty(), found.flatMap { it.page!!.journeys }, OffsetDateTime.now()), foundLevels)
-                    journeyLevels = levelsOf(journeys)
+                    val before = pageMerged(found)
                     added = addedCount(before, journeys.orEmpty().map { it.id })
                     paging.earlierRefs = paging.earlierRefs - found.map { it.level }.toSet() +
                         found.mapNotNull { part -> part.page!!.earlierRef?.let { part.level to it } }
@@ -3070,6 +3745,7 @@ fun AppRoot() {
                 if (paging.earlierGen == gen) paging.loadingEarlier = false
             }
         }
+        return true
     }
 
     // Puts fresh live data in the place of a loaded journey. The ways are not loaded again,
@@ -3078,19 +3754,22 @@ fun AppRoot() {
     // A pick follows its journey should the id have changed. False when nothing was replaced.
     fun replaceJourney(old: Journey, fresh: Journey): Boolean {
         val list = journeys ?: return false
-        if (fresh.legs.size != old.legs.size || list.none { it.id == old.id }) return false
-        val updated = Journey(
-            legs = fresh.legs.mapIndexed { index, leg ->
-                val known = old.legs[index]
-                WalkAccess.keptWay(leg, known).copy(stopovers = leg.stopovers.ifEmpty { known.stopovers })
+        // r64: the journey as it is now, not as [old] was when the request left: stops loaded meanwhile stay.
+        val current = list.firstOrNull { it.id == old.id }
+        if (fresh.legs.size != old.legs.size || current == null) return false
+        // rv104: a fresh answer that leaves out notices known for a ride keeps them (see withKnownNotices).
+        val updated = io.github.jnbp.nextstop.data.withKnownNotices(Journey(
+            legs = WalkAccess.keptWays(fresh.legs, old.legs).mapIndexed { index, leg ->
+                leg.copy(stopovers = leg.stopovers.ifEmpty { keptStopovers(current, old, index, leg) })
             },
             refreshToken = fresh.refreshToken ?: old.refreshToken,
             split = old.split,
             via = old.via,
             foundLevel = old.foundLevel,
+            userSwap = old.userSwap,
             // The other change points it offers stay on offer.
             altChanges = old.altChanges,
-        )
+        ), current)
         if (updated.id != old.id && list.any { it.id == updated.id }) return false
         // New live times can move it past its neighbours: the list keeps its order (see searchOrder),
         // and the views glide the journey to its new place.
@@ -3099,6 +3778,7 @@ fun AppRoot() {
         journeys = shareLiveTimes(list.map { if (it.id == old.id) updated else it }, fresher = listOf(updated)).sortedWith(searchOrder)
         // The category of the journey follows it too.
         journeyLevels = levelsOf(journeys)
+        if (connectionsState.autoPick == old.id) connectionsState.autoPick = updated.id
         if (connectionsState.selectedId == old.id) connectionsState.selectedId = updated.id
         // The way back from a swapped connection follows its journey too.
         if (updated.id != old.id) adaptedFrom.remove(old.id)?.let { adaptedFrom[updated.id] = it }
@@ -3109,20 +3789,28 @@ fun AppRoot() {
     // are fetched when the user unfolds a ride. A request that is on its way is not sent a
     // second time.
     fun loadStops(journey: Journey) {
+        // rv64: rides answered a few minutes ago take their stops from memory, without a request.
+        RideStopsFetch.remembered(journey)?.let { if (replaceJourney(journey, it) && !rideStopsMissing(it.legs)) return }
         if (!journey.refreshable) {
             stopsFailedId = journey.id
+            RideStopsFetch.failed(journey)
             return
         }
         if (!stopsLoading.add(journey.id)) return
         stopsFailedId = null
+        RideStopsFetch.pending(journey)
         scope.launch {
             try {
                 val fresh = source.refreshed(journey, stopovers = true, polylines = false)
                 if (fresh == null || !replaceJourney(journey, fresh)) stopsFailedId = journey.id
+                if (fresh != null) System.currentTimeMillis().let { at -> refreshedAt[journey.id] = at; refreshedAt[fresh.id] = at }
+                if (fresh != null && stopsFailedId != journey.id) RideStopsFetch.answered(journey, fresh) else RideStopsFetch.failed(journey)
             } catch (e: CancellationException) {
+                RideStopsFetch.failed(journey)
                 throw e
             } catch (e: Exception) {
                 stopsFailedId = journey.id
+                RideStopsFetch.failed(journey)
             } finally {
                 stopsLoading.remove(journey.id)
             }
@@ -3159,14 +3847,12 @@ fun AppRoot() {
         }
     }
 
-    fun currentPlace(position: Pair<Double, Double>): Stop = Stop(
-        id = CURRENT_LOCATION_ID,
-        name = currentLocationName,
-        latitude = position.first,
-        longitude = position.second,
-        distanceMeters = null,
-        kind = PlaceKind.Address,
-    )
+    fun currentPlace(position: Pair<Double, Double>): Stop = currentLocationStop(currentLocationName, position)
+
+    // "Aktueller Standort" as the start of the app (see startFromNow): once a position is known.
+    LaunchedEffect(startFromShown) {
+        if (startFromShown == StartFromNow.CurrentLocation && origin == null) origin = currentPlace(center)
+    }
 
     // Takes a position of the device as the place of the user. Only a position that a data
     // source in use covers counts: outside of them the app stays at the fallback and says so. True when
@@ -3297,7 +3983,7 @@ fun AppRoot() {
     fun switchRest(option: Journey) {
         val followed = companion ?: return
         val offer = alternatives ?: return
-        companion = spliceJourney(followed, offer.keepLegs, option)
+        companion = spliceJourney(followed, offer.keepLegs, option).copy(userSwap = true)
     }
 
     // The place on the way a new destination keeps: with "go on to" the old destination.
@@ -3369,13 +4055,13 @@ fun AppRoot() {
     // per change that has none yet, or with [again] per change: fresh live data can make
     // another departure the one to catch. What was loaded before stays on show until the
     // answer is there. Asking for another journey ends what is still on its way.
-    fun loadTransferOffers(journey: Journey, again: Boolean) {
-        if (!appStarted) return
-        val to = journey.legs.last().toPlace ?: return
+    fun loadTransferOffers(journey: Journey, again: Boolean): Job? {
+        if (!appStarted) return null
+        val to = journey.legs.last().toPlace ?: return null
         val missing = journeyChanges(journey).filter { again || offerKey(journey.id, it.keepLegs) !in offerState.transferOffers }
         offerState.offersJob?.cancel()
-        if (missing.isEmpty()) return
-        offerState.offersJob = scope.launch {
+        if (missing.isEmpty()) return null
+        return scope.launch {
             for (change in missing) {
                 try {
                     val page = source.journeys(
@@ -3398,6 +4084,7 @@ fun AppRoot() {
                         options = page.journeys.distinctBy { it.id }.sortedBy { it.departure },
                         current = Journey(legs = journey.legs.drop(change.keepLegs)),
                     )
+                    OfferReload.answered(offerKey(journey.id, change.keepLegs))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -3405,7 +4092,7 @@ fun AppRoot() {
                 }
                 delay(JOURNEY_REFRESH_PAUSE_MILLIS)
             }
-        }
+        }.also { offerState.offersJob = it }
     }
 
     // The journeys of the chosen level that no search of the provider returns: the provider
@@ -3434,6 +4121,8 @@ fun AppRoot() {
                             results = OFFER_RESULTS,
                             departure = offerStart(request.arriving),
                         )
+                        // Kept for the fallbacks of the changes there (r44, see MissFallback.kt).
+                        offerState.tightPages[request.key] = page.journeys
                         val added = request.journeys.flatMap { (journey, legs) -> tighterAlternatives(journey, legs, page.journeys) }
                         val current = journeys
                         if (current != null && added.isNotEmpty()) {
@@ -3459,6 +4148,10 @@ fun AppRoot() {
         if (journeys != null && shownComfort.ordinal >= TransferComfort.Risky.ordinal) loadTighterJourneys()
     }
 
+    // r44: the departures boards of the changes of the columns shown at Knapp and Sprint (see MissBoardsEffect).
+    MissBoardsEffect(offerState, source, scope, appStarted, listsShown, visibleSelection.shown, visibleSelection.level ?: shownComfort, chartFoldSameWays)
+    RepairJourneysEffect(offerState, source, scope, appStarted, journeys, destination, options, { journeys }) { merged -> journeys = merged; journeyLevels = levelsOf(merged) }
+
     // #272: long-distance trains that only their local feeder (or last mile) makes tighter than
     // the chosen level get the same trains with a feeder at that level: an arrive-by search to
     // the station of the first train, or a search from the station of the last one (see
@@ -3467,7 +4160,7 @@ fun AppRoot() {
     // join the list in place, and the tighter original stays for the tighter levels.
     fun loadFeederJourneys() {
         if (!appStarted || offerState.feederJob?.isActive == true) return
-        val from = origin ?: selectedStop ?: return
+        val from = origin ?: shownStartStop ?: return
         val to = destination ?: return
         offerState.feederJob = scope.launch {
             while (true) {
@@ -3512,20 +4205,25 @@ fun AppRoot() {
 
     // Swaps the rest of a journey of the open search, from one of its changes on, for another
     // connecting departure. The journey it was is kept, so the swap can be taken back.
-    fun adaptJourney(journey: Journey, keepLegs: Int, option: Journey) {
+    fun adaptJourney(shownJourney: Journey, keepLegs: Int, option: Journey) {
         val list = journeys ?: return
-        if (list.none { it.id == journey.id }) return
+        // rv96: the list may hold this journey under another id by now (its live times moved, it
+        // was loaded again): its own copy is changed; where it holds none, the chosen way is added.
+        val inList = adaptBase(list, shownJourney)
+        val journey = inList ?: shownJourney
         // The same rides changed at another stop: that variant as a whole (see switchToAltChange).
         val switching = keepLegs == ALT_CHANGE_SWITCH
-        val changed = if (switching) option else spliceJourney(journey, keepLegs, option)
+        // The user's own choice (r44): no rule of the selection hides it (see Journey.userSwap).
+        val changed = (if (switching) option else spliceJourney(journey, keepLegs, option)).copy(userSwap = true)
         if (changed.id == journey.id) return
-        if (list.any { it.id == changed.id }) {
-            // The search found this very journey as well: it is picked instead of being made twice.
-            connectionsState.selectedId = changed.id
+        adaptBase(list, changed)?.let { same ->
+            // The search found this very journey as well (rv96 review: also under another id, its
+            // live times moved): it is picked instead of being made twice.
+            connectionsState.selectedId = same.id
             return
         }
         // Another rest arrives at another time, which can change its place among equal departures.
-        journeys = list.map { if (it.id == journey.id) changed else it }.sortedWith(searchOrder)
+        journeys = withAdapted(list, inList?.id, changed, searchOrder)
         journeyLevels = levelsOf(journeys)
         if (!switching) {
             adaptedFrom[changed.id] = adaptedFrom.remove(journey.id) ?: journey
@@ -3633,6 +4331,7 @@ fun AppRoot() {
         pinned = null
         viewHeld = true
         stopMarked = true
+        handMarkedStop = selectedStopId
         tab = Tab.Map
         val position = stop.position ?: return
         map?.animateCameraScaled(CameraUpdateFactory.newLatLngZoom(LatLng(position.first, position.second), STOP_ZOOM))
@@ -3686,7 +4385,8 @@ fun AppRoot() {
     // [own] is given only while the map follows the traveller on the walk (see walkFollowsOwn, #276).
     fun frameWalk(focus: WalkFocus, own: Pair<Double, Double>?) {
         val readyMap = map ?: return
-        val points = (walkWay(focus.walk) + listOfNotNull(own)).distinct()
+        // The way as its small map drew it (see focusWay): all of it in view, the platforms at both ends.
+        val points = (focusWay(focus).points.ifEmpty { walkWay(focus.walk) } + listOfNotNull(own)).distinct()
         if (points.isEmpty()) return
         try {
             val update = if (points.size == 1) {
@@ -3747,11 +4447,13 @@ fun AppRoot() {
             watchedWalk[0] = key
         }
         // Only a real way says where the traveller should be: a straight line is no way to leave.
-        if (FootPaths.status(leg) != FootWay.Real) {
+        // A change through a station is watched along its measured way (see watchedWalkWay).
+        val watched = watchedWalkWay(leg, (focus?.journey ?: followed)?.legs)
+        if (watched == null) {
             FootPaths.wantWalk(leg)
             return
         }
-        val way = FootPaths.pathFor(leg).let { if (it.lastOrNull() == target) it else it + target }
+        val way = watched.let { if (it.lastOrNull() == target) it else it + target }
         val position = location.latitude to location.longitude
         val accuracy = if (location.hasAccuracy()) location.accuracy else null
         val off = offRoute.update(way, position, accuracy, location.elapsedRealtimeNanos / 1_000_000L)
@@ -3788,7 +4490,7 @@ fun AppRoot() {
 
     // On the start page: the start becomes the destination, and the app asks for a new start.
     fun swapOnStart() {
-        val start = origin ?: selectedStop ?: return
+        val start = origin ?: shownStartStop ?: return
         destination = start
         searchMode = SearchMode.Origin
     }
@@ -3807,8 +4509,10 @@ fun AppRoot() {
         val stop = place.copy(distanceMeters = null)
         foundStops = (listOf(stop) + foundStops.filter { it.id != stop.id }).take(8)
         viewHeld = true
+        startChosen = true
         selectedStopId = stop.id
         stopMarked = true
+        handMarkedStop = selectedStopId
         origin = null
         searchMode = null
     }
@@ -3880,6 +4584,11 @@ fun AppRoot() {
         searchMode = null
         // A start at the position of the user that is still awaited runs the search once it is
         // there; so does a start that is not known at all. Never nothing: the user is told.
+        // "Von" left empty at the start (see startFromNow): the start is asked for next.
+        if (!originPending[0] && origin == null && startFromShown == StartFromNow.Empty) {
+            searchMode = SearchMode.Origin
+            return
+        }
         if (originPending[0] || (origin == null && selectedStop == null)) {
             awaitStart()
             return
@@ -3970,7 +4679,7 @@ fun AppRoot() {
     }
 
     fun toggleRoute() {
-        val from = origin ?: selectedStop ?: return
+        val from = origin ?: shownStartStop ?: return
         val to = destination ?: return
         val id = routeId(from, to)
         savedRoutes = if (savedRoutes.any { it.id == id }) {
@@ -3988,7 +4697,7 @@ fun AppRoot() {
 
     // "Remember connection" in the menu of a journey: its places and lines wait for a name.
     fun rememberPattern(journey: Journey) {
-        val from = origin ?: selectedStop ?: return
+        val from = origin ?: shownStartStop ?: return
         val to = destination ?: return
         val lines = patternLines(journey)
         if (lines.isEmpty()) return
@@ -4048,6 +4757,15 @@ fun AppRoot() {
             detailPage = true
         }
         planning = false
+        // rv157: the one trip came without a search, so it has no pages before and after it: a
+        // search around its departure follows at once and keeps it as the picked one.
+        paging.earlierRefs = emptyMap()
+        paging.laterRefs = emptyMap()
+        paging.earlierResult = null
+        paging.laterResult = null
+        paging.searched = false
+        paging.seeded = journey
+        searchJourneys(keepView = true, quiet = true)
     }
 
     // What the cards of planned trips ask (see PlannedTripActions): open one, or "Undo" for
@@ -4066,18 +4784,19 @@ fun AppRoot() {
         }
     }
 
-    // Searches the way to an appointment, to be there by its start. Its place is the one its
-    // location resolves to, as it was found for the tile or found now. When nothing is found,
-    // the tile says so.
+    // Searches the way to an appointment, to be there by its start; once its time to leave
+    // has passed, leaving now (appointmentLate). Its place is the one its location resolves
+    // to, as it was found for the tile or found now. When nothing is found, the tile says so.
     fun openAppointment(appointment: Appointment) {
-        val known = calendarTile.appointmentLeave?.takeIf { it.key == appointment.key }?.place
+        val found = calendarTile.appointmentLeave?.takeIf { it.key == appointment.key }
+        val known = found?.place
         scope.launch {
             val place = known ?: source.resolvePlace(appointment.location)
             if (place == null) {
                 calendarTile.appointmentLeave = AppointmentLeave(appointment.key, startPlace?.id.orEmpty(), null, null)
                 return@launch
             }
-            journeyTime = TimeChoice(appointment.begin, arrival = true)
+            journeyTime = appointmentSearchTime(appointment.begin, found?.leaveAt)
             settingsOpen = false
             tab = Tab.Route
             pickDestination(place.copy(distanceMeters = null))
@@ -4086,9 +4805,11 @@ fun AppRoot() {
 
     fun openFavorite(stop: Stop) {
         viewHeld = true
+        startChosen = true
         if (stops.none { it.id == stop.id }) stops = listOf(stop) + stops
         selectedStopId = stop.id
         stopMarked = true
+        handMarkedStop = selectedStopId
         origin = null
         tab = Tab.Departures
     }
@@ -4097,6 +4818,7 @@ fun AppRoot() {
     fun openStopGroup(group: StopGroup) {
         val first = group.stops.firstOrNull() ?: return
         viewHeld = true
+        startChosen = true
         if (stops.none { it.id == first.id }) stops = listOf(first) + stops
         // The stops chosen together, not all stops nearby.
         if (nearbyOn) {
@@ -4107,6 +4829,7 @@ fun AppRoot() {
         extraStops = group.stops.drop(1)
         extraAnchor = first.id
         stopMarked = true
+        handMarkedStop = selectedStopId
         origin = null
         tab = Tab.Departures
     }
@@ -4209,36 +4932,15 @@ fun AppRoot() {
     // A stop picked by hand stays the selected one, wherever the user goes from here.
     fun selectStop(stopId: String) {
         viewHeld = true
+        startChosen = true
         // Only one card on the map: the stop's card replaces a place's (a search result, a pin).
         pinned = null
         selectedStopId = stopId
         stopMarked = true
+        handMarkedStop = selectedStopId
         origin = null
     }
 
-    // A place found by the search of the map tab: a stop is selected and marked with its stop
-    // positions and its card, as a tapped stop sign is; any other place is pinned with the card
-    // of a place. The map goes there either way.
-    fun pickMapPlace(place: Stop) {
-        searchMode = null
-        val found = place.copy(distanceMeters = null)
-        val position = found.position
-        mapSearchPick = found
-        viewHeld = true
-        if (found.kind == PlaceKind.Stop) {
-            pinned = null
-            // Kept with the stops found by name, so it stays selected wherever the map loads stops.
-            foundStops = (listOf(found) + foundStops.filter { it.id != found.id }).take(8)
-            selectStop(found.id)
-        } else if (position != null) {
-            pinnedPoi = found.name
-            pinned = position
-            stopMarked = false
-        }
-        if (position != null) {
-            map?.animateCameraScaled(CameraUpdateFactory.newLatLngZoom(LatLng(position.first, position.second), STOP_ZOOM))
-        }
-    }
 
     // The own position for a pick on the map (#205): the device's, else the last place known; null without any.
     fun pickOwn(): Pair<Double, Double>? = (ownLocation ?: devicePosition) ?: center.takeIf { !usingFallback }
@@ -4366,14 +5068,40 @@ fun AppRoot() {
         }
     }
 
+    // A place found by the search of the map tab: a stop is selected and marked with its stop
+    // positions and its card, as a tapped stop sign is; any other place is pinned with the card
+    // of a place. The map goes there either way.
+    fun pickMapPlace(place: Stop) {
+        searchMode = null
+        val found = place.copy(distanceMeters = null)
+        val position = found.position
+        mapSearchPick = found
+        viewHeld = true
+        if (found.kind == PlaceKind.Stop) {
+            pinned = null
+            // Kept with the stops found by name, so it stays selected wherever the map loads stops.
+            foundStops = (listOf(found) + foundStops.filter { it.id != found.id }).take(8)
+            selectStop(found.id)
+        } else if (position != null) {
+            pinnedPoi = found.name
+            pinned = position
+            stopMarked = false
+        }
+        // rv114: into the middle of the free map above the card that opens, as a tapped stop (the
+        // name of the station was hidden under its card).
+        focusTapped(position)
+    }
+
     // Shows a stop of a journey under Departures or on the map. The start of an open search
     // is pinned first: it would otherwise follow the stop that gets selected here.
     fun showStop(place: Stop, target: Tab) {
         if (origin == null) origin = selectedStop
         viewHeld = true
+        startChosen = true
         if (stops.none { it.id == place.id }) stops = listOf(place.copy(distanceMeters = null)) + stops
         selectedStopId = place.id
         stopMarked = true
+        handMarkedStop = selectedStopId
         settingsOpen = false
         tab = target
         val position = place.position
@@ -4429,6 +5157,7 @@ fun AppRoot() {
                 searchMode = null
                 showStop(place, Tab.Map)
             }
+            StopAction.GoogleMaps -> openStopInGoogleMaps(context, place)
             StopAction.Pin -> AppShortcuts.pinStop(context, place)
             StopAction.Favorite -> toggleFavoriteStop(place)
         }
@@ -4443,84 +5172,6 @@ fun AppRoot() {
     // zoom, and which known ones stay, see loadMapVehicles.
     val vehiclesWanted = mapInView && mapVehiclesWanted(BatterySaver.mapVehicles(Appearance.mapVehicles), vehiclesClose)
     val seenVehicles = remember { SeenVehicles() }
-    LaunchedEffect(map, vehiclesWanted, mapCenter, tier) {
-        val readyMap = map
-        if (readyMap == null || !vehiclesWanted) {
-            // Kept in memory for a moment (a course opened and closed, the app left briefly):
-            // back here, the same place shows them at once (see VehicleSnapshots).
-            keepMapVehicles(mapCenter, tier, vehicles, vehiclesSince)
-            vehicles = emptyList()
-            return@LaunchedEffect
-        }
-        // At once, before any answer (#74): the recent vehicles kept for this part of the map at
-        // any zoom (back from a course, back in the app, zoomed out again), and of those shown
-        // only the ones in view (zoomed in); they glide along their paths, fresh ones replace them.
-        vehiclesAtOnce(readyMap, tier, vehicles, seenVehicles)?.let { (atOnce, keptSince) ->
-            if (atOnce !== vehicles) {
-                if (vehicles.isEmpty() && keptSince != null) vehiclesSince = keptSince
-                vehicles = atOnce
-            }
-        }
-        // Wait until the map rests, so a series of moves costs one request, not many.
-        delay(600)
-        while (true) {
-            try {
-                val loaded = loadMapVehicles(source, readyMap, tier, vehicles, seenVehicles)
-                // Zoomed out beyond the dots nothing is asked for: the last vehicles stay, so
-                // zooming back in finds them at once instead of a map that fills up again.
-                if (loaded != null) {
-                    vehicles = loaded
-                    vehiclesSince = SystemClock.uptimeMillis()
-                    keepMapVehicles(mapCenter, tier, loaded, vehiclesSince)
-                    if (loaded.size >= MAX_VEHICLES) DiagLog.d(PERF_LOG_TAG) { "${loaded.size} vehicles at tier $tier" }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Vehicles are an extra: keep the last ones and try again.
-            }
-            delay(BatterySaver.pace(15_000))
-        }
-    }
-
-    // The companion shows the whole way of its journey and keeps it fresh. The first
-    // request comes at once: it brings the stops on the way of every ride, which the
-    // search left out; an answer without them keeps the ones known.
-    // While the trip service runs, it does this for the app, also with the screen off.
-    // The watch gets the trip from the trip service. Where that does not run (notifications of
-    // the phone off, or refused), the app mirrors it itself while it lives, so the watch still
-    // shows the trip and can open its companion; the service takes over as soon as it runs.
-    LaunchedEffect(tripServiceRunning) {
-        if (tripServiceRunning) return@LaunchedEffect
-        PhoneBridge.mirrorTrip(context, endWithNone = false)
-    }
-    LaunchedEffect(companion?.id, tripServiceRunning) {
-        if (tripServiceRunning) return@LaunchedEffect
-        val followed = companion ?: return@LaunchedEffect
-        if (!followed.refreshable) return@LaunchedEffect
-        // Back to the preferred provider, should the trip run on a stand-in (#185).
-        val probe = io.github.jnbp.nextstop.data.ReturnProbe(System.currentTimeMillis())
-        while (true) {
-            try {
-                // After a switch on the way each half is loaded by its own handle.
-                val known = companion ?: followed
-                val fresh = source.followedFresh(known, probe)
-                // A trip that ended or changed in the meantime stays as it is now.
-                // The same planned times as the service keeps (see withKnownPlannedTimes): a stable id.
-                if (fresh != null && TripState.journey.compareAndSet(known, followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()))) {
-                    LiveFreshness.mark(LiveSource.Trip)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Keep the last known times and try again.
-            }
-            // Sooner when the user asks for fresh times (a tap on the age of the data).
-            // Every 20 s in the last minutes before a departure (see tripRefreshMillis), else every 30 s.
-            LiveFreshness.awaitRefresh(LiveSource.Trip, tripRefreshMillis(companion ?: followed, OffsetDateTime.now(), 30_000))
-        }
-    }
-
     // The vehicles of the trip: the whole trip of every ride that is not over yet, with its
     // way once and its times again and again. The cards show from them how far away a
     // vehicle still is, the map where it is. Only asked for while the companion is in view.
@@ -4545,125 +5196,17 @@ fun AppRoot() {
         }
     }
     val tripRideIds = tripRides.mapNotNull { it.tripId }
-    LaunchedEffect(tripRideIds.joinToString("|")) {
-        // What is known of the vehicles stays while the app or the page is away.
-        if (tripRides.isEmpty()) return@LaunchedEffect
-        while (true) {
-            for (ride in tripRides) {
-                val tripId = ride.tripId ?: continue
-                // A ride joined from two runs (see mergeThroughRuns) follows the later run once
-                // past the junction; it is kept under the handle of the ride all the same.
-                val runId = ride.tripIdAt(OffsetDateTime.now()) ?: tripId
-                try {
-                    val known = tripCourseCache.tripCourses[tripId]?.takeIf { it.tripId == runId }
-                    val fresh = if (known == null) {
-                        val loaded = source.tripCourse(runId)
-                        loaded.copy(path = thinned(loaded.path))
-                    } else {
-                        source.tripStopovers(runId).takeIf { it.isNotEmpty() }?.let { stops ->
-                            // The air hops count by stop: with another number of stops they are found anew (see TripTrack).
-                            val hops = if (stops.size == known.stops.size) {
-                                known.airHops
-                            } else {
-                                io.github.jnbp.nextstop.data.airHops(known.path, stops.map { it.place?.position })
-                            }
-                            // A track lent since (#280) takes the place of the air lines (see withLentTrack).
-                            withLentTrack(known.copy(stops = stops, airHops = hops))
-                        }
-                    }
-                    if (fresh != null) {
-                        tripCourseCache.tripCourses[tripId] = fresh
-                        // The badge of the vehicle names the line as the journey (and so the step,
-                        // "Your M48 comes") does. The trip of the provider names only the line it
-                        // begins as: a vehicle that runs as a night line first and goes on as the
-                        // day line (N18, then M48 from about 4:30) came back as "N18" and was drawn
-                        // so, though it is the very trip of the ride, matched by its handle.
-                        val part = ride.throughRuns.lastOrNull { !OffsetDateTime.now().isBefore(it.departure) }
-                        val rideLine = part?.line ?: ride.line
-                        // Its product and colour too: those of the ride, but for a later part under
-                        // another name, whose colour the ride does not know.
-                        val rideColor = if (part?.lineChanges == true) null else ride.providerColor
-                        val labelled = if (rideLine.isNullOrBlank()) {
-                            fresh
-                        } else {
-                            fresh.copy(
-                                line = rideLine,
-                                product = ride.product.ifEmpty { fresh.product },
-                                providerColor = rideColor ?: fresh.providerColor,
-                                providerTextColor = if (rideColor != null) ride.providerTextColor else fresh.providerTextColor,
-                            )
-                        }
-                        // The run before, once looked for and from then on kept fresh.
-                        val leaves = fresh.stops.firstOrNull()?.let { it.departure ?: it.arrival }
-                        val waiting = leaves != null && OffsetDateTime.now().isBefore(leaves)
-                        val knownFeeder = tripCourseCache.feederCourses[tripId]
-                        if (waiting && knownFeeder != null) {
-                            delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-                            source.tripStopovers(knownFeeder.tripId).takeIf { it.isNotEmpty() }?.let { stops ->
-                                tripCourseCache.feederCourses[tripId] = knownFeeder.copy(stops = stops)
-                            }
-                        } else if (leaves != null && waiting && tripId !in tripCourseCache.feederTried &&
-                            !OffsetDateTime.now().isBefore(leaves.minusMinutes(FEEDER_WINDOW_MINUTES))
-                        ) {
-                            tripCourseCache.feederTried.add(tripId)
-                            delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-                            findFeeder(source, ride, fresh)?.let { tripCourseCache.feederCourses[tripId] = it }
-                        }
-                        val feeder = tripCourseCache.feederCourses[tripId]?.takeIf { waiting }
-                        if (feeder == null) {
-                            tripCourseCache.feederTracks.remove(tripId)
-                            tripCourseCache.tripTracks[tripId] = TripTrack(labelled)
-                        } else {
-                            val feederTrack = TripTrack(feeder)
-                            tripCourseCache.feederTracks[tripId] = feederTrack
-                            // The vehicle stands at the first stop from the moment its run before ends there.
-                            val handover = feederTrack.clock.lastArrival
-                            val departs = StopClock(fresh.stops).firstDeparture
-                            val lead = if (handover != null && departs != null) {
-                                (departs - handover).coerceAtLeast(LEAD_MILLIS)
-                            } else {
-                                LEAD_MILLIS
-                            }
-                            tripCourseCache.tripTracks[tripId] = TripTrack(labelled, lead)
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Without its trip a ride is still shown, only without its vehicle.
-                }
-                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-            }
-            delay(BatterySaver.pace(APPROACH_REFRESH_MILLIS))
-        }
-    }
-
-    // The map of a followed trip frames what matters now: where the traveller is, the stop
-    // of the next step and the vehicle to wait for or ride in. It moves again, gently, when
-    // the step changes, and leaves the map alone once the user moved it by hand, until the
-    // user asks for it again. Opening the trip page starts framing anew.
-    LaunchedEffect(tripView) {
-        if (tripView) {
-            tripFrameHeld = false
-            io.github.jnbp.nextstop.ui.companion.CompanionLayout.mapFocus = CompanionMapFocus.Trip
-        }
-    }
     // Where the traveller is shown (see PositionDot); also the fresh position the overview takes (#166).
     val ownDot = remember { OwnDot() }
+    // Without a position of the device: where the traveller is by the step's times, in the vehicle where it is drawn.
+    val travellerGuess by rememberTravellerByTimes(companion, tripView) { id ->
+        drawnVehicle(id, tripCourseCache.tripTracks[id] ?: tripCourseCache.feederTracks[id])
+    }
     // The locate button and its chip (#104) and the chip of #91: the map is framed again for them.
     val mapFocus = io.github.jnbp.nextstop.ui.companion.CompanionLayout.mapFocus
     val frameAsks = io.github.jnbp.nextstop.ui.companion.CompanionLayout.frameAsks
     // The sheet over the map settled at another height (#137): the trip is framed into the room left.
     val coverAsks = io.github.jnbp.nextstop.ui.companion.CompanionLayout.coverAsks
-    LaunchedEffect(mapFocus, frameAsks) {
-        if (tripView) tripFrameHeld = false
-    }
-    // A map made anew (the companion's map button, #122) faces the whole world and has no view
-    // moved by hand to keep: it frames the trip's focus at once, as a hand-moved map from before
-    // its rest would else leave it on the world until the locate button.
-    LaunchedEffect(map) {
-        if (map != null && tripView) tripFrameHeld = false
-    }
     // Derived from the clock and the companion's position: AppRoot composes again only when the
     // step changes (the states are read inside the derived one, never here).
     val stepOf = companion.takeIf { tripView }
@@ -4682,57 +5225,11 @@ fun AppRoot() {
     // The new companion frames the vehicle to board only when asked ("Wo ist mein Zug?", #91).
     val frameVehicle = !io.github.jnbp.nextstop.ui.companion.CompanionLayout.modern ||
         io.github.jnbp.nextstop.ui.companion.CompanionLayout.vehicleShown
-    LaunchedEffect(tripView, tripFrameHeld, walkView, frameKey, frameVehicleKnown, ownLocation != null, map != null, frameVehicle, mapFocus, frameAsks, coverAsks) {
-        // A walk shown on the big map frames itself (#276): the trip's framing waits for its "Back".
-        if (!tripView || tripFrameHeld || walkView) return@LaunchedEffect
-        val followed = companion ?: return@LaunchedEffect
-        // A map just made may not have its size yet: a frame worked out for no room is the whole world (#122).
-        map?.let { readyMap ->
-            kotlinx.coroutines.withTimeoutOrNull(MAP_SIZE_WAIT_MILLIS) {
-                while (MapAlive.alive(readyMap) && (readyMap.width <= 0f || readyMap.height <= 0f)) withFrameNanos { }
-            }
-        }
-        val at = OffsetDateTime.now()
-        val own = ownLocation ?: devicePosition
-        when {
-            // The own position up close; the dot's frame loop follows it from there (OwnFollow).
-            // In the middle of the visible map, between the blue box and the sheet, with the next stop in view (#273).
-            // Where the dot (or the vehicle badge that carries it) is drawn: the camera follows that one from here.
-            mapFocus == CompanionMapFocus.Own && own != null -> {
-                val shown = DoubleArray(2)
-                val spot = if (ownDot.shown(shown)) shown[0] to shown[1] else own
-                centreOnTraveller(spot, centreAhead(tripStep(followed, at), followed, spot), OWN_FOCUS_ZOOM, TRIP_FRAME_MILLIS)
-            }
-            // The overview of the route still to go.
-            // What is still ahead (#166): from the vehicle (or the fresh own position) along the ride under
-            // way to the destination; a stale own position (the last one known, maybe far behind) is left out.
-            mapFocus == CompanionMapFocus.Route -> {
-                val fresh = ownDot.freshPosition(SystemClock.uptimeMillis())
-                val riding = followed.legs.firstOrNull { !it.walking && !at.isBefore(it.departure) && at.isBefore(it.arrival) }
-                val spot = DoubleArray(2)
-                val vehicle = riding?.tripId?.let { id ->
-                    val track = tripCourseCache.tripTracks[id] ?: tripCourseCache.feederTracks[id]
-                    if (track?.locate(at.toInstant().toEpochMilli(), spot) == true) spot[0] to spot[1] else null
-                }
-                frameTrip(remainingRoute(followed, at, fresh, at = vehicle ?: fresh))
-            }
-            // The trip as it frames itself (#91); also without a position after the locate button: the vehicle, the next stop.
-            else -> frameTrip(tripFocus(followed, at, ownLocation, tripCourseCache.tripTracks, tripCourseCache.feederTracks, frameVehicle))
-        }
-    }
     // And between framings the camera moves along with the traveller, until the map is moved by hand.
     // On the start page and the map tab the camera follows the user as well while it is not
     // moved by hand: frame by frame with the dot, no more in steps from fix to fix.
     val ownFollowsStart = mapShown && (onStart || onMapTab) && !viewHeld && !(planView || courseView || walkView) &&
         devicePosition != null
-    OwnFollow(
-        map,
-        // Not over the route's overview: that one stays put.
-        active = (tripView && !tripFrameHeld && !walkView && mapFocus != CompanionMapFocus.Route) || ownFollowsStart,
-        dot = ownDot,
-        frameKey = "$frameKey|$frameVehicleKnown|${ownLocation != null}|$mapFocus|$frameAsks",
-    )
-
     // A walk on the big map frames itself and, while the traveller is on it, the own position,
     // moving along as the position changes, until the map is moved by hand. Another page ends it.
     // From a ride still under way or far from the walk, the map frames the walk alone and stands
@@ -4745,374 +5242,655 @@ fun AppRoot() {
         )
     } == true
     val walkFollowed = walkOwn?.takeIf { walkFollows }
-    LaunchedEffect(walkFocus, walkFrameHeld, walkFollowed, map != null) {
-        val focus = walkFocus ?: return@LaunchedEffect
-        if (walkFrameHeld) return@LaunchedEffect
-        frameWalk(focus, walkFollowed)
-    }
-    LaunchedEffect(screen) {
-        if (screen != Screen.Connections && screen != Screen.Trip) closeWalk()
-    }
-
     // The change ahead: the connecting departures to choose from are loaded when the
     // companion first shows it, and again and again while it does, because a delay of the
     // ride the traveller is on or of a connecting ride changes which of them can be caught.
     // A switch to another departure keeps them; the next change or the next trip loads anew.
     // The next one, or in the new companion views a later one picked there (see CompanionOffers).
-    // By the ride state, as the timeline shows the trip: a change broken by a delay is the same one here and there.
+    // By the ride state as the timeline shows the trip (variant A, shownRideJourney): a change broken by a delay is the same one here and there.
     // Derived from the clock: AppRoot composes again only when the change ahead changes.
     val changeOf = companion
     val changeState = remember(changeOf) {
         derivedStateOf {
             companionFixState.value
             rideEtaState.value
-            changeOf?.let { CompanionOffers.changeFor(rideJourney(it, nowState.value), nowState.value) }
+            changeOf?.let { CompanionOffers.changeFor(shownRideJourney(it, nowState.value), nowState.value) }
         }
     }
     val change = changeState.value
     val offersWanted = tripView && appSettled
-    LaunchedEffect(tripSerial, change?.stop?.id, change?.keepLegs, offersWanted) {
-        if (change == null) {
-            alternatives = null
-            ConnectionRescue.update(context, null)
-            return@LaunchedEffect
+    // r44: the fallbacks of the changes of the columns last shown (the followed one is kept among them).
+    val missFallbacksNow by rememberUpdatedState(visibleSelection.fallbacks)
+    // The effects of the vehicles, the followed trip and its frame on the map and the offers at a
+    // change, in a lambda of their own (AppRoot's method is at the JVM's 64 KB limit).
+    val tripMapEffects: @Composable () -> Unit = {
+        LaunchedEffect(map, vehiclesWanted, mapCenter, tier) {
+            val readyMap = map
+            if (readyMap == null || !vehiclesWanted) {
+                // Kept in memory for a moment (a course opened and closed, the app left briefly):
+                // back here, the same place shows them at once (see VehicleSnapshots).
+                keepMapVehicles(mapCenter, tier, vehicles, vehiclesSince)
+                vehicles = emptyList()
+                return@LaunchedEffect
+            }
+            // At once, before any answer (#74): the recent vehicles kept for this part of the map at
+            // any zoom (back from a course, back in the app, zoomed out again), and of those shown
+            // only the ones in view (zoomed in); they glide along their paths, fresh ones replace them.
+            vehiclesAtOnce(readyMap, tier, vehicles, seenVehicles)?.let { (atOnce, keptSince) ->
+                if (atOnce !== vehicles) {
+                    if (vehicles.isEmpty() && keptSince != null) vehiclesSince = keptSince
+                    vehicles = atOnce
+                }
+            }
+            // Wait until the map rests, so a series of moves costs one request, not many.
+            delay(600)
+            while (true) {
+                try {
+                    val loaded = loadMapVehicles(source, readyMap, tier, vehicles, seenVehicles)
+                    // Zoomed out beyond the dots nothing is asked for: the last vehicles stay, so
+                    // zooming back in finds them at once instead of a map that fills up again.
+                    if (loaded != null) {
+                        vehicles = loaded
+                        vehiclesSince = SystemClock.uptimeMillis()
+                        keepMapVehicles(mapCenter, tier, loaded, vehiclesSince)
+                        if (loaded.size >= MAX_VEHICLES) DiagLog.d(PERF_LOG_TAG) { "${loaded.size} vehicles at tier $tier" }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Vehicles are an extra: keep the last ones and try again.
+                }
+                delay(BatterySaver.pace(15_000))
+            }
         }
-        if (!offersWanted) return@LaunchedEffect
-        while (true) {
-            // The trip as it is now: its times move with the live data.
-            val followed = companion ?: break
-            val ahead = OffsetDateTime.now().let { at -> CompanionOffers.changeFor(rideJourney(followed, at), at) }
-            val to = followed.legs.last().toPlace
-            if (ahead == null || ahead.keepLegs != change.keepLegs || to == null) break
-            val fits = alternatives?.let { it.stopId == ahead.stop.id && it.keepLegs == ahead.keepLegs && !it.failed } == true
-            if (!fits) {
-                val arriving = ahead.arriving.plausible()
-                alternatives = Alternatives(
-                    stopId = ahead.stop.id,
-                    stopName = ahead.stop.name,
-                    keepLegs = ahead.keepLegs,
-                    arrival = arriving.arrival,
-                    arrivalEstimated = arriving.arrivalEstimated,
+
+        // The companion shows the whole way of its journey and keeps it fresh. The first
+        // request comes at once: it brings the stops on the way of every ride, which the
+        // search left out; an answer without them keeps the ones known.
+        // While the trip service runs, it does this for the app, also with the screen off.
+        // The watch gets the trip from the trip service. Where that does not run (notifications of
+        // the phone off, or refused), the app mirrors it itself while it lives, so the watch still
+        // shows the trip and can open its companion; the service takes over as soon as it runs.
+        LaunchedEffect(tripServiceRunning) {
+            if (tripServiceRunning) return@LaunchedEffect
+            PhoneBridge.mirrorTrip(context, endWithNone = false)
+        }
+        LaunchedEffect(companion?.id, tripServiceRunning) {
+            if (tripServiceRunning) return@LaunchedEffect
+            val followed = companion ?: return@LaunchedEffect
+            if (!followed.refreshable) return@LaunchedEffect
+            // Back to the preferred provider, should the trip run on a stand-in (#185).
+            val probe = io.github.jnbp.nextstop.data.ReturnProbe(System.currentTimeMillis())
+            while (true) {
+                try {
+                    // After a switch on the way each half is loaded by its own handle.
+                    val known = companion ?: followed
+                    val fresh = source.followedFresh(known, probe)
+                    // A trip that ended or changed in the meantime stays as it is now.
+                    // The same planned times as the service keeps (see withKnownPlannedTimes): a stable id.
+                    if (fresh != null && TripState.journey.compareAndSet(known, followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()))) {
+                        LiveFreshness.mark(LiveSource.Trip, io.github.jnbp.nextstop.data.journeysCarryRealtime(listOf(fresh)))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Keep the last known times and try again.
+                }
+                // Sooner when the user asks for fresh times (a tap on the age of the data).
+                // Every 20 s in the last minutes before a departure (see tripRefreshMillis), else every 30 s.
+                // "Jede Minute zählt": twice as often, at most every 15 s (see everyMinuteRefreshMillis).
+                LiveFreshness.awaitRefresh(
+                    LiveSource.Trip,
+                    everyMinuteRefreshMillis(tripRefreshMillis(companion ?: followed, OffsetDateTime.now(), 30_000), TripState.everyMinute.value),
                 )
             }
-            try {
-                val page = source.journeys(
-                    from = ahead.stop.copy(distanceMeters = null),
-                    to = to,
-                    options = options.copy(via = viaAhead(followed, followed.legs.take(ahead.keepLegs))),
-                    results = OFFER_RESULTS,
-                    departure = offerStart(ahead.arriving),
-                )
-                val arriving = ahead.arriving.plausible()
-                alternatives = Alternatives(
-                    stopId = ahead.stop.id,
-                    stopName = ahead.stop.name,
-                    keepLegs = ahead.keepLegs,
-                    arrival = arriving.arrival,
-                    arrivalEstimated = arriving.arrivalEstimated,
-                    loading = false,
-                    options = page.journeys.distinctBy { it.id }.sortedBy { it.departure },
-                    // The rest of the trip as followed now: always among the choices (#94).
-                    current = Journey(legs = followed.legs.drop(ahead.keepLegs)),
-                )
-                // Kept for the trip service, so it does not search this change again in the background.
-                RescueInBackground.searches.put(RescueSearches.changeKey(followed.id, ahead.keepLegs), alternatives?.options.orEmpty())
-                // The chosen connection broken by a delay: the best one that works, in the hero
-                // area and once as a notification (#98).
-                val offered = connectionOptions(ahead, alternatives)
-                val chosenIndex = offered.indexOfFirst { sameChoiceRide(it.rides.first(), ahead.next) }
-                val rescue = rescueChoice(chosenIndex, optionTimes(ahead, offered))?.let { offered[it] }
-                ConnectionRescue.update(
-                    context,
-                    rescue?.let { RescueSuggestion(followed.id, ahead.keepLegs, ahead.stop.name.plainStopName(), it) },
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // What was offered before stays; a first request that failed says so.
-                if (!fits) alternatives = alternatives?.copy(loading = false, failed = true)
+        }
+
+        LaunchedEffect(tripRideIds.joinToString("|")) {
+            // What is known of the vehicles stays while the app or the page is away.
+            if (tripRides.isEmpty()) return@LaunchedEffect
+            while (true) {
+                for (ride in tripRides) {
+                    val tripId = ride.tripId ?: continue
+                    // A ride joined from two runs (see mergeThroughRuns) follows the later run once
+                    // past the junction; it is kept under the handle of the ride all the same.
+                    val runId = ride.tripIdAt(OffsetDateTime.now()) ?: tripId
+                    try {
+                        val known = tripCourseCache.tripCourses[tripId]?.takeIf { it.tripId == runId }
+                        val fresh = if (known == null) {
+                            val loaded = source.tripCourse(runId)
+                            loaded.copy(path = thinned(loaded.path))
+                        } else {
+                            source.tripStopovers(runId).takeIf { it.isNotEmpty() }?.let { stops ->
+                                // The air hops count by stop: with another number of stops they are found anew (see TripTrack).
+                                val hops = if (stops.size == known.stops.size) {
+                                    known.airHops
+                                } else {
+                                    io.github.jnbp.nextstop.data.airHops(known.path, stops.map { it.place?.position })
+                                }
+                                // A track lent since (#280) takes the place of the air lines (see withLentTrack).
+                                // With the live times known for the run, as on its first load (see withKnownCourseLive).
+                                withLentTrack(withKnownCourseLive(known.copy(stops = stops, airHops = hops)))
+                            }
+                        }
+                        if (fresh != null) {
+                            tripCourseCache.tripCourses[tripId] = fresh
+                            // The badge of the vehicle names the line as the journey (and so the step,
+                            // "Your M48 comes") does. The trip of the provider names only the line it
+                            // begins as: a vehicle that runs as a night line first and goes on as the
+                            // day line (N18, then M48 from about 4:30) came back as "N18" and was drawn
+                            // so, though it is the very trip of the ride, matched by its handle.
+                            val part = ride.throughRuns.lastOrNull { !OffsetDateTime.now().isBefore(it.departure) }
+                            val rideLine = part?.line ?: ride.line
+                            // Its product and colour too: those of the ride, but for a later part under
+                            // another name, whose colour the ride does not know.
+                            val rideColor = if (part?.lineChanges == true) null else ride.providerColor
+                            val labelled = if (rideLine.isNullOrBlank()) {
+                                fresh
+                            } else {
+                                fresh.copy(
+                                    line = rideLine,
+                                    product = ride.product.ifEmpty { fresh.product },
+                                    providerColor = rideColor ?: fresh.providerColor,
+                                    providerTextColor = if (rideColor != null) ride.providerTextColor else fresh.providerTextColor,
+                                )
+                            }
+                            // The run before, once looked for and from then on kept fresh.
+                            val leaves = fresh.stops.firstOrNull()?.let { it.departure ?: it.arrival }
+                            val waiting = leaves != null && OffsetDateTime.now().isBefore(leaves)
+                            val knownFeeder = tripCourseCache.feederCourses[tripId]
+                            if (waiting && knownFeeder != null) {
+                                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                                source.tripStopovers(knownFeeder.tripId).takeIf { it.isNotEmpty() }?.let { stops ->
+                                    tripCourseCache.feederCourses[tripId] = withKnownCourseLive(knownFeeder.copy(stops = stops))
+                                }
+                            } else if (leaves != null && waiting && tripId !in tripCourseCache.feederTried &&
+                                !OffsetDateTime.now().isBefore(leaves.minusMinutes(FEEDER_WINDOW_MINUTES))
+                            ) {
+                                tripCourseCache.feederTried.add(tripId)
+                                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                                findFeeder(source, ride, fresh)?.let { tripCourseCache.feederCourses[tripId] = it }
+                            }
+                            val feeder = tripCourseCache.feederCourses[tripId]?.takeIf { waiting }
+                            if (feeder == null) {
+                                tripCourseCache.feederTracks.remove(tripId)
+                                tripCourseCache.tripTracks[tripId] = TripTrack(labelled)
+                            } else {
+                                val feederTrack = TripTrack(feeder)
+                                tripCourseCache.feederTracks[tripId] = feederTrack
+                                // The vehicle stands at the first stop from the moment its run before ends there.
+                                val handover = feederTrack.clock.lastArrival
+                                val departs = StopClock(fresh.stops).firstDeparture
+                                val lead = if (handover != null && departs != null) {
+                                    (departs - handover).coerceAtLeast(LEAD_MILLIS)
+                                } else {
+                                    LEAD_MILLIS
+                                }
+                                tripCourseCache.tripTracks[tripId] = TripTrack(labelled, lead)
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Without its trip a ride is still shown, only without its vehicle.
+                    }
+                    delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                }
+                delay(BatterySaver.pace(APPROACH_REFRESH_MILLIS))
             }
-            delay(BatterySaver.pace(OFFER_REFRESH_MILLIS))
+        }
+
+        // The map of a followed trip frames what matters now: where the traveller is, the stop
+        // of the next step and the vehicle to wait for or ride in. It moves again, gently, when
+        // the step changes, and leaves the map alone once the user moved it by hand, until the
+        // user asks for it again. Opening the trip page starts framing anew.
+        LaunchedEffect(tripView) {
+            if (tripView) {
+                tripFrameHeld = false
+                io.github.jnbp.nextstop.ui.companion.CompanionLayout.mapFocus = CompanionMapFocus.Trip
+            }
+        }
+        LaunchedEffect(mapFocus, frameAsks) {
+            if (tripView) tripFrameHeld = false
+        }
+        // A map made anew (the companion's map button, #122) faces the whole world and has no view
+        // moved by hand to keep: it frames the trip's focus at once, as a hand-moved map from before
+        // its rest would else leave it on the world until the locate button.
+        LaunchedEffect(map) {
+            if (map != null && tripView) tripFrameHeld = false
+        }
+        LaunchedEffect(tripView, tripFrameHeld, walkView, frameKey, frameVehicleKnown, ownLocation != null, map != null, frameVehicle, mapFocus, frameAsks, coverAsks) {
+            // A walk shown on the big map frames itself (#276): the trip's framing waits for its "Back".
+            if (!tripView || tripFrameHeld || walkView) return@LaunchedEffect
+            val followed = companion ?: return@LaunchedEffect
+            // A map just made may not have its size yet: a frame worked out for no room is the whole world (#122).
+            map?.let { readyMap ->
+                kotlinx.coroutines.withTimeoutOrNull(MAP_SIZE_WAIT_MILLIS) {
+                    while (MapAlive.alive(readyMap) && (readyMap.width <= 0f || readyMap.height <= 0f)) withFrameNanos { }
+                }
+            }
+            val at = OffsetDateTime.now()
+            val own = ownLocation ?: devicePosition
+            when {
+                // The own position up close; the dot's frame loop follows it from there (OwnFollow).
+                // In the middle of the visible map, between the blue box and the sheet, with the next stop in view (#273).
+                // Where the dot (or the vehicle badge that carries it) is drawn: the camera follows that one from here.
+                mapFocus == CompanionMapFocus.Own && own != null -> {
+                    val shown = DoubleArray(2)
+                    val spot = if (ownDot.shown(shown)) shown[0] to shown[1] else own
+                    centreOnTraveller(spot, centreAhead(tripStep(followed, at), followed, spot), OWN_FOCUS_ZOOM, TRIP_FRAME_MILLIS)
+                }
+                // The overview of the route still to go.
+                // What is still ahead (#166): from the vehicle (or the fresh own position) along the ride under
+                // way to the destination; a stale own position (the last one known, maybe far behind) is left out.
+                mapFocus == CompanionMapFocus.Route -> {
+                    val fresh = ownDot.freshPosition(SystemClock.uptimeMillis())
+                    val riding = followed.legs.firstOrNull { !it.walking && !at.isBefore(it.departure) && at.isBefore(it.arrival) }
+                    val spot = DoubleArray(2)
+                    val vehicle = riding?.tripId?.let { id ->
+                        val track = tripCourseCache.tripTracks[id] ?: tripCourseCache.feederTracks[id]
+                        if (track?.locate(at.toInstant().toEpochMilli(), spot) == true) spot[0] to spot[1] else null
+                    }
+                    frameTrip(remainingRoute(followed, at, fresh, at = vehicle ?: fresh))
+                }
+                // The trip as it frames itself (#91); also without a position after the locate button: the vehicle, the next stop.
+                else -> frameTrip(tripFocus(followed, at, ownLocation ?: travellerGuess, tripCourseCache.tripTracks, tripCourseCache.feederTracks, frameVehicle))
+            }
+        }
+        OwnFollow(
+            map,
+            // Not over the route's overview: that one stays put.
+            active = (tripView && !tripFrameHeld && !walkView && mapFocus != CompanionMapFocus.Route) || ownFollowsStart,
+            dot = ownDot,
+            frameKey = "$frameKey|$frameVehicleKnown|${ownLocation != null}|$mapFocus|$frameAsks",
+        )
+
+        LaunchedEffect(walkFocus, walkFrameHeld, walkFollowed, map != null) {
+            val focus = walkFocus ?: return@LaunchedEffect
+            if (walkFrameHeld) return@LaunchedEffect
+            frameWalk(focus, walkFollowed)
+        }
+        LaunchedEffect(screen) {
+            if (screen != Screen.Connections && screen != Screen.Trip) closeWalk()
+        }
+
+        LaunchedEffect(tripSerial, change?.stop?.id, change?.keepLegs, offersWanted) {
+            if (change == null) {
+                alternatives = null
+                ConnectionRescue.update(context, null)
+                return@LaunchedEffect
+            }
+            if (!offersWanted) return@LaunchedEffect
+            while (true) {
+                // The trip as it is now: its times move with the live data.
+                val followed = companion ?: break
+                val ahead = OffsetDateTime.now().let { at -> CompanionOffers.changeFor(shownRideJourney(followed, at), at) }
+                val to = followed.legs.last().toPlace
+                if (ahead == null || ahead.keepLegs != change.keepLegs || to == null) break
+                val fits = alternatives?.let { it.stopId == ahead.stop.id && it.keepLegs == ahead.keepLegs && !it.failed } == true
+                if (!fits) {
+                    val arriving = ahead.arriving.plausible()
+                    alternatives = Alternatives(
+                        stopId = ahead.stop.id,
+                        stopName = ahead.stop.name,
+                        keepLegs = ahead.keepLegs,
+                        arrival = arriving.arrival,
+                        arrivalEstimated = arriving.arrivalEstimated,
+                    )
+                }
+                try {
+                    val page = source.journeys(
+                        from = ahead.stop.copy(distanceMeters = null),
+                        to = to,
+                        options = options.copy(via = viaAhead(followed, followed.legs.take(ahead.keepLegs))),
+                        results = OFFER_RESULTS,
+                        departure = offerStart(ahead.arriving),
+                    )
+                    val arriving = ahead.arriving.plausible()
+                    alternatives = Alternatives(
+                        stopId = ahead.stop.id,
+                        stopName = ahead.stop.name,
+                        keepLegs = ahead.keepLegs,
+                        arrival = arriving.arrival,
+                        arrivalEstimated = arriving.arrivalEstimated,
+                        loading = false,
+                        options = page.journeys.distinctBy { it.id }.sortedBy { it.departure },
+                        // The rest of the trip as followed now: always among the choices (#94).
+                        current = Journey(legs = followed.legs.drop(ahead.keepLegs)),
+                    )
+                    // Kept for the trip service, so it does not search this change again in the background.
+                    RescueInBackground.searches.put(RescueSearches.changeKey(followed.id, ahead.keepLegs), alternatives?.options.orEmpty())
+                    // The chosen connection broken by a delay: the best one that works, in the hero
+                    // area and once as a notification (#98).
+                    val offered = connectionOptions(ahead, alternatives)
+                    val chosenIndex = offered.indexOfFirst { sameChoiceRide(it.rides.first(), ahead.next) }
+                    // r44: where the selection knows the fallback of this change (the next run of the
+                    // line), that is the way on (spec 2.8: the trip view hands over to it).
+                    val fallbackRun = missFallbacksNow[followed.id]?.firstOrNull { it.keepLegs == ahead.keepLegs && it.known }?.run
+                    val rescue = fallbackRescueChoice(chosenIndex, optionTimes(ahead, offered), offered, fallbackRun)?.let { offered[it] }
+                    ConnectionRescue.update(
+                        context,
+                        rescue?.let { RescueSuggestion(followed.id, ahead.keepLegs, ahead.stop.name.plainStopName(), it) },
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // What was offered before stays; a first request that failed says so.
+                    if (!fits) alternatives = alternatives?.copy(loading = false, failed = true)
+                }
+                LiveOfferReload.settleAndAwait(BatterySaver.pace(OFFER_REFRESH_MILLIS))
+            }
         }
     }
+    tripMapEffects()
 
     // The appointments for the tile on the start page, read again and again while it is in view.
-    LaunchedEffect(calendarTile.calendarGranted, onStart, appSettled) {
-        if (!calendarTile.calendarGranted) {
-            calendarTile.appointments = null
-            return@LaunchedEffect
-        }
-        if (!onStart || !appSettled) return@LaunchedEffect
-        while (true) {
-            // Also those that began a while ago (see UxPrefs.appointmentAfterMinutes).
-            calendarTile.appointments = upcomingAppointments(context, afterMinutes = UxPrefs(context).appointmentAfterMinutes)
-            delay(CALENDAR_REFRESH_MILLIS)
-        }
-    }
     val shownAppointment = calendarTile.appointments?.let { list ->
         list.firstOrNull { it.key == calendarTile.appointmentPick } ?: list.firstOrNull()
     }
-    // When to leave for the appointment in front: its location as the search finds it, and
-    // the last journey from the start of the page that is there by its start.
-    LaunchedEffect(shownAppointment?.key, startPlace?.id, appStarted) {
-        val appointment = shownAppointment ?: return@LaunchedEffect
-        val from = startPlace ?: return@LaunchedEffect
-        if (!appStarted) return@LaunchedEffect
-        val done = calendarTile.appointmentLeave
-        if (done != null && done.key == appointment.key && done.fromId == from.id) return@LaunchedEffect
-        try {
-            val place = if (done != null && done.key == appointment.key) {
-                done.place
-            } else {
-                source.resolvePlace(appointment.location)
-            }
-            if (place == null) {
-                calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, null, null)
-                return@LaunchedEffect
-            }
-            val page = source.journeys(from = from, to = place, options = options.copy(comfort = shownComfort), results = 3, arrival = appointment.begin)
-            val journey = page.journeys
-                .filter { !it.arrival.isAfter(appointment.begin) }
-                .maxByOrNull { it.departure }
-            calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, place, journey?.departure)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Without an answer the tile shows the appointment without a time to leave.
-        }
-    }
-
     // A trip ends by itself a few minutes after its arrival, when its notification goes too
     // (AFTER_ARRIVAL_MINUTES), with "Undo" for a few seconds. A trip taken back is left alone.
     var autoEndedId by remember { mutableStateOf<String?>(null) }
     val autoEndAt = companion?.takeIf { it.id != autoEndedId }?.arrival?.plusMinutes(AFTER_ARRIVAL_MINUTES)
-    LaunchedEffect(autoEndAt) {
-        val at = autoEndAt ?: return@LaunchedEffect
-        val wait = Duration.between(OffsetDateTime.now(), at).toMillis()
-        if (wait > 0) delay(wait)
-        while (companion?.let { !tripOver(it, OffsetDateTime.now()) } == true) delay(TRIP_OVER_LOOK_MILLIS)
-        val followed = companion ?: return@LaunchedEffect
-        autoEndedId = followed.id
-        endTripWithUndo()
-    }
-
     // A trip can also end from its notification: what belongs to it goes away here too.
     val tripRunning = companion != null
-    LaunchedEffect(tripRunning) {
-        if (tripRunning) return@LaunchedEffect
-        if (companionOpen) endTrip() else clearTripExtras()
-    }
     // A tap on the notification of a trip opens its page.
     val openRequested by TripState.openRequested.collectAsState()
-    LaunchedEffect(openRequested) {
-        if (!openRequested) return@LaunchedEffect
-        TripState.openRequested.value = false
-        if (companion == null) return@LaunchedEffect
-        tab = Tab.Route
-        settingsOpen = false
-        companionOpen = true
-    }
     // A tap on a notification of the disruption watch: the first page of "My routes", whose
     // section of the disruptions shows what it reported (see DisruptionTap); when that is over,
     // a short note says so.
     val disruptionTap by DisruptionTap.pending.collectAsState()
-    LaunchedEffect(disruptionTap) {
-        if (disruptionTap == null) return@LaunchedEffect
-        closeSearch()
-        closeCourse()
-        settingsOpen = false
-        companionOpen = false
-        favoritesPages.clear()
-        tab = Tab.Favorites
-    }
     val disruptionGone by DisruptionTap.gone.collectAsState()
-    LaunchedEffect(disruptionGone) {
-        if (!disruptionGone) return@LaunchedEffect
-        DisruptionTap.gone.value = false
-        snackbar.currentSnackbarData?.dismiss()
-        snackbar.showSnackbar(context.getString(R.string.r6notice_gone))
-    }
-
     // A tap on the notification of a trip started on the watch that the phone could not take
     // over in the background: the app follows it now, from the front, with its service.
     val watchTrip by PhoneBridge.watchTripRequest.collectAsState()
-    LaunchedEffect(watchTrip) {
-        val token = watchTrip ?: return@LaunchedEffect
-        // Cleared only after the load: clearing the key first would restart this effect and
-        // cancel a load that has to suspend (the app was started from the notification).
-        val journey = try {
-            PhoneBridge.watchJourney(source, token)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        PhoneBridge.watchTripRequest.value = null
-        if (journey == null) return@LaunchedEffect
-        settingsOpen = false
-        tab = Tab.Route
-        startTrip(journey)
-    }
-
     // A tap on a widget: the departures of its stop, or "Start" on a connection, which follows
     // the very journey the widget showed (found again by its key when the app was not running).
     val widgetStop by WidgetLaunch.openStop.collectAsState()
-    LaunchedEffect(widgetStop) {
-        val stop = widgetStop ?: return@LaunchedEffect
-        WidgetLaunch.openStop.value = null
-        settingsOpen = false
-        companionOpen = false
-        openFavorite(stop)
-    }
     val widgetTrip by WidgetLaunch.startTrip.collectAsState()
-    LaunchedEffect(widgetTrip) {
-        val request = widgetTrip ?: return@LaunchedEffect
-        WidgetLaunch.startTrip.value = null
-        settingsOpen = false
-        val journey = WidgetJourneys.get(request.key) ?: try {
-            val leaves = OffsetDateTime.ofInstant(Instant.ofEpochMilli(request.departure), ZoneId.systemDefault())
-            val found = source.journeys(
-                from = request.from,
-                to = request.to,
-                options = prefs.searchOptionsInUse,
-                results = 6,
-                departure = leaves.minusMinutes(2),
-            ).journeys
-            found.firstOrNull { journeyKey(it) == request.key }
-                ?: found.firstOrNull { !it.cancelled && !it.departure.isBefore(leaves.minusMinutes(1)) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        if (journey != null) {
-            tab = Tab.Route
-            startTrip(journey)
-        } else {
-            // Without the journey the search between the two places opens instead.
-            origin = request.from
-            tab = Tab.Route
-            pickDestination(request.to)
-        }
-    }
     // A tap on an appointment widget: the search to its place, to be there by its start, as
     // the appointment tile of the start page opens it. A place the widget did not find yet is
     // looked up now; without one the app just opens.
     val widgetSearch by WidgetLaunch.searchTo.collectAsState()
-    LaunchedEffect(widgetSearch) {
-        val request = widgetSearch ?: return@LaunchedEffect
-        WidgetLaunch.searchTo.value = null
-        settingsOpen = false
-        companionOpen = false
-        val place = request.to ?: try {
-            source.resolvePlace(request.location)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
-        }
-        if (place != null) {
-            journeyTime = TimeChoice(
-                OffsetDateTime.ofInstant(Instant.ofEpochMilli(request.arrival), ZoneId.systemDefault()),
-                arrival = true,
-            )
-            tab = Tab.Route
-            pickDestination(place.copy(distanceMeters = null))
-        }
-    }
-
     // A link of the app (a launcher shortcut, "In Next Stop öffnen" of a shared route): the
     // search to its destination, from its start or from where the user is.
     val linkRoute by AppLinks.route.collectAsState()
-    LaunchedEffect(linkRoute) {
-        val request = linkRoute ?: return@LaunchedEffect
-        AppLinks.route.value = null
-        settingsOpen = false
-        companionOpen = false
-        tab = Tab.Route
-        val from = request.from
-        if (from != null) {
-            origin = from
-            pickDestination(request.to)
-        } else {
-            // From the own position: the destination waits for it (see pickOrigin).
-            patternFilter = null
-            if (request.to.id != destination?.id) everyMinute = false
-            destination = request.to
-            rememberSearch(request.to)
-            pickOrigin(currentPlace(center))
-        }
-    }
     // A place shared by another app: the search for a destination opens with it filled in, its
     // point (where the share had one) on top, and the user confirms the place.
     val linkShared by AppLinks.sharedPlace.collectAsState()
-    LaunchedEffect(linkShared) {
-        val shared = linkShared ?: return@LaunchedEffect
-        AppLinks.sharedPlace.value = null
-        settingsOpen = false
-        companionOpen = false
-        tab = Tab.Route
-        editingPlace = null
-        sharedSearch = SharedSearch(sharedSerial[0]++, shared.query, shared.asPlace())
-        searchMode = SearchMode.Destination
-    }
     // "Navigate here" of another app (see AppLinks.navigateTo): a point is the destination of a
     // connection from where the user is, named by the link or else after what lies there; a
     // place given only as a text opens the search for it, as a share does.
     val navChosenName = stringResource(R.string.nav_link_place)
     val linkNavigate by AppLinks.navigateTo.collectAsState()
-    LaunchedEffect(linkNavigate) {
-        val target = linkNavigate ?: return@LaunchedEffect
-        AppLinks.navigateTo.value = null
-        val at = target.position
-        if (at == null) {
-            AppLinks.sharedPlace.value = target
-            return@LaunchedEffect
+    // A short link of Google Maps is followed first (one request to its host); a link that leads
+    // nowhere readable opens the empty search for a destination.
+    val linkShort by AppLinks.shortMapLink.collectAsState()
+    // "Departures here" of the launcher: the departures tab at the stops where the user is.
+    val linkHere by AppLinks.departuresHere.collectAsState()
+    // The effects of the calendar, the end of a trip and of what widgets, the watch, notifications
+    // and links ask for, in a lambda of their own (AppRoot's method is at the JVM's 64 KB limit).
+    val requestEffects: @Composable () -> Unit = {
+        LaunchedEffect(calendarTile.calendarGranted, onStart, appSettled) {
+            if (!calendarTile.calendarGranted) {
+                calendarTile.appointments = null
+                return@LaunchedEffect
+            }
+            if (!onStart || !appSettled) return@LaunchedEffect
+            while (true) {
+                // Also those that began a while ago (see UxPrefs.appointmentAfterMinutes).
+                calendarTile.appointments = upcomingAppointments(context, afterMinutes = UxPrefs(context).appointmentAfterMinutes)
+                delay(CALENDAR_REFRESH_MILLIS)
+            }
         }
-        val label = target.name?.takeIf { it.isNotBlank() } ?: withTimeoutOrNull(NAV_LABEL_WAIT_MILLIS) {
-            reverseGeocode(context, at.first, at.second)?.title?.takeIf { it.isNotBlank() } ?: try {
-                source.nearestPlace(at.first, at.second)?.name?.let { context.getString(R.string.near_place, it.shortStopName()) }
+        // When to leave for the appointment in front: its location as the search finds it, and
+        // the last journey from the start of the page that is there by its start.
+        LaunchedEffect(shownAppointment?.key, startPlace?.id, appStarted) {
+            val appointment = shownAppointment ?: return@LaunchedEffect
+            val from = startPlace ?: return@LaunchedEffect
+            if (!appStarted) return@LaunchedEffect
+            val done = calendarTile.appointmentLeave
+            // rv79: a search that failed is tried again when the effect runs anew (another start, back in the app).
+            if (done != null && done.key == appointment.key && done.fromId == from.id && !done.failed) return@LaunchedEffect
+            try {
+                // rv79 review: a place whose search failed is asked again, not kept as "not found".
+                val place = if (done != null && appointmentPlaceReused(done.key == appointment.key, done.place != null, done.failed)) {
+                    done.place
+                } else {
+                    var lookupFailed = false
+                    source.resolvePlace(appointment.location, onFailure = { lookupFailed = true })
+                        // rv79 review: nothing found because a request failed: the way is offered and asked again later.
+                        ?: run { calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, null, null, failed = lookupFailed); return@LaunchedEffect }
+                }
+                if (place == null) {
+                    calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, null, null)
+                    return@LaunchedEffect
+                }
+                // rv79: never longer than a while (a far appointment at a slow provider): then the tile offers the search.
+                val page = withTimeoutOrNull(APPOINTMENT_LEAVE_WAIT_MILLIS) {
+                    source.journeys(from = from, to = place, options = options.copy(comfort = shownComfort), results = 3, arrival = appointment.begin)
+                }
+                val journey = page?.journeys
+                    ?.filter { !it.arrival.isAfter(appointment.begin) }
+                    ?.maxByOrNull { it.departure }
+                calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, place, journey?.departure, failed = page == null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // rv79: without an answer the tile offers the search instead of showing nothing.
+                calendarTile.appointmentLeave = AppointmentLeave(appointment.key, from.id, calendarTile.appointmentLeave?.takeIf { it.key == appointment.key }?.place, null, failed = true)
+            }
+        }
+
+        LaunchedEffect(autoEndAt) {
+            val at = autoEndAt ?: return@LaunchedEffect
+            val wait = Duration.between(OffsetDateTime.now(), at).toMillis()
+            if (wait > 0) delay(wait)
+            while (companion?.let { !tripOver(it, OffsetDateTime.now()) } == true) delay(TRIP_OVER_LOOK_MILLIS)
+            val followed = companion ?: return@LaunchedEffect
+            autoEndedId = followed.id
+            endTripWithUndo()
+        }
+
+        LaunchedEffect(tripRunning) {
+            if (tripRunning) return@LaunchedEffect
+            if (companionOpen) endTrip() else clearTripExtras()
+        }
+        LaunchedEffect(openRequested) {
+            if (!openRequested) return@LaunchedEffect
+            TripState.openRequested.value = false
+            if (companion == null) return@LaunchedEffect
+            tab = Tab.Route
+            settingsOpen = false
+            companionOpen = true
+        }
+        // rv153: the edges under the next planned trip: "Meine Wege", where all planned trips are.
+        val waysRequested by WaysRequests.open.collectAsState()
+        LaunchedEffect(waysRequested) {
+            if (!waysRequested) return@LaunchedEffect
+            WaysRequests.open.value = false
+            closeSearch()
+            closeCourse()
+            settingsOpen = false
+            companionOpen = false
+            favoritesPages.clear()
+            tab = Tab.Favorites
+        }
+        LaunchedEffect(disruptionTap) {
+            if (disruptionTap == null) return@LaunchedEffect
+            closeSearch()
+            closeCourse()
+            settingsOpen = false
+            companionOpen = false
+            favoritesPages.clear()
+            tab = Tab.Favorites
+        }
+        LaunchedEffect(disruptionGone) {
+            if (!disruptionGone) return@LaunchedEffect
+            DisruptionTap.gone.value = false
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(context.getString(R.string.r6notice_gone))
+        }
+
+        LaunchedEffect(watchTrip) {
+            val token = watchTrip ?: return@LaunchedEffect
+            // Cleared only after the load: clearing the key first would restart this effect and
+            // cancel a load that has to suspend (the app was started from the notification).
+            val journey = try {
+                PhoneBridge.watchJourney(source, token)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 null
             }
-        } ?: navChosenName
-        val place = target.copy(name = label).asPlace() ?: return@LaunchedEffect
-        AppLinks.route.value = OpenLink.Route(null, place)
+            PhoneBridge.watchTripRequest.value = null
+            if (journey == null) return@LaunchedEffect
+            settingsOpen = false
+            tab = Tab.Route
+            startTrip(journey)
+        }
+
+        LaunchedEffect(widgetStop) {
+            val stop = widgetStop ?: return@LaunchedEffect
+            WidgetLaunch.openStop.value = null
+            settingsOpen = false
+            companionOpen = false
+            openFavorite(stop)
+        }
+        LaunchedEffect(widgetTrip) {
+            val request = widgetTrip ?: return@LaunchedEffect
+            WidgetLaunch.startTrip.value = null
+            settingsOpen = false
+            // "Andere Wege" of a widget goes straight to the search between the two places below.
+            val journey = if (request.waysOnly) null else WidgetJourneys.get(request.key) ?: try {
+                val leaves = OffsetDateTime.ofInstant(Instant.ofEpochMilli(request.departure), ZoneId.systemDefault())
+                val found = source.journeys(
+                    from = request.from,
+                    to = request.to,
+                    options = prefs.searchOptionsInUse,
+                    results = 6,
+                    departure = leaves.minusMinutes(2),
+                ).journeys
+                found.firstOrNull { journeyKey(it) == request.key }
+                    ?: found.firstOrNull { !it.cancelled && !it.departure.isBefore(leaves.minusMinutes(1)) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (journey != null) {
+                tab = Tab.Route
+                startTrip(journey)
+            } else {
+                // Without the journey the search between the two places opens instead.
+                request.at?.let { journeyTime = TimeChoice(OffsetDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault())) }
+                origin = request.from
+                tab = Tab.Route
+                pickDestination(request.to)
+            }
+        }
+        // rv119: a trip shared by another app (text, calendar entry, ticket PDF), see TripImportFlow.
+        TripImportHost(source, prefs.searchOptionsInUse)
+        LaunchedEffect(widgetSearch) {
+            val request = widgetSearch ?: return@LaunchedEffect
+            WidgetLaunch.searchTo.value = null
+            settingsOpen = false
+            companionOpen = false
+            val place = request.to ?: try {
+                source.resolvePlace(request.location)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (place != null) {
+                journeyTime = appointmentSearchTime(
+                    OffsetDateTime.ofInstant(Instant.ofEpochMilli(request.arrival), ZoneId.systemDefault()),
+                    request.leaveAt?.let { OffsetDateTime.ofInstant(Instant.ofEpochMilli(it), ZoneId.systemDefault()) },
+                )
+                tab = Tab.Route
+                pickDestination(place.copy(distanceMeters = null))
+            }
+        }
+
+        LaunchedEffect(linkRoute) {
+            val request = linkRoute ?: return@LaunchedEffect
+            AppLinks.route.value = null
+            settingsOpen = false
+            companionOpen = false
+            tab = Tab.Route
+            val from = request.from
+            if (from != null) {
+                origin = from
+                pickDestination(request.to)
+            } else {
+                // From the own position: the destination waits for it (see pickOrigin).
+                patternFilter = null
+                if (request.to.id != destination?.id) everyMinute = false
+                destination = request.to
+                rememberSearch(request.to)
+                pickOrigin(currentPlace(center))
+            }
+        }
+        LaunchedEffect(linkShared) {
+            val shared = linkShared ?: return@LaunchedEffect
+            AppLinks.sharedPlace.value = null
+            settingsOpen = false
+            companionOpen = false
+            tab = Tab.Route
+            editingPlace = null
+            sharedSearch = SharedSearch(sharedSerial[0]++, shared.query, shared.asPlace())
+            searchMode = SearchMode.Destination
+        }
+        LaunchedEffect(linkNavigate) {
+            val target = linkNavigate ?: return@LaunchedEffect
+            AppLinks.navigateTo.value = null
+            val at = target.position
+            if (at == null) {
+                AppLinks.sharedPlace.value = target
+                return@LaunchedEffect
+            }
+            val label = target.name?.takeIf { it.isNotBlank() } ?: withTimeoutOrNull(NAV_LABEL_WAIT_MILLIS) {
+                reverseGeocode(context, at.first, at.second)?.title?.takeIf { it.isNotBlank() } ?: try {
+                    source.nearestPlace(at.first, at.second)?.name?.let { context.getString(R.string.near_place, it.shortStopName()) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            } ?: navChosenName
+            val place = target.copy(name = label).asPlace() ?: return@LaunchedEffect
+            AppLinks.route.value = OpenLink.Route(null, place)
+        }
+        LaunchedEffect(linkShort) {
+            val link = linkShort ?: return@LaunchedEffect
+            AppLinks.shortMapLink.value = null
+            val target = followShortMapLink(link)?.let { parseNavLink(it) }
+            AppLinks.navigateTo.value = target ?: SharedPlace("", null, null)
+        }
+        // The share belongs to that one search: let go of once it closed (after its exit, so the
+        // closing panel keeps its text) or another search opened.
+        LaunchedEffect(searchMode) {
+            if (searchMode == SearchMode.Destination || sharedSearch == null) return@LaunchedEffect
+            if (searchMode == null) delay(SHARED_SEARCH_LINGER_MILLIS)
+            sharedSearch = null
+        }
+        LaunchedEffect(linkHere) {
+            if (!linkHere) return@LaunchedEffect
+            AppLinks.departuresHere.value = false
+            settingsOpen = false
+            companionOpen = false
+            viewHeld = false
+            origin = null
+            tab = Tab.Departures
+            requestPosition()
+        }
+        // The dynamic shortcuts of the launcher follow home, work and the recent destinations.
+        LaunchedEffect(favoritePlaces, searchHistory) {
+            AppShortcuts.update(context, favoritePlaces, searchHistory)
+        }
     }
-    // A short link of Google Maps is followed first (one request to its host); a link that leads
-    // nowhere readable opens the empty search for a destination.
-    val linkShort by AppLinks.shortMapLink.collectAsState()
-    LaunchedEffect(linkShort) {
-        val link = linkShort ?: return@LaunchedEffect
-        AppLinks.shortMapLink.value = null
-        val target = followShortMapLink(link)?.let { parseNavLink(it) }
-        AppLinks.navigateTo.value = target ?: SharedPlace("", null, null)
-    }
-    // The share belongs to that one search: let go of once it closed (after its exit, so the
-    // closing panel keeps its text) or another search opened.
-    LaunchedEffect(searchMode) {
-        if (searchMode == SearchMode.Destination || sharedSearch == null) return@LaunchedEffect
-        if (searchMode == null) delay(SHARED_SEARCH_LINGER_MILLIS)
-        sharedSearch = null
-    }
-    // "Departures here" of the launcher: the departures tab at the stops where the user is.
-    val linkHere by AppLinks.departuresHere.collectAsState()
-    LaunchedEffect(linkHere) {
-        if (!linkHere) return@LaunchedEffect
-        AppLinks.departuresHere.value = false
-        settingsOpen = false
-        companionOpen = false
-        viewHeld = false
-        origin = null
-        tab = Tab.Departures
-        requestPosition()
-    }
-    // The dynamic shortcuts of the launcher follow home, work and the recent destinations.
-    LaunchedEffect(favoritePlaces, searchHistory) {
-        AppShortcuts.update(context, favoritePlaces, searchHistory)
-    }
+    requestEffects()
 
     // What the tiles lead to: the favourite places from the current start, saved routes as they are.
     val tileRoutes = buildList<SavedRoute> {
@@ -5197,126 +5975,89 @@ fun AppRoot() {
         }
     }
     val tilesInView = appSettled && (onStart || (tab == Tab.Favorites && !courseView))
-    LaunchedEffect(tilesInView, tileRoutes.joinToString { it.id }, options) {
-        if (!tilesInView) return@LaunchedEffect
-        delay(TILE_SETTLE_MILLIS)
-        while (true) {
-            for (route in tileRoutes) {
-                val known = placeTrips[route.id]
-                val moment = OffsetDateTime.now()
-                val fresh = known != null &&
-                    known.loadedAt.isAfter(moment.minusMinutes(TILE_FRESH_MINUTES)) &&
-                    (known.journey == null || known.journey.departure.isAfter(moment))
-                if (fresh) continue
-                try {
-                    val found = source.journeys(route.from, route.to, options.copy(comfort = shownComfort), results = 1).journeys
-                    placeTrips[route.id] = PlaceTrip(found.minByOrNull { it.departure }, OffsetDateTime.now())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // The tile says that there is no journey; dated back, it is asked for again next round.
-                    placeTrips[route.id] = PlaceTrip(null, moment.minusMinutes(TILE_FRESH_MINUTES))
-                }
-                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-            }
-            delay(TILE_ROUND_MILLIS)
-        }
-    }
-
     // The tiles of remembered connections show the next journey that rides their lines.
     val patternTiles = savedPatterns.take(MAX_ROUTE_TILES)
-    LaunchedEffect(tilesInView, patternTiles.joinToString { it.id }, options) {
-        if (!tilesInView) return@LaunchedEffect
-        delay(TILE_SETTLE_MILLIS)
-        while (true) {
-            for (pattern in savedPatterns.take(MAX_ROUTE_TILES)) {
-                val key = patternTileKey(pattern)
-                val known = placeTrips[key]
-                val moment = OffsetDateTime.now()
-                val fresh = known != null &&
-                    known.loadedAt.isAfter(moment.minusMinutes(TILE_FRESH_MINUTES)) &&
-                    (known.journey == null || known.journey.departure.isAfter(moment))
-                if (fresh) continue
-                // "Current location" means where the user is now; without a position there is nothing to ask.
-                val from = when {
-                    pattern.from.id != CURRENT_LOCATION_ID -> pattern.from
-                    usingFallback -> null
-                    else -> pattern.from.copy(latitude = center.first, longitude = center.second)
-                } ?: continue
-                try {
-                    val found = source.journeys(from, pattern.to, options.copy(comfort = shownComfort), results = PATTERN_TILE_RESULTS).journeys
-                    placeTrips[key] = PlaceTrip(nextOfPattern(found, pattern.lines, moment.minusMinutes(1)), OffsetDateTime.now())
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    placeTrips[key] = PlaceTrip(null, moment.minusMinutes(TILE_FRESH_MINUTES))
-                }
-                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-            }
-            delay(TILE_ROUND_MILLIS)
-        }
-    }
-
     // A remembered connection the loaded journeys do not show yet: later pages are asked for,
     // a few at most, until one of its journeys leaves within its window or the window is covered.
     val patternPages = remember(patternFilter?.id) { intArrayOf(0) }
-    LaunchedEffect(patternFilter?.id, journeys?.size, journeysLoading, paging.loadingLater) {
-        val pattern = patternFilter ?: return@LaunchedEffect
-        val list = journeys ?: return@LaunchedEffect
-        if (journeysLoading || paging.loadingLater || list.isEmpty() || patternPages[0] >= PATTERN_MAX_PAGES) return@LaunchedEffect
-        val from = (journeyTime?.takeIf { !it.arrival }?.time ?: OffsetDateTime.now()).minusMinutes(1)
-        if (patternView(list, pattern.lines, from)?.running == true) return@LaunchedEffect
-        if (list.maxOf { it.departure }.isAfter(from.plusMinutes(PATTERN_WINDOW_MINUTES))) return@LaunchedEffect
-        patternPages[0]++
-        loadLater()
+    // The effects that load the journeys of the tiles, in a lambda of their own (AppRoot's method
+    // is at the JVM's 64 KB limit).
+    val tileEffects: @Composable () -> Unit = {
+        LaunchedEffect(tilesInView, tileRoutes.joinToString { it.id }, options) {
+            if (!tilesInView) return@LaunchedEffect
+            delay(TILE_SETTLE_MILLIS)
+            while (true) {
+                for (route in tileRoutes) {
+                    val known = placeTrips[route.id]
+                    val moment = OffsetDateTime.now()
+                    val fresh = known != null &&
+                        known.loadedAt.isAfter(moment.minusMinutes(TILE_FRESH_MINUTES)) &&
+                        (known.journey == null || known.journey.departure.isAfter(moment))
+                    if (fresh) continue
+                    try {
+                        val found = source.journeys(route.from, route.to, options.copy(comfort = shownComfort), results = 1).journeys
+                        placeTrips[route.id] = PlaceTrip(found.minByOrNull { it.departure }, OffsetDateTime.now())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // The tile says that there is no journey; dated back, it is asked for again next round.
+                        placeTrips[route.id] = PlaceTrip(null, moment.minusMinutes(TILE_FRESH_MINUTES))
+                    }
+                    delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                }
+                delay(TILE_ROUND_MILLIS)
+            }
+        }
+
+        LaunchedEffect(tilesInView, patternTiles.joinToString { it.id }, options) {
+            if (!tilesInView) return@LaunchedEffect
+            delay(TILE_SETTLE_MILLIS)
+            while (true) {
+                for (pattern in savedPatterns.take(MAX_ROUTE_TILES)) {
+                    val key = patternTileKey(pattern)
+                    val known = placeTrips[key]
+                    val moment = OffsetDateTime.now()
+                    val fresh = known != null &&
+                        known.loadedAt.isAfter(moment.minusMinutes(TILE_FRESH_MINUTES)) &&
+                        (known.journey == null || known.journey.departure.isAfter(moment))
+                    if (fresh) continue
+                    // "Current location" means where the user is now; without a position there is nothing to ask.
+                    val from = when {
+                        pattern.from.id != CURRENT_LOCATION_ID -> pattern.from
+                        usingFallback -> null
+                        else -> pattern.from.copy(latitude = center.first, longitude = center.second)
+                    } ?: continue
+                    try {
+                        val found = source.journeys(from, pattern.to, options.copy(comfort = shownComfort), results = PATTERN_TILE_RESULTS).journeys
+                        placeTrips[key] = PlaceTrip(nextOfPattern(found, pattern.lines, moment.minusMinutes(1)), OffsetDateTime.now())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        placeTrips[key] = PlaceTrip(null, moment.minusMinutes(TILE_FRESH_MINUTES))
+                    }
+                    delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                }
+                delay(TILE_ROUND_MILLIS)
+            }
+        }
+
+        LaunchedEffect(patternFilter?.id, journeys?.size, journeysLoading, paging.loadingLater) {
+            val pattern = patternFilter ?: return@LaunchedEffect
+            val list = journeys ?: return@LaunchedEffect
+            if (journeysLoading || paging.loadingLater || list.isEmpty() || patternPages[0] >= PATTERN_MAX_PAGES) return@LaunchedEffect
+            val from = (journeyTime?.takeIf { !it.arrival }?.time ?: OffsetDateTime.now()).minusMinutes(1)
+            if (patternView(list, pattern.lines, from)?.running == true) return@LaunchedEffect
+            if (list.maxOf { it.departure }.isAfter(from.plusMinutes(PATTERN_WINDOW_MINUTES))) return@LaunchedEffect
+            patternPages[0]++
+            loadLater()
+        }
     }
+    tileEffects()
 
     // One request for the position of the device, with the reason said where there is none
     // to be had. A position the device reported a moment ago still holds. Otherwise what it
     // knew last answers at once, and the fresh position follows and counts where it differs.
     // A new request ends the one before it.
-    LaunchedEffect(locateRound) {
-        val round = locateRound
-        if (round == 0) return@LaunchedEffect
-        locating = true
-        try {
-            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-            val reported = lastFix[0]
-            if (!hasLocationPermission(context)) {
-                locationTrouble = LocationTrouble.NoPermission
-            } else if (!manager.isLocationEnabled) {
-                locationTrouble = LocationTrouble.SwitchedOff
-            } else if (devicePosition != null && reported > 0L &&
-                SystemClock.elapsedRealtime() - reported < POSITION_FRESH_MILLIS
-            ) {
-                startFromPosition(moved = false)
-            } else {
-                val known = lastKnownLocation(context)
-                // Only a known position in the area answers early: whether the device has left
-                // the area is for the fresh one to say.
-                if (known != null && prefs.sourceChoice.covers(known.latitude, known.longitude)) {
-                    startFromPosition(usePosition(known.latitude to known.longitude))
-                }
-                val fresh = currentLocation(context)?.also { recordWidgetPosition(context, it) } ?: known
-                if (fresh != null) {
-                    startFromPosition(usePosition(fresh.latitude to fresh.longitude))
-                } else {
-                    locationTrouble = LocationTrouble.NoFix
-                }
-            }
-        } finally {
-            // Ended by a newer request, this one leaves the state to it.
-            if (locateRound == round) {
-                locating = false
-                // A start that waited for this position and got none: never silently nothing.
-                if (originPending[0]) {
-                    originPending[0] = false
-                    if (destination != null) startNotFound()
-                }
-            }
-        }
-    }
-
     // While the app is in front and may ask, the device reports where it is: often while a
     // trip is followed, at a calmer pace otherwise. This one listener serves the start page,
     // the map and the companion. Leaving the app ends the updates.
@@ -5333,276 +6074,12 @@ fun AppRoot() {
     // Standing on the start page or the map tab, the dot needs no fix every second (see dotLocationAsk).
     val dotOnly = mapShown && (onStart || onMapTab) && !(tripView || walkView || ridingFollowed)
     val dotMoving = dotOnly && ownMoving
-    // Back to standing once no sign of moving came for a while, also when no fix comes at all.
-    LaunchedEffect(ownMoving) {
-        while (ownMoving) {
-            delay(STANDING_AFTER_MILLIS / 2)
-            if (!movementWatch.moving(SystemClock.elapsedRealtime())) ownMoving = false
-        }
-    }
-    DisposableEffect(appStarted, locationGranted, tripView, walkView, ridingFollowed, dotShown, savingBattery, positionOnAsk, dotOnly, dotMoving) {
-        if (!tripView || !locationGranted) ownLocation = null
-        if (!appStarted || !locationGranted || !hasLocationPermission(context) || positionOnAsk) return@DisposableEffect onDispose { }
-        val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val following = tripView
-        // A walk on the map follows the position as closely as a trip does, and so does the map
-        // that follows a user who rides.
-        val often = following || walkView || ridingFollowed
-        val paceMillis = if (often) LOCATION_INTERVAL_MILLIS else POSITION_INTERVAL_MILLIS
-        val paceMeters = if (often) LOCATION_MIN_METERS else POSITION_MIN_METERS
-        // The last fix the page took (elapsed realtime ms, 0 for none) and where.
-        val paced = LongArray(1)
-        val pacedAt = DoubleArray(2)
-        val listener = LocationListener { location ->
-            if (location.hasSpeed()) {
-                if (!riding && location.speed > RIDING_SPEED) riding = true
-                if (riding && location.speed < WALKING_SPEED) riding = false
-            }
-            // A sign of moving switches the dot's fixes to every second at once.
-            val moves = movementWatch.fix(
-                SystemClock.elapsedRealtime(),
-                location.latitude,
-                location.longitude,
-                if (location.hasSpeed()) location.speed else Float.NaN,
-                if (location.hasAccuracy()) location.accuracy else 0f,
-            )
-            if (moves != ownMoving) ownMoving = moves
-            // Every fix moves the dot; the page takes one at its own pace only, so the many
-            // fixes for the dot do not build the page again each second.
-            ownDot.deviceFix(location)
-            val at = SystemClock.elapsedRealtime()
-            if (paced[0] != 0L && (at - paced[0] < paceMillis - PACE_SLACK_MILLIS ||
-                    metresApart(pacedAt[0], pacedAt[1], location.latitude, location.longitude) < paceMeters)
-            ) {
-                return@LocationListener
-            }
-            paced[0] = at
-            pacedAt[0] = location.latitude
-            pacedAt[1] = location.longitude
-            val place = location.latitude to location.longitude
-            // The widgets get no position of their own in the background: they take this one.
-            recordWidgetPosition(context, location)
-            // On a walk the traveller may leave its way: then a new one is asked for.
-            if (often) watchWalk(location)
-            if (following && prefs.sourceChoice.covers(place.first, place.second)) ownLocation = place
-            val moved = usePosition(place)
-            // A start that waits for the position gets it from here as well.
-            if (originPending[0]) startFromPosition(moved)
-        }
-        // What is known already bridges the time until the first update.
-        if (following) ownLocation = devicePosition ?: readLocation(context, prefs.sourceChoice)
-        val ask = dotLocationAsk(
-            dotOnly = dotOnly,
-            moving = dotMoving,
-            dotMillis = if (savingBattery) DOT_SAVER_INTERVAL_MILLIS else DOT_INTERVAL_MILLIS,
-            precise = !savingBattery,
-            base = LocationAsk(
-                intervalMillis = when {
-                    !dotShown -> paceMillis
-                    savingBattery -> DOT_SAVER_INTERVAL_MILLIS
-                    else -> DOT_INTERVAL_MILLIS
-                },
-                minMeters = if (dotShown) 0f else paceMeters,
-                precise = often || (dotShown && !savingBattery),
-            ),
-        )
-        startLocationUpdates(
-            manager = manager,
-            listener = listener,
-            intervalMillis = ask.intervalMillis,
-            minMeters = ask.minMeters,
-            precise = ask.precise,
-            executor = context.mainExecutor,
-        )
-        onDispose { stopLocationUpdates(manager, listener) }
-    }
-
-    // The new way of a re-routed walk came in: drawn from now on, and its length gives the
-    // minutes still to walk. Without one (no way found, no answer) the walk keeps what it had.
-    // Waits on the ways that come in here, not by a state of the page: that would draw it all again for every way.
-    LaunchedEffect(walkDetour?.pending, walkDetour?.from) {
-        if (walkDetour?.pending != true) return@LaunchedEffect
-        FootPaths.version.collect {
-            val state = walkDetour ?: return@collect
-            if (!state.pending) return@collect
-            when (FootPaths.statusBetween(state.from, state.to)) {
-                FootWay.Real -> {
-                    val path = FootPaths.wayBetween(state.from, state.to)
-                    walkDetour = state.copy(pending = false, path = path, remainingMeters = routeMeters(path), at = OffsetDateTime.now())
-                    offRoute.reset()
-                    FootPaths.setDetour(state.leg, path)
-                }
-                FootWay.Straight, FootWay.Short -> walkDetour = state.copy(pending = false)
-                FootWay.Pending -> Unit
-            }
-        }
-    }
-    // The trip ended or another one is followed: its walk is no longer watched.
-    LaunchedEffect(companion?.id) {
-        if (walkFocus == null) endWalkWatch()
-    }
-
-    // A closed search forgets where it was opened from.
-    LaunchedEffect(searchMode) {
-        if (searchMode == null) searchOrigin = null
-    }
-
     // Open connections follow the live data. The picked journey comes first, then the ones
     // in view, then the rest in order; journeys that have arrived are left alone.
     val connectionsOpen = appStarted && tab == Tab.Route && journeys != null && !tripOpen && !courseView
-    LaunchedEffect(connectionsOpen) {
-        if (!connectionsOpen) return@LaunchedEffect
-        while (true) {
-            delay(BatterySaver.pace(JOURNEY_REFRESH_MILLIS))
-            val loaded = journeys.orEmpty()
-            val picked = connectionsState.selectedId
-            val inView = if (planning) {
-                planIds
-            } else {
-                connectionsState.chartState.layoutInfo.visibleItemsInfo.map { it.key }
-            }
-            val moment = OffsetDateTime.now()
-            val round = loaded
-                .filter { it.refreshable && it.arrival.isAfter(moment) }
-                .filter { it.departure.isBefore(moment.plusHours(LIVE_HORIZON_HOURS)) }
-                .sortedBy { journey ->
-                    when (journey.id) {
-                        picked -> 0
-                        in inView -> 1
-                        else -> 2
-                    }
-                }
-                .take(MAX_REFRESH_PER_ROUND)
-            for (old in round) {
-                try {
-                    // A journey that shows its stops on the way gets them with fresh times.
-                    val withStops = old.legs.any { it.stopovers.isNotEmpty() }
-                    source.refreshed(old, stopovers = withStops, polylines = false)
-                        ?.let { fresh -> if (replaceJourney(old, fresh)) LiveFreshness.mark(LiveSource.Journeys) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // Silent: the journey keeps its last known times until the next round.
-                }
-                delay(JOURNEY_REFRESH_PAUSE_MILLIS)
-            }
-        }
-    }
-
-    // A pinned place is named after what lies next to it.
-    LaunchedEffect(pinned) {
-        pinnedNeighbour = null
-        pinnedDetails = null
-        pinLookup = true
-        val pin = pinned ?: return@LaunchedEffect
-        // Its full name and address, where the device can tell them.
-        launch {
-            pinnedDetails = reverseGeocode(context, pin.first, pin.second)
-            pinLookup = false
-        }
-        try {
-            pinnedNeighbour = source.nearestPlace(pin.first, pin.second)?.name
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Without an answer the place keeps its plain name.
-        }
-    }
-
     // The open line course: all of it once, then only its times again while it stays open
     // and the app is on screen.
     val courseId = courseRequest?.tripId
-    LaunchedEffect(courseId, appStarted) {
-        if (courseId == null) {
-            course = null
-            courseFailed = false
-            return@LaunchedEffect
-        }
-        if (!appStarted) return@LaunchedEffect
-        if (course?.tripId != courseId) {
-            course = null
-            courseFailed = false
-            // A new course looks at its vehicle again; where the line is not to be framed, the map stays.
-            courseCamera.open(follow = courseFrame.courseFit[0])
-            try {
-                val loaded = source.tripCourse(courseId)
-                val path = thinned(loaded.path)
-                // Named as the ride, departure or vehicle it was opened from (see CourseRequest).
-                course = courseAsRequested(loaded.copy(path = path), courseRequest)
-                if (courseFrame.courseFit[0]) {
-                    // The list of stops comes in with the course: the frame waits until it stands,
-                    // so the room between header and list is measured as it is.
-                    delay(COURSE_FIT_WAIT_MILLIS)
-                    // From a tapped vehicle the camera follows it with its next stops (see CourseFollow).
-                    val request = courseRequest
-                    if (request?.fromVehicle != true || request.tripId != courseId) {
-                        fitCamera(path.ifEmpty { loaded.stops.mapNotNull { it.place?.position } }, topDp = 130, bottomDp = 360)
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                courseFailed = true
-                return@LaunchedEffect
-            }
-        }
-        while (true) {
-            delay(BatterySaver.pace(COURSE_REFRESH_MILLIS))
-            try {
-                val stops = source.tripStopovers(courseId)
-                if (stops.isNotEmpty()) course = course?.copy(stops = stops)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The course keeps its last known times.
-            }
-        }
-    }
-
-    // The live position of the vehicle of the open course: taken over from the map of all
-    // vehicles where it was there, then asked for around where it is (or, without a report
-    // yet, where the timetable has it) while the course stays open. A report that is not
-    // renewed for a while gives way to the timetable again.
-    LaunchedEffect(courseId, appStarted) {
-        if (courseId == null) {
-            courseLive = null
-            return@LaunchedEffect
-        }
-        if (courseLive?.vehicle?.tripId != courseId) {
-            courseLive = vehicles.firstOrNull { it.tripId == courseId }?.let { LiveVehicle(it, vehiclesSince) }
-        }
-        if (!appStarted) return@LaunchedEffect
-        val spot = DoubleArray(2)
-        while (true) {
-            delay(if (courseLive == null) COURSE_LIVE_FIRST_MILLIS else BatterySaver.pace(COURSE_LIVE_MILLIS))
-            val known = courseLive
-            val around = when {
-                known != null && known.locate(SystemClock.uptimeMillis(), spot) -> spot[0] to spot[1]
-                latestCourseTrack?.takeIf { it.tripId == courseId }?.locate(System.currentTimeMillis(), spot) == true -> spot[0] to spot[1]
-                else -> null
-            } ?: continue
-            try {
-                val found = source.vehicles(
-                    north = around.first + COURSE_LIVE_SPAN,
-                    west = around.second - COURSE_LIVE_SPAN * 1.6,
-                    south = around.first - COURSE_LIVE_SPAN,
-                    east = around.second + COURSE_LIVE_SPAN * 1.6,
-                    results = MAX_VEHICLES,
-                ).firstOrNull { it.tripId == courseId }
-                val nowMillis = SystemClock.uptimeMillis()
-                courseLive = when {
-                    found != null -> LiveVehicle(found, nowMillis)
-                    known != null && nowMillis - known.since < COURSE_LIVE_STALE_MILLIS -> known
-                    else -> null
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The last report stays until it is stale.
-            }
-        }
-    }
-
     // The walks on the map follow real ways on foot: asked for the journeys on screen, that is
     // the options of the plan, the journey detail and the followed trip (again whenever one of
     // them changes, a trip refreshed with a new walk say), and the walk on the big map before
@@ -5612,46 +6089,368 @@ fun AppRoot() {
         if (showingConnections && !planning) journeys?.firstOrNull { it.id == connectionsState.selectedId }?.let { add(it) }
         if (tripView) companion?.let { add(it) }
     }
-    LaunchedEffect(footJourneys) {
-        FootPaths.want(footJourneys)
-    }
     val footFocus = walkFocus
-    LaunchedEffect(footFocus) {
-        val focus = footFocus ?: return@LaunchedEffect
-        focus.journey?.let { FootPaths.want(listOf(it)) }
-        FootPaths.wantWalk(focus.walk)
-    }
-
     // While planning, the map shows all route options at once.
     val planKey = if (planning && journeys != null) planShown.joinToString { it.id } else null
-    LaunchedEffect(map, planKey) {
-        if (planKey == null) return@LaunchedEffect
-        val points = planShown.flatMap { journey -> journey.legs.flatMap { it.path } }
-        fitCamera(points, topDp = 170, bottomDp = 190)
-    }
-
     // Another route option picked while planning (in the list or on the map): the camera frames
     // the whole of that route, even after the user zoomed in. The first pick of a search is left
     // to the frame of all options above; this one is declared after it, so its move wins when a
     // pick also shifts the options shown.
     val planPickKey = if (planning && journeys != null) planPicked?.id else null
     val lastPlanPick = remember { arrayOfNulls<String>(1) }
-    LaunchedEffect(map, planPickKey) {
-        val previous = lastPlanPick[0]
-        lastPlanPick[0] = planPickKey
-        if (planPickKey == null || previous == null || previous == planPickKey) return@LaunchedEffect
-        // A new search brings other options: the option before is not among them, and the
-        // frame of all options stays.
-        if (visibleJourneys.orEmpty().none { it.id == previous }) return@LaunchedEffect
-        val picked = planPicked?.takeIf { it.id == planPickKey } ?: return@LaunchedEffect
-        val points = picked.legs.flatMap { leg ->
-            leg.path.ifEmpty { listOfNotNull(leg.fromPlace?.position, leg.toPlace?.position) }
+    // The effects of the own position, the walk, the open connections, the course and the plan on
+    // the map, in a lambda of their own (AppRoot's method is at the JVM's 64 KB limit).
+    val positionEffects: @Composable () -> Unit = {
+        LaunchedEffect(locateRound) {
+            val round = locateRound
+            if (round == 0) return@LaunchedEffect
+            locating = true
+            try {
+                val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+                val reported = lastFix[0]
+                if (!hasLocationPermission(context)) {
+                    locationTrouble = LocationTrouble.NoPermission
+                } else if (!manager.isLocationEnabled) {
+                    locationTrouble = LocationTrouble.SwitchedOff
+                } else if (devicePosition != null && reported > 0L &&
+                    SystemClock.elapsedRealtime() - reported < POSITION_FRESH_MILLIS
+                ) {
+                    startFromPosition(moved = false)
+                } else {
+                    val known = lastKnownLocation(context)
+                    // Only a known position in the area answers early: whether the device has left
+                    // the area is for the fresh one to say.
+                    if (known != null && prefs.sourceChoice.covers(known.latitude, known.longitude)) {
+                        startFromPosition(usePosition(known.latitude to known.longitude))
+                    }
+                    val fresh = currentLocation(context)?.also { recordWidgetPosition(context, it) } ?: known
+                    if (fresh != null) {
+                        startFromPosition(usePosition(fresh.latitude to fresh.longitude))
+                    } else {
+                        locationTrouble = LocationTrouble.NoFix
+                    }
+                }
+            } finally {
+                // Ended by a newer request, this one leaves the state to it.
+                if (locateRound == round) {
+                    locating = false
+                    // A start that waited for this position and got none: never silently nothing.
+                    if (originPending[0]) {
+                        originPending[0] = false
+                        if (destination != null) startNotFound()
+                    }
+                }
+            }
         }
-        fitCamera(points, topDp = 170, bottomDp = 190)
+
+        // Back to standing once no sign of moving came for a while, also when no fix comes at all.
+        LaunchedEffect(ownMoving) {
+            while (ownMoving) {
+                delay(STANDING_AFTER_MILLIS / 2)
+                if (!movementWatch.moving(SystemClock.elapsedRealtime())) ownMoving = false
+            }
+        }
+        DisposableEffect(appStarted, locationGranted, tripView, walkView, ridingFollowed, dotShown, savingBattery, positionOnAsk, dotOnly, dotMoving) {
+            if (!tripView || !locationGranted) ownLocation = null
+            if (!appStarted || !locationGranted || !hasLocationPermission(context) || positionOnAsk) return@DisposableEffect onDispose { }
+            val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+            val following = tripView
+            // A walk on the map follows the position as closely as a trip does, and so does the map
+            // that follows a user who rides.
+            val often = following || walkView || ridingFollowed
+            val paceMillis = if (often) LOCATION_INTERVAL_MILLIS else POSITION_INTERVAL_MILLIS
+            val paceMeters = if (often) LOCATION_MIN_METERS else POSITION_MIN_METERS
+            // The last fix the page took (elapsed realtime ms, 0 for none) and where.
+            val paced = LongArray(1)
+            val pacedAt = DoubleArray(2)
+            val listener = LocationListener { location ->
+                if (location.hasSpeed()) {
+                    if (!riding && location.speed > RIDING_SPEED) riding = true
+                    if (riding && location.speed < WALKING_SPEED) riding = false
+                }
+                // A sign of moving switches the dot's fixes to every second at once.
+                val moves = movementWatch.fix(
+                    SystemClock.elapsedRealtime(),
+                    location.latitude,
+                    location.longitude,
+                    if (location.hasSpeed()) location.speed else Float.NaN,
+                    if (location.hasAccuracy()) location.accuracy else 0f,
+                )
+                if (moves != ownMoving) ownMoving = moves
+                // Every fix moves the dot; the page takes one at its own pace only, so the many
+                // fixes for the dot do not build the page again each second.
+                ownDot.deviceFix(location)
+                val at = SystemClock.elapsedRealtime()
+                if (paced[0] != 0L && (at - paced[0] < paceMillis - PACE_SLACK_MILLIS ||
+                        metresApart(pacedAt[0], pacedAt[1], location.latitude, location.longitude) < paceMeters)
+                ) {
+                    return@LocationListener
+                }
+                paced[0] = at
+                pacedAt[0] = location.latitude
+                pacedAt[1] = location.longitude
+                val place = location.latitude to location.longitude
+                // The widgets get no position of their own in the background: they take this one.
+                recordWidgetPosition(context, location)
+                // On a walk the traveller may leave its way: then a new one is asked for.
+                if (often) watchWalk(location)
+                if (following && prefs.sourceChoice.covers(place.first, place.second)) ownLocation = place
+                val moved = usePosition(place)
+                // A start that waits for the position gets it from here as well.
+                if (originPending[0]) startFromPosition(moved)
+            }
+            // What is known already bridges the time until the first update.
+            if (following) ownLocation = devicePosition ?: readLocation(context, prefs.sourceChoice)
+            val ask = dotLocationAsk(
+                dotOnly = dotOnly,
+                moving = dotMoving,
+                dotMillis = if (savingBattery) DOT_SAVER_INTERVAL_MILLIS else DOT_INTERVAL_MILLIS,
+                precise = !savingBattery,
+                base = LocationAsk(
+                    intervalMillis = when {
+                        !dotShown -> paceMillis
+                        savingBattery -> DOT_SAVER_INTERVAL_MILLIS
+                        else -> DOT_INTERVAL_MILLIS
+                    },
+                    minMeters = if (dotShown) 0f else paceMeters,
+                    precise = often || (dotShown && !savingBattery),
+                ),
+            )
+            startLocationUpdates(
+                manager = manager,
+                listener = listener,
+                intervalMillis = ask.intervalMillis,
+                minMeters = ask.minMeters,
+                precise = ask.precise,
+                executor = context.mainExecutor,
+            )
+            onDispose { stopLocationUpdates(manager, listener) }
+        }
+
+        // The new way of a re-routed walk came in: drawn from now on, and its length gives the
+        // minutes still to walk. Without one (no way found, no answer) the walk keeps what it had.
+        // Waits on the ways that come in here, not by a state of the page: that would draw it all again for every way.
+        LaunchedEffect(walkDetour?.pending, walkDetour?.from) {
+            if (walkDetour?.pending != true) return@LaunchedEffect
+            FootPaths.version.collect {
+                val state = walkDetour ?: return@collect
+                if (!state.pending) return@collect
+                when (FootPaths.statusBetween(state.from, state.to)) {
+                    FootWay.Real -> {
+                        val path = FootPaths.wayBetween(state.from, state.to)
+                        walkDetour = state.copy(pending = false, path = path, remainingMeters = routeMeters(path), at = OffsetDateTime.now())
+                        offRoute.reset()
+                        FootPaths.setDetour(state.leg, path)
+                    }
+                    FootWay.Straight, FootWay.Short -> walkDetour = state.copy(pending = false)
+                    FootWay.Pending -> Unit
+                }
+            }
+        }
+        // The trip ended or another one is followed: its walk is no longer watched.
+        LaunchedEffect(companion?.id) {
+            if (walkFocus == null) endWalkWatch()
+        }
+
+        // A closed search forgets where it was opened from.
+        LaunchedEffect(searchMode) {
+            if (searchMode == null) searchOrigin = null
+        }
+
+        LaunchedEffect(connectionsOpen) {
+            if (!connectionsOpen) return@LaunchedEffect
+            while (true) {
+                delay(BatterySaver.pace(JourneyRefreshPace.millis(JOURNEY_REFRESH_MILLIS)))
+                val loaded = journeys.orEmpty()
+                val picked = connectionsState.selectedId
+                val inView = if (planning) {
+                    planIds
+                } else {
+                    connectionsState.chartState.layoutInfo.visibleItemsInfo.map { it.key }
+                }
+                val moment = OffsetDateTime.now()
+                val nowMillis = System.currentTimeMillis()
+                val round = loaded
+                    .filter { it.refreshable && it.arrival.isAfter(moment) }
+                    // Not again so soon after its stops were loaded (see loadStops).
+                    .filter { refreshDue(refreshedAt[it.id], nowMillis, JOURNEY_MIN_REFRESH_MILLIS) }
+                    .filter { it.departure.isBefore(moment.plusHours(LIVE_HORIZON_HOURS)) }
+                    .sortedBy { journey ->
+                        when (journey.id) {
+                            picked -> 0
+                            in inView -> 1
+                            else -> 2
+                        }
+                    }
+                    .take(MAX_REFRESH_PER_ROUND)
+                // Journeys made in the app share the handle of the one they were made from: loaded once.
+                val answers = RefreshRound<Journey>()
+                for (old in round) {
+                    val asked = answers.loaded
+                    try {
+                        // A journey that shows its stops on the way gets them with fresh times.
+                        val withStops = old.legs.any { it.stopovers.isNotEmpty() }
+                        source.refreshed(old, stopovers = withStops, polylines = false, round = answers)
+                            ?.let { fresh -> if (replaceJourney(old, fresh)) LiveFreshness.mark(LiveSource.Journeys, true.takeIf { io.github.jnbp.nextstop.data.journeysCarryRealtime(listOf(fresh)) }) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Silent: the journey keeps its last known times until the next round.
+                    }
+                    // A pause only after a request: an answer taken from this round asks nothing.
+                    if (answers.loaded != asked) delay(JOURNEY_REFRESH_PAUSE_MILLIS)
+                }
+                // rv138: the selection check of the walkthrough captures right after a round.
+                JourneyRefreshPace.roundDone()
+            }
+        }
+
+        // A pinned place is named after what lies next to it.
+        LaunchedEffect(pinned) {
+            pinnedNeighbour = null
+            pinnedDetails = null
+            pinLookup = true
+            val pin = pinned ?: return@LaunchedEffect
+            // Its full name and address, where the device can tell them.
+            launch {
+                pinnedDetails = reverseGeocode(context, pin.first, pin.second)
+                pinLookup = false
+            }
+            try {
+                pinnedNeighbour = source.nearestPlace(pin.first, pin.second)?.name
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Without an answer the place keeps its plain name.
+            }
+        }
+
+        LaunchedEffect(courseId, appStarted) {
+            if (courseId == null) {
+                course = null
+                courseFailed = false
+                return@LaunchedEffect
+            }
+            if (!appStarted) return@LaunchedEffect
+            if (course?.tripId != courseId) {
+                course = null
+                courseFailed = false
+                // A new course looks at its vehicle again; where the line is not to be framed, the map stays.
+                courseCamera.open(follow = courseFrame.courseFit[0])
+                val timing = FlowTiming("ride course")
+                try {
+                    val loaded = source.tripCourse(courseId)
+                    timing.done(loaded.stops.size)
+                    val path = thinned(loaded.path)
+                    // Named as the ride, departure or vehicle it was opened from (see CourseRequest).
+                    course = courseAsRequested(loaded.copy(path = path), courseRequest)
+                    if (courseFrame.courseFit[0]) {
+                        // The list of stops comes in with the course: the frame waits until it stands,
+                        // so the room between header and list is measured as it is.
+                        delay(COURSE_FIT_WAIT_MILLIS)
+                        // From a tapped vehicle the camera follows it with its next stops (see CourseFollow).
+                        val request = courseRequest
+                        if (request?.fromVehicle != true || request.tripId != courseId) {
+                            fitCamera(path.ifEmpty { loaded.stops.mapNotNull { it.place?.position } }, topDp = 130, bottomDp = 360)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    courseFailed = true
+                    return@LaunchedEffect
+                }
+            }
+            while (true) {
+                delay(BatterySaver.pace(COURSE_REFRESH_MILLIS))
+                try {
+                    val stops = source.tripStopovers(courseId)
+                    if (stops.isNotEmpty()) course = course?.copy(stops = stops)?.let { withKnownCourseLive(it) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The course keeps its last known times.
+                }
+            }
+        }
+
+        // The live position of the vehicle of the open course: taken over from the map of all
+        // vehicles where it was there, then asked for around where it is (or, without a report
+        // yet, where the timetable has it) while the course stays open. A report that is not
+        // renewed for a while gives way to the timetable again.
+        LaunchedEffect(courseId, appStarted) {
+            if (courseId == null) {
+                courseLive = null
+                return@LaunchedEffect
+            }
+            if (courseLive?.vehicle?.tripId != courseId) {
+                courseLive = vehicles.firstOrNull { it.tripId == courseId }?.let { LiveVehicle(it, vehiclesSince) }
+            }
+            if (!appStarted) return@LaunchedEffect
+            val spot = DoubleArray(2)
+            while (true) {
+                delay(if (courseLive == null) COURSE_LIVE_FIRST_MILLIS else BatterySaver.pace(COURSE_LIVE_MILLIS))
+                val known = courseLive
+                val around = when {
+                    known != null && known.locate(SystemClock.uptimeMillis(), spot) -> spot[0] to spot[1]
+                    latestCourseTrack?.takeIf { it.tripId == courseId }?.locate(System.currentTimeMillis(), spot) == true -> spot[0] to spot[1]
+                    else -> null
+                } ?: continue
+                try {
+                    val found = source.vehicles(
+                        north = around.first + COURSE_LIVE_SPAN,
+                        west = around.second - COURSE_LIVE_SPAN * 1.6,
+                        south = around.first - COURSE_LIVE_SPAN,
+                        east = around.second + COURSE_LIVE_SPAN * 1.6,
+                        results = MAX_VEHICLES,
+                    ).firstOrNull { it.tripId == courseId }
+                    val nowMillis = SystemClock.uptimeMillis()
+                    courseLive = when {
+                        found != null -> LiveVehicle(found, nowMillis)
+                        known != null && nowMillis - known.since < COURSE_LIVE_STALE_MILLIS -> known
+                        else -> null
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The last report stays until it is stale.
+                }
+            }
+        }
+
+        LaunchedEffect(footJourneys) {
+            FootPaths.want(footJourneys)
+        }
+        LaunchedEffect(footFocus) {
+            val focus = footFocus ?: return@LaunchedEffect
+            focus.journey?.let { FootPaths.want(listOf(it)) }
+            FootPaths.wantWalk(focus.walk)
+        }
+
+        LaunchedEffect(map, planKey) {
+            if (planKey == null) return@LaunchedEffect
+            val points = planShown.flatMap { journey -> journey.legs.flatMap { it.path } }
+            fitCamera(points, topDp = 170, bottomDp = 190)
+        }
+
+        LaunchedEffect(map, planPickKey) {
+            val previous = lastPlanPick[0]
+            lastPlanPick[0] = planPickKey
+            if (planPickKey == null || previous == null || previous == planPickKey) return@LaunchedEffect
+            // A new search brings other options: the option before is not among them, and the
+            // frame of all options stays.
+            if (visibleJourneys.orEmpty().none { it.id == previous }) return@LaunchedEffect
+            val picked = planPicked?.takeIf { it.id == planPickKey } ?: return@LaunchedEffect
+            val points = picked.legs.flatMap { leg ->
+                leg.path.ifEmpty { listOfNotNull(leg.fromPlace?.position, leg.toPlace?.position) }
+            }
+            fitCamera(points, topDp = 170, bottomDp = 190)
+        }
     }
+    positionEffects()
 
     fun swapEnds() {
-        val start = origin ?: selectedStop ?: return
+        val start = origin ?: shownStartStop ?: return
         val end = destination ?: return
         patternFilter = null
         origin = end
@@ -5946,7 +6745,7 @@ fun AppRoot() {
                 }
             }
             val found = nearest
-            if (found != null) connectionsState.selectedId = found
+            if (found != null) connectionsState.pick(found)
             found != null
         },
     )
@@ -6068,13 +6867,6 @@ fun AppRoot() {
     // The app's own layers (network, vehicles, stops) belong to the surroundings: hidden while a
     // journey or a line is on the map.
     val ownLayersShown = mapShown && (onStart || onMapTab)
-    LaunchedEffect(map, styleTick, ownLayersShown, StationDetailSetting.shown, EntranceSetting.mode, PerfLab.hiddenLayers) {
-        map?.style?.takeIf { it.isFullyLoaded }?.let {
-            showAppLayers(it, ownLayersShown)
-            // Debug and staging builds: the layer groups switched off in the performance lab.
-            if (PerfLab.available) applyPerfLabLayers(it)
-        }
-    }
     // The packs of other German states, where the app has them: those where the map is.
     // Whoever added a pack (this map, a journey search, a call cut short by a newer map
     // position), the details of all stations are made anew from it, so entrances and lifts
@@ -6083,36 +6875,6 @@ fun AppRoot() {
     // With journeys to rate, the change walks are read off the main thread before the first
     // rating asks for them there (see OsmStations.warmWalks).
     val journeysToRate = journeys != null
-    LaunchedEffect(journeysToRate, osmLoaded, osmGeneration) {
-        if (journeysToRate && osmLoaded) OsmStations.warmWalks()
-    }
-    LaunchedEffect(osmLoaded, mapCenter) {
-        val center = mapCenter ?: return@LaunchedEffect
-        if (!osmLoaded) return@LaunchedEffect
-        // Zoomed far out the map shows nothing of these packs (no signs below the district
-        // tier), but every rest of the camera over another part of the country read more of
-        // them: the data grew with each, everything made from it (station details, signs,
-        // notices) was made anew over all of it, and the app stuttered until it was closed.
-        val zoom = map?.cameraPosition?.zoom ?: return@LaunchedEffect
-        if (zoom < OSM_REGIONS_MIN_ZOOM) return@LaunchedEffect
-        // A new pack is read whole and makes the details, signs and notices anew: in the first
-        // seconds of the map that waits until it rests a moment (see MapQuiet).
-        if (MapQuiet.fresh()) MapQuiet.awaitRest(OSM_PACKS_AFTER_SHOWN_MILLIS)
-        OsmStations.ensureRegions(listOf(center))
-    }
-    LaunchedEffect(map, styleTick, osmLoaded, osmGeneration) {
-        if (!osmLoaded) return@LaunchedEffect
-        // Built off the main thread (cached per generation), then handed to the map while it
-        // rests: some ten thousand features into one source, cut into tiles anew.
-        prepareStationDetails()
-        MapQuiet.awaitRest(0L)
-        map?.style?.takeIf { it.isFullyLoaded }?.let { style ->
-            val started = SystemClock.uptimeMillis()
-            setStationDetails(style)
-            val took = SystemClock.uptimeMillis() - started
-            if (took > PERF_SLOW_MAIN_MILLIS) DiagLog.w(PERF_LOG_TAG) { "station details generation $osmGeneration set in $took ms on the main thread" }
-        }
-    }
     // The colours of the stop signs follow the look of the app.
     val signColors = StopSignColors(
         ground = AppColors.Card.toArgb(),
@@ -6120,77 +6882,18 @@ fun AppRoot() {
         address = AppColors.Muted.toArgb(),
     )
     val currentSignColors by rememberUpdatedState(signColors)
-    LaunchedEffect(map, styleTick, signColors) {
-        map?.style?.takeIf { it.isFullyLoaded }?.let { setStopSignColors(it, density, signColors) }
-    }
     // The stops of the surroundings as signs in the map's own layer, by the zoom tier: none
     // for the whole city, only stations of the rapid network for a district, all of them
     // nearby. The marked stop is drawn apart, in a layer of its own (see setSelectedStop).
     val markedStopId = if (stopMarked) selectedStopId else null
-    // The stations and stop areas of the offline data on the screen (and a margin), once the map
-    // rests: only stations for a district, all of them nearby, none for the whole city. Built
-    // off the main thread from the cells OsmStations keeps anyway.
-    LaunchedEffect(mapBox, tier, osmLoaded, osmGeneration) {
-        val box = mapBox
-        // Zoomed out to the city the signs are not drawn; the stops found so far stay, so
-        // zooming back in to the same place needs no new ones (and no new signs).
-        if (tier == MapTier.City) return@LaunchedEffect
-        if (box == null || !osmLoaded) {
-            if (osmMapStops.isNotEmpty()) osmMapStops = emptyList()
-            return@LaunchedEffect
-        }
-        delay(120)
-        val grown = grownBox(box)
-        osmMapStops = withContext(Dispatchers.Default) {
-            AllocProbe.measureAny(AllocProbe.MAP_STOPS, { it.size }) {
-                OsmStations.mapStops(grown[0], grown[1], grown[2], grown[3], stationsOnly = tier == MapTier.District)
-            }
-        }
-    }
     val markedForSigns = selectedStop?.takeIf { it.id == markedStopId }
     // Merging the stops and grouping them into stations takes a while with many stops: it runs
     // off the main thread, so a map that comes to rest or the map tab that opens does not
     // stutter meanwhile. The signs shown so far stay until the new ones are ready.
     val signsInBackground = PerfLab.signsInBackground
     var signStops by remember { mutableStateOf<List<Stop>>(emptyList()) }
-    LaunchedEffect(stops, osmMapStops, tier, markedStopId, markedForSigns, ownLayersShown, osmGeneration, signsInBackground) {
-        val providerStops = stops
-        val offlineStops = osmMapStops
-        val signTier = tier
-        val marked = markedForSigns
-        val markedId = markedStopId
-        val shown = ownLayersShown
-        // Zoomed out to the city the sign layer draws nothing (it starts at CITY_ZOOM): the
-        // signs stay as they are, so zooming back in does not build and put them anew.
-        if (shown && signTier == MapTier.City) return@LaunchedEffect
-        fun buildSigns(): List<Stop> = if (!shown) {
-            emptyList<Stop>()
-        } else {
-            // The provider's stops with their ids, and the offline ones no provider stop stands for;
-            // one sign per station, none beside the marked one (see stationSigns).
-            val all = stationSigns(mergeMapStops(providerStops, offlineStops, marked), marked, ::osmStationComplex)
-            when (signTier) {
-                MapTier.City -> emptyList<Stop>()
-                MapTier.District -> all.filter { stop -> stop.id != markedId && stop.products.any(::isMajorProduct) }
-                MapTier.Neighbourhood -> all.filter { stop -> stop.id != markedId }
-            }
-        }
-        fun build(): List<Stop> = AllocProbe.measureAny(AllocProbe.SIGNS_BUILD, { it.size }) { buildSigns() }
-        val built = if (!shown || signTier == MapTier.City || !signsInBackground) build() else withContext(Dispatchers.Default) { build() }
-        if (built.size > PERF_MANY_SIGNS) DiagLog.w(PERF_LOG_TAG) { "${built.size} stop signs at tier $signTier (${offlineStops.size} offline stops)" }
-        if (built != signStops) signStops = built
-    }
-    // At the start the signs fade in once they are there, a step after the map (see StopSignsIntro).
-    StopSignsIntro(map = map, styleTick = styleTick, hasSigns = signStops.isNotEmpty())
     // With the setting on, bus and tram stops show their name in green close up instead of the "H".
     val stopsNamed = StopNameSetting.named
-    LaunchedEffect(map, styleTick, signStops, stopsNamed) {
-        map?.style?.takeIf { it.isFullyLoaded }?.let { style ->
-            setStopSigns(style, signStops, stopsNamed)
-            // The marked stop's pills keep clear of the station signs now on the map.
-            map?.cameraPosition?.let { camera -> declutterSelectedPositions(style, camera.zoom, camera.bearing) }
-        }
-    }
     // The marked stop at every tier: its sign with a green ring, its name in green below it and,
     // close up, its stop positions with the lines that leave from each; all still below the
     // vehicles. Only this stop shows its positions. Marking it springs the sign in and fades its
@@ -6201,110 +6904,26 @@ fun AppRoot() {
     // The bar of the tabs comes in at the start after the cards (see IntroStep.NAV): it rises
     // and fades with the spring of the app. With animations off it is there at once.
     val navIntro = remember { Animatable(if (Startup.navIn || !animationsOn) 1f else 0f) }
-    LaunchedEffect(navIntro) {
-        if (navIntro.value >= 1f) return@LaunchedEffect
-        try {
-            awaitIntroStep(IntroStep.NAV)
-            navIntro.animateTo(1f, Motion.settle())
-        } finally {
-            // Also when cut short: a page built again shows the bar at once.
-            Startup.navIn = true
-        }
-    }
     val currentMarkedStop by rememberUpdatedState(markedStop)
-    LaunchedEffect(map, styleTick, markedStop?.id, markedStop != null, osmLoaded, osmGeneration) {
-        val style = map?.style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        val stop = currentMarkedStop
-        setSelectedStop(style, stop)
-        val positions = setSelectedStopPositions(style, stop)
-        map?.cameraPosition?.let { camera -> declutterSelectedPositions(style, camera.zoom, camera.bearing) }
-        if (stop == null) return@LaunchedEffect
-        if (!animationsOn) {
-            setSelectedStopAppear(style, stopHop(STOP_HOP_AT_REST))
-            return@LaunchedEffect
-        }
-        // The sign hops up and lands, its name fades in, its positions pop in one by one.
-        val total = stopHopMillis(positions)
-        val clock = Animatable(0f)
-        setSelectedStopAppear(style, stopHop(0f))
-        clock.animateTo(total.toFloat(), tween(total.toInt(), easing = LinearEasing)) {
-            setSelectedStopAppear(style, stopHop(value))
-        }
-        setSelectedStopAppear(style, stopHop(STOP_HOP_AT_REST))
-    }
+    // Under the loading ground of the map (a map made anew or woken when coming back) the sign
+    // only stands there; it hops in once the map itself shows.
+    val mapUncovered = !MapCover.covered
     // Disruptions on the map (see MapNoticeLayer, MapNoticeUi): a sign at the stops the notices
     // the app knows are about, from the city tier on, unless switched off in the settings. The
     // departures loaded anyway add theirs; an area the map rests in close up adds those of a
     // few big stops in view, at most once in a few minutes.
     val noticesOn = MapNoticeSetting.shown && ownLayersShown && tier != MapTier.City
-    LaunchedEffect(departures) {
-        if (departures.isNotEmpty()) MapNoticePool.putDepartures("stop", departures, selectedStop)
-    }
-    LaunchedEffect(nearbyDepartures) {
-        if (nearbyDepartures.isNotEmpty()) MapNoticePool.putDepartures("nearby", nearbyDepartures, null)
-    }
-    LaunchedEffect(mapBox, noticesOn, appSettled) {
-        val box = mapBox ?: return@LaunchedEffect
-        if (!noticesOn || !appSettled) return@LaunchedEffect
-        val zoom = map?.cameraPosition?.zoom ?: return@LaunchedEffect
-        if (zoom < NOTICE_REFRESH_ZOOM) return@LaunchedEffect
-        // Only once the map rests there a moment.
-        delay(NOTICE_REFRESH_DELAY_MILLIS)
-        MapNoticePool.refreshArea(source, box, stops)
-    }
     var mapNoticeMarks by remember { mutableStateOf<List<NoticeMarker>>(emptyList()) }
     // Whether signs were on the map before: only signs that come where there were none fade in.
     val noticesWereShown = remember { BooleanArray(1) }
     // The sign tapped on the map: its notices in a sheet.
     var openNotice by remember { mutableStateOf<NoticeMarker?>(null) }
     val noticeVersion = MapNoticePool.version
-    val hiddenNotices = HiddenNotices.list
+    val hiddenNotices = mapHiddenNotices()
     val noticeRouteIds = remember(savedRoutes, savedPatterns) {
         savedRoutes.map { it.id } + savedPatterns.map { SavedRoute(it.from, it.to).id }
     }
-    LaunchedEffect(noticesOn, noticeVersion, hiddenNotices, osmLoaded, osmGeneration, noticeRouteIds, stops) {
-        if (!noticesOn) {
-            mapNoticeMarks = emptyList()
-            return@LaunchedEffect
-        }
-        delay(150)
-        val hiddenIds = hiddenNotices.mapTo(HashSet()) { it.id }
-        val known = stops
-        val (seen, markers) = withContext(Dispatchers.Default) {
-            AllocProbe.measureAny(AllocProbe.NOTICE_MARKS, { it.second.size }) {
-                val items = MapNoticePool.known(context, noticeRouteIds)
-                val names = MapNoticePool.namesFor(items, known, osmGeneration)
-                items.mapTo(HashSet()) { it.id } to noticeMarkers(items, names, hiddenIds)
-            }
-        }
-        HiddenNotices.prune(context, seen)
-        mapNoticeMarks = markers
-    }
     val noticeColors = noticeMarkColors()
-    // Again when the signs change: each sits on the corner of its stop's sign (see NoticeSignSpots).
-    LaunchedEffect(map, styleTick, mapNoticeMarks, noticeColors, signStops, markedStop?.id, stopsNamed) {
-        val style = map?.style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
-        val wasEmpty = !noticesWereShown[0]
-        noticesWereShown[0] = mapNoticeMarks.isNotEmpty()
-        // At the start the signs are held unseen until their step (after the map, its stop
-        // signs and vehicles, see IntroStep), then fade in.
-        val introHeld = animationsOn && !Startup.noticesIn
-        if (introHeld) setNoticeAppear(style, 0f)
-        setNoticeMarkers(style, mapNoticeMarks, density, noticeColors)
-        if (introHeld) {
-            awaitIntroStep(IntroStep.NOTICES)
-            if (mapNoticeMarks.isNotEmpty()) Startup.noticesIn = true
-        }
-        // Signs that come where there were none fade in, unless animations are off.
-        if (!animationsOn || (!wasEmpty && !introHeld) || mapNoticeMarks.isEmpty()) {
-            setNoticeAppear(style, 1f)
-            return@LaunchedEffect
-        }
-        val appear = Animatable(0f)
-        setNoticeAppear(style, 0f)
-        appear.animateTo(1f, tween(NOTICE_APPEAR_MILLIS, easing = LinearEasing)) { setNoticeAppear(style, value) }
-        setNoticeAppear(style, 1f)
-    }
     openNotice?.let { marker ->
         MapNoticeSheet(
             marker = marker,
@@ -6317,18 +6936,208 @@ fun AppRoot() {
             onDismiss = { openNotice = null },
         )
     }
-    // Into the map while it rests: a new source of thousands of points is cut into tiles anew
-    // and competes with the tiles of a moving map.
-    LaunchedEffect(map, styleTick, rapidNetwork) {
-        val network = rapidNetwork ?: return@LaunchedEffect
-        MapQuiet.awaitRest(0L)
-        map?.style?.takeIf { it.isFullyLoaded }?.let { AllocProbe.measure(AllocProbe.NETWORK_PUSH) { setRapidNetwork(it, network) } }
+    // The effects that keep the map's own layers, signs and notices up to date, in a lambda of
+    // their own (AppRoot's method is at the JVM's 64 KB limit).
+    val mapLayerEffects: @Composable () -> Unit = {
+        LaunchedEffect(map, styleTick, ownLayersShown, StationDetailSetting.shown, EntranceSetting.mode, PerfLab.hiddenLayers) {
+            map?.style?.takeIf { it.isFullyLoaded }?.let {
+                showAppLayers(it, ownLayersShown)
+                // Debug and staging builds: the layer groups switched off in the performance lab.
+                if (PerfLab.available) applyPerfLabLayers(it)
+            }
+        }
+        LaunchedEffect(journeysToRate, osmLoaded, osmGeneration) {
+            if (journeysToRate && osmLoaded) OsmStations.warmWalks()
+        }
+        // rv82: the pack of the region the user is in, read when the app opens (see PackWarmUp).
+        PackWarmUp(osmLoaded, devicePosition)
+        LaunchedEffect(osmLoaded, mapCenter) {
+            val center = mapCenter ?: return@LaunchedEffect
+            if (!osmLoaded) return@LaunchedEffect
+            // Zoomed far out the map shows nothing of these packs (no signs below the district
+            // tier), but every rest of the camera over another part of the country read more of
+            // them: the data grew with each, everything made from it (station details, signs,
+            // notices) was made anew over all of it, and the app stuttered until it was closed.
+            val zoom = map?.cameraPosition?.zoom ?: return@LaunchedEffect
+            if (zoom < OSM_REGIONS_MIN_ZOOM) return@LaunchedEffect
+            // A new pack is read whole and makes the details, signs and notices anew: in the first
+            // seconds of the map that waits until it rests a moment (see MapQuiet).
+            if (MapQuiet.fresh()) MapQuiet.awaitRest(OSM_PACKS_AFTER_SHOWN_MILLIS)
+            OsmStations.ensureRegions(listOf(center))
+        }
+        LaunchedEffect(map, styleTick, osmLoaded, osmGeneration) {
+            if (!osmLoaded) return@LaunchedEffect
+            // Built off the main thread (cached per generation), then handed to the map while it
+            // rests: some ten thousand features into one source, cut into tiles anew.
+            prepareStationDetails()
+            MapQuiet.awaitRest(0L)
+            map?.style?.takeIf { it.isFullyLoaded }?.let { style ->
+                val started = SystemClock.uptimeMillis()
+                setStationDetails(style)
+                val took = SystemClock.uptimeMillis() - started
+                if (took > PERF_SLOW_MAIN_MILLIS) DiagLog.w(PERF_LOG_TAG) { "station details generation $osmGeneration set in $took ms on the main thread" }
+            }
+        }
+        LaunchedEffect(map, styleTick, signColors) {
+            map?.style?.takeIf { it.isFullyLoaded }?.let { setStopSignColors(it, density, signColors) }
+        }
+        // The stations and stop areas of the offline data on the screen (and a margin), once the map
+        // rests: only stations for a district, all of them nearby, none for the whole city. Built
+        // off the main thread from the cells OsmStations keeps anyway.
+        LaunchedEffect(mapBox, tier, osmLoaded, osmGeneration) {
+            val box = mapBox
+            // Zoomed out to the city the signs are not drawn; the stops found so far stay, so
+            // zooming back in to the same place needs no new ones (and no new signs).
+            if (tier == MapTier.City) return@LaunchedEffect
+            if (box == null || !osmLoaded) {
+                if (osmMapStops.isNotEmpty()) osmMapStops = emptyList()
+                return@LaunchedEffect
+            }
+            delay(120)
+            val grown = grownBox(box)
+            osmMapStops = withContext(Dispatchers.Default) {
+                AllocProbe.measureAny(AllocProbe.MAP_STOPS, { it.size }) {
+                    OsmStations.mapStops(grown[0], grown[1], grown[2], grown[3], stationsOnly = tier == MapTier.District)
+                }
+            }
+        }
+        LaunchedEffect(stops, osmMapStops, tier, markedStopId, markedForSigns, ownLayersShown, osmGeneration, signsInBackground) {
+            val providerStops = stops
+            val offlineStops = osmMapStops
+            val signTier = tier
+            val marked = markedForSigns
+            val markedId = markedStopId
+            val shown = ownLayersShown
+            // Zoomed out to the city the sign layer draws nothing (it starts at CITY_ZOOM): the
+            // signs stay as they are, so zooming back in does not build and put them anew.
+            if (shown && signTier == MapTier.City) return@LaunchedEffect
+            fun buildSigns(): List<Stop> = if (!shown) {
+                emptyList<Stop>()
+            } else {
+                // The provider's stops with their ids, and the offline ones no provider stop stands for;
+                // one sign per station, none beside the marked one (see stationSigns).
+                val all = stationSigns(mergeMapStops(providerStops, offlineStops, marked), marked, ::osmStationComplex)
+                when (signTier) {
+                    MapTier.City -> emptyList<Stop>()
+                    MapTier.District -> all.filter { stop -> stop.id != markedId && stop.products.any(::isMajorProduct) }
+                    MapTier.Neighbourhood -> all.filter { stop -> stop.id != markedId }
+                }
+            }
+            fun build(): List<Stop> = AllocProbe.measureAny(AllocProbe.SIGNS_BUILD, { it.size }) { buildSigns() }
+            val built = if (!shown || signTier == MapTier.City || !signsInBackground) build() else withContext(Dispatchers.Default) { build() }
+            if (built.size > PERF_MANY_SIGNS) DiagLog.w(PERF_LOG_TAG) { "${built.size} stop signs at tier $signTier (${offlineStops.size} offline stops)" }
+            if (built != signStops) signStops = built
+        }
+        // At the start the signs fade in once they are there, a step after the map (see StopSignsIntro).
+        StopSignsIntro(map = map, styleTick = styleTick, hasSigns = signStops.isNotEmpty())
+        LaunchedEffect(map, styleTick, signStops, stopsNamed) {
+            map?.style?.takeIf { it.isFullyLoaded }?.let { style ->
+                setStopSigns(style, signStops, stopsNamed)
+                // The marked stop's pills keep clear of the station signs now on the map.
+                map?.cameraPosition?.let { camera -> declutterSelectedPositions(style, camera.zoom, camera.bearing) }
+            }
+        }
+        LaunchedEffect(navIntro) {
+            if (navIntro.value >= 1f) return@LaunchedEffect
+            try {
+                awaitIntroStep(IntroStep.NAV)
+                navIntro.animateTo(1f, Motion.settle())
+            } finally {
+                // Also when cut short: a page built again shows the bar at once.
+                Startup.navIn = true
+            }
+        }
+        LaunchedEffect(map, styleTick, markedStop?.id, markedStop != null, osmLoaded, osmGeneration, NightLineSetting.nightOnly, mapUncovered) {
+            val style = map?.style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+            val stop = currentMarkedStop
+            setSelectedStop(style, stop)
+            val positions = setSelectedStopPositions(style, stop)
+            map?.cameraPosition?.let { camera -> declutterSelectedPositions(style, camera.zoom, camera.bearing) }
+            if (stop == null) return@LaunchedEffect
+            if (!animationsOn || !mapUncovered) {
+                setSelectedStopAppear(style, stopHop(STOP_HOP_AT_REST))
+                return@LaunchedEffect
+            }
+            // The sign hops up and lands, its name fades in, its positions pop in one by one.
+            val total = stopHopMillis(positions)
+            val clock = Animatable(0f)
+            setSelectedStopAppear(style, stopHop(0f))
+            clock.animateTo(total.toFloat(), tween(total.toInt(), easing = LinearEasing)) {
+                setSelectedStopAppear(style, stopHop(value))
+            }
+            setSelectedStopAppear(style, stopHop(STOP_HOP_AT_REST))
+        }
+        LaunchedEffect(departures) {
+            if (departures.isNotEmpty()) MapNoticePool.putDepartures("stop", departures, selectedStop)
+        }
+        LaunchedEffect(nearbyDepartures) {
+            if (nearbyDepartures.isNotEmpty()) MapNoticePool.putDepartures("nearby", nearbyDepartures, null)
+        }
+        LaunchedEffect(mapBox, noticesOn, appSettled) {
+            val box = mapBox ?: return@LaunchedEffect
+            if (!noticesOn || !appSettled) return@LaunchedEffect
+            val zoom = map?.cameraPosition?.zoom ?: return@LaunchedEffect
+            if (zoom < NOTICE_REFRESH_ZOOM) return@LaunchedEffect
+            // Only once the map rests there a moment.
+            delay(NOTICE_REFRESH_DELAY_MILLIS)
+            MapNoticePool.refreshArea(source, box, stops)
+        }
+        LaunchedEffect(noticesOn, noticeVersion, hiddenNotices, osmLoaded, osmGeneration, noticeRouteIds, stops) {
+            if (!noticesOn) {
+                mapNoticeMarks = emptyList()
+                return@LaunchedEffect
+            }
+            delay(150)
+            val hiddenIds = hiddenNotices.ids
+            val known = stops
+            val (seen, markers) = withContext(Dispatchers.Default) {
+                AllocProbe.measureAny(AllocProbe.NOTICE_MARKS, { it.second.size }) {
+                    val items = MapNoticePool.known(context, noticeRouteIds)
+                    val names = MapNoticePool.namesFor(items, known, osmGeneration)
+                    items to noticeMarkers(items, names, hiddenIds, hiddenNotices::acknowledged)
+                }
+            }
+            HiddenNotices.prune(context, seen)
+            mapNoticeMarks = markers
+        }
+        // Again when the signs change: each sits on the corner of its stop's sign (see NoticeSignSpots).
+        LaunchedEffect(map, styleTick, mapNoticeMarks, noticeColors, signStops, markedStop?.id, stopsNamed) {
+            val style = map?.style?.takeIf { it.isFullyLoaded } ?: return@LaunchedEffect
+            val wasEmpty = !noticesWereShown[0]
+            noticesWereShown[0] = mapNoticeMarks.isNotEmpty()
+            // At the start the signs are held unseen until their step (after the map, its stop
+            // signs and vehicles, see IntroStep), then fade in.
+            val introHeld = animationsOn && !Startup.noticesIn
+            if (introHeld) setNoticeAppear(style, 0f)
+            setNoticeMarkers(style, mapNoticeMarks, density, noticeColors)
+            if (introHeld) {
+                awaitIntroStep(IntroStep.NOTICES)
+                if (mapNoticeMarks.isNotEmpty()) Startup.noticesIn = true
+            }
+            // Signs that come where there were none fade in, unless animations are off.
+            if (!animationsOn || (!wasEmpty && !introHeld) || mapNoticeMarks.isEmpty()) {
+                setNoticeAppear(style, 1f)
+                return@LaunchedEffect
+            }
+            val appear = Animatable(0f)
+            setNoticeAppear(style, 0f)
+            appear.animateTo(1f, tween(NOTICE_APPEAR_MILLIS, easing = LinearEasing)) { setNoticeAppear(style, value) }
+            setNoticeAppear(style, 1f)
+        }
+        // Into the map while it rests: a new source of thousands of points is cut into tiles anew
+        // and competes with the tiles of a moving map.
+        LaunchedEffect(map, styleTick, rapidNetwork) {
+            val network = rapidNetwork ?: return@LaunchedEffect
+            MapQuiet.awaitRest(0L)
+            map?.style?.takeIf { it.isFullyLoaded }?.let { AllocProbe.measure(AllocProbe.NETWORK_PUSH) { setRapidNetwork(it, network) } }
+        }
+        LaunchedEffect(map, styleTick, tramNetwork) {
+            val network = tramNetwork ?: return@LaunchedEffect
+            MapQuiet.awaitRest(0L)
+            map?.style?.takeIf { it.isFullyLoaded }?.let { AllocProbe.measure(AllocProbe.NETWORK_PUSH) { setTramNetwork(it, network) } }
+        }
     }
-    LaunchedEffect(map, styleTick, tramNetwork) {
-        val network = tramNetwork ?: return@LaunchedEffect
-        MapQuiet.awaitRest(0L)
-        map?.style?.takeIf { it.isFullyLoaded }?.let { AllocProbe.measure(AllocProbe.NETWORK_PUSH) { setTramNetwork(it, network) } }
-    }
+    mapLayerEffects()
 
     // What the card of a pinned place does, on the map tab and in the start sheet alike.
     val pinTitle = pinnedPoi ?: pinnedDetails?.title ?: pinnedName
@@ -6445,6 +7254,14 @@ fun AppRoot() {
         // it anew, and it fades in once it has drawn its place.
         val calmRest = tripView && !walkView && companionCalmHere() &&
             pageTransition.currentState == Screen.Trip && pageTransition.targetState == Screen.Trip
+        // The icons of the status bar follow the map under it (see StatusBarMap).
+        val barMapDark = isDarkMapStyle(mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark))
+        val barOnMap = groundTo == PageGround.Map && mapShown && !calmRest
+        SideEffect {
+            StatusBarMap.under = barOnMap
+            StatusBarMap.dark = barMapDark
+        }
+        DisposableEffect(Unit) { onDispose { StatusBarMap.under = false } }
         // Once not wanted the map stays a frame longer, hidden, so it rests before its view goes (#284).
         if (rememberMapKept(mapComposed(calmAlone = calmRest))) {
         ForgetMapWhenGone(mapState)
@@ -6460,10 +7277,11 @@ fun AppRoot() {
             follow = !(planView || tripView || courseView || walkView) && !viewHeld,
             // The camera follows the dot frame by frame then (OwnFollow): a near target is no step to take.
             followSlackMetres = if (devicePosition != null) OWN_FOLLOW_SLACK_METRES else 0.0,
-            styleUrl = mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark),
+            styleUrl = mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark),
             // The big logo while the map loads only on the start page: over a page opened by a
             // link (a route from the website) it would lie in the middle of it.
             logo = onStart,
+            tilt = mapBaseTilt(Appearance.shownMapStyle(AppColors.palette.dark)),
             onStyleLoaded = { style ->
                 installAppLayers(style, density, currentSignColors)
                 showAppLayers(style, mapFree)
@@ -6784,6 +7602,10 @@ fun AppRoot() {
         val readyMap = map
         // Counts up when a real way on foot came in: the walks are drawn again along it.
         val footPaths by FootPaths.version.collectAsState()
+        // Counts up when the measured ways through stations came in: the walk in focus is drawn again along its way.
+        val stationPaths by StationPaths.version.collectAsState()
+        // Counts up when the railways for air hops came in (see RailFill): the rides are drawn again along them.
+        val railFill by RailFill.version.collectAsState()
         // Counts up when colours of lines came in later (a pack of OpenStreetMap, a provider's
         // colour): the ways drawn with them are drawn again. Read only by the ways below.
         val lineColorsVersion by LineColors.version.collectAsState()
@@ -6793,11 +7615,10 @@ fun AppRoot() {
                 // (From the companion the followed trip below draws it.)
                 walkView && !tripView -> key(walkFocus) {
                     val focus = walkFocus
-                    val routes = remember(focus, footPaths, lineColorsVersion) {
+                    val routes = remember(focus, footPaths, stationPaths, lineColorsVersion, railFill) {
                         when {
                             focus == null -> emptyList()
-                            focus.journey != null && focus.journey.legs.any { it === focus.walk } -> journeyRoutes(focus.journey)
-                            else -> journeyRoutes(focus.journey) + walkRoutes(focus.walk)
+                            else -> focusRoutes(focus)
                         }
                     }
                     val badgeAt = remember(planView, planPicked) { if (planView) journeyEnd(planPicked) else null }
@@ -6808,7 +7629,7 @@ fun AppRoot() {
                     key(shownCourse.tripId) {
                         // Drawn anew once colours of lines come in (a pack of OpenStreetMap loaded later).
                         // Again when the streets of a bus without a way of its own came in (see busRoad).
-                        val routes = remember(shownCourse.path, shownCourse.stops, lineColorsVersion, footPaths) { courseRoutes(shownCourse) }
+                        val routes = remember(shownCourse.path, shownCourse.stops, lineColorsVersion, footPaths, railFill) { courseRoutes(shownCourse) }
                         if (routes.isNotEmpty()) RouteLayer(map = readyMap, cameraTick = { cameraTick }, routes = routes, inFront = mapShown)
                     }
                 }
@@ -6825,8 +7646,8 @@ fun AppRoot() {
                     }
                     val rideCourses = tripRideIds.map { tripCourseCache.tripCourses[it] }
                     val approachesShown = ApproachSetting.shown(context)
-                    val glides = remember(followed, routeClock, rideCourses, footPaths, approachesShown) { ArrayList<GlideRide>() }
-                    val routes = remember(followed, routeClock, rideCourses, footPaths, approachesShown) {
+                    val glides = remember(followed, routeClock, rideCourses, footPaths, approachesShown, railFill) { ArrayList<GlideRide>() }
+                    val routes = remember(followed, routeClock, rideCourses, footPaths, approachesShown, railFill) {
                         if (followed == null) {
                             emptyList()
                         } else {
@@ -6863,7 +7684,7 @@ fun AppRoot() {
                 planView -> Box(modifier = Modifier.fillMaxSize()) {
                     planShown.forEachIndexed { index, journey ->
                         key(journey.id) {
-                            val routes = remember(journey, footPaths, lineColorsVersion) { journeyRoutes(journey) }
+                            val routes = remember(journey, footPaths, lineColorsVersion, railFill) { journeyRoutes(journey) }
                             val badgeAt = remember(journey) { journeyEnd(journey) }
                             RouteLayer(
                                 map = readyMap,
@@ -6886,12 +7707,12 @@ fun AppRoot() {
         val focusedWalk = walkFocus
         if (readyMap != null && focusedWalk != null) {
             key(focusedWalk) {
-                val details = remember(focusedWalk, footPaths) { walkFocusDetails(focusedWalk.walk) }
                 // The last walk of the journey on the map ends at its destination's badge.
                 val badgeAt = remember(focusedWalk, planView, tripView) {
                     focusedWalk.journey?.takeIf { (planView || tripView) && it.legs.lastOrNull() === focusedWalk.walk }?.let { journeyEnd(it) }
                 }
-                WalkDetailsOverlay(map = readyMap, cameraTick = { cameraTick }, details = details, brokenLifts = rememberBrokenLifts(details), badgeAt = badgeAt)
+                // The same way, ends and labels as the small map it was opened from (see WalkShape).
+                FocusedWalkOverlay(map = readyMap, cameraTick = { cameraTick }, focus = focusedWalk, badgeAt = badgeAt)
             }
         }
         // Everything that marks a point comes after the ways, so no way is ever drawn across
@@ -7038,6 +7859,8 @@ fun AppRoot() {
                     tripLive.values.filter { it.vehicle.realtime }.map { it.vehicle.tripId },
                 // The traveller in or at one of them rides on its badge.
                 own = ownDot,
+                // Riding by the times (no position of the device): the ride's badge carries the traveller.
+                ridesIn = frameStep?.takeIf { it.kind == StepKind.GetOff && ownLocation == null }?.leg?.tripId,
             )
         }
 
@@ -7062,7 +7885,7 @@ fun AppRoot() {
         val ownPosition = when {
             // A walk on the map shows only where the device really is.
             walkView -> ownLocation ?: devicePosition
-            tripView -> ownLocation ?: companion?.let { positionOnJourney(it, now) }
+            tripView -> ownLocation ?: travellerGuess
             mapShown && (onStart || onMapTab) -> devicePosition
             else -> null
         }
@@ -7114,8 +7937,8 @@ fun AppRoot() {
                         val coverTop = when {
                             onStart -> mapCover[0]
                             onMapTab && stopMarked && selectedStop != null -> mapCover[2]
-                            // The top of the tab bar, above the system navigation.
-                            else -> height - mapCover[3] - (navInset - SHEET_NAV_GAP).value * density
+                            // The top of the tab bar, above the system navigation; on the map tab above its docked search.
+                            else -> MapSearchDock.bottomEdge(height - mapCover[3] - (navInset - SHEET_NAV_GAP).value * density, density)
                         }
                         val panel = frameCover[2]
                         val left = (if (!panel.isNaN() && panel > 0f) panel else 0f) + 12f * density
@@ -7163,6 +7986,7 @@ fun AppRoot() {
                 // The whole line and back to the vehicle and its next stops (see CourseFollow).
                 onWholeLine = if (shownRequest.fromVehicle) courseCamera::toggleWhole else null,
                 wholeShown = courseCamera.whole,
+                onSheetMoved = { refitCourse(shownRequest) },
                 onShowStop = { place ->
                     val position = place.position
                     if (position != null) {
@@ -7249,7 +8073,8 @@ fun AppRoot() {
                     // An appointment as the destination: be there by its start.
                     onPickAppointment = { appointment, place ->
                         if (shownMode == SearchMode.Destination) {
-                            journeyTime = TimeChoice(appointment.begin, arrival = true)
+                            val leaveAt = calendarTile.appointmentLeave?.takeIf { it.key == appointment.key }?.leaveAt
+                            journeyTime = appointmentSearchTime(appointment.begin, leaveAt)
                         }
                         pickFound(place)
                     },
@@ -7268,6 +8093,7 @@ fun AppRoot() {
                     initialQuery = shared?.query.orEmpty(),
                     offered = shared?.place,
                     nearbyQuick = if (shownMode == SearchMode.Origin) nearbyQuick else emptyList(),
+                    anchor = searchAnchorFor(shownMode, origin, destination, mapCenter),
                     // Start and destination can be chosen on the map, too.
                     mapPick = when (shownMode) {
                         SearchMode.Origin -> MapPickTarget.Origin
@@ -7327,6 +8153,10 @@ fun AppRoot() {
                 prefs.transferChoice = value
                 comfortOverride = null
             },
+            relaxedBuffer = relaxedBufferSetting.intValue,
+            onRelaxedBuffer = { value ->
+                storeRelaxedBuffer(prefs, value)
+            },
             onBoardingHints = { value ->
                 boardingHints = value
                 prefs.boardingHints = value
@@ -7370,10 +8200,15 @@ fun AppRoot() {
                 chartChangeStops = value
                 prefs.chartChangeStops = value
             },
-            chartTotalTime = chartTotalTime,
-            onChartTotalTime = { value ->
-                chartTotalTime = value
-                prefs.chartTotalTime = value
+            chartMissed = chartMissed,
+            onChartMissed = { value ->
+                chartMissed = value
+                prefs.chartMissed = value
+            },
+            chartFoldSameWays = chartFoldSameWays,
+            onChartFoldSameWays = { value ->
+                chartFoldSameWays = value
+                prefs.chartFoldSameWays = value
             },
             connectionChoice = connectionChoice,
             onConnectionChoice = { value ->
@@ -7489,6 +8324,9 @@ fun AppRoot() {
             onRetry = { asked -> refreshJourneys(asked) },
             active = appStarted,
             count = shownJourneys?.size ?: 0,
+            found = journeys?.size ?: 0,
+            countKnown = shownJourneys != null,
+            searching = journeysRefreshing,
             filteredCount = filteredOut.size,
             filteredLevels = filteredLevels,
             tighterCount = selection.nextCount,
@@ -7501,7 +8339,7 @@ fun AppRoot() {
                 planWindow(shownJourneys.orEmpty(), journeyTime, connectionsState.selectedId, now)
             },
             selectedId = planPicked?.id,
-            onSelect = { connectionsState.selectedId = it },
+            onSelect = { connectionsState.pick(it) },
             time = journeyTime,
             onTime = { timeSheet = TimeTarget.Journey },
             comfort = shownComfort,
@@ -7542,14 +8380,18 @@ fun AppRoot() {
         val useAllProducts = lists.useAllProducts
         val fromName = lists.fromName
         val toName = lists.toName
+        // r44: the tails and fallbacks of rule 3 for the chart, the list and the details.
+        CompositionLocalProvider(LocalMissView provides selection.missViewFor(transferChoice), LocalRepairPool provides journeys.orEmpty()) {
         ConnectionsScreen(
             fromName = fromName,
             toName = toName,
             journeys = shownJourneys,
             loading = journeysLoading,
             error = journeysError,
+            found = journeys?.size ?: 0,
             stale = journeysStale,
             refreshing = journeysRefreshing && journeysAsked,
+            searching = journeysRefreshing,
             onRefresh = { asked -> refreshJourneys(asked) },
             active = appStarted,
             now = now,
@@ -7569,11 +8411,14 @@ fun AppRoot() {
             onEditVia = { viaPending = via },
             onRemoveVia = { removeVia() },
             levels = remember(journeyLevels, directIds) { journeyLevels - directIds },
+            tighterShown = tighterShownNote(selection),
+            selectionLevel = selection.level,
             filteredCount = filteredOut.size,
             filteredLevels = filteredLevels,
             tighterCount = selection.nextCount,
             tighterLevel = selection.nextLevel,
             onShowFiltered = showFiltered,
+            levelHiders = selection.hiders,
             productsOff = productsOff,
             onAllProducts = useAllProducts,
             searchOptions = options,
@@ -7615,6 +8460,7 @@ fun AppRoot() {
             patternNote = patternNote,
             onClearPattern = { patternFilter = null },
         )
+        }
     }
     val startPage: @Composable (String) -> Unit = { fromName ->
         StartScreen(
@@ -7693,8 +8539,13 @@ fun AppRoot() {
                     ?.takeIf { it.key == shownAppointment?.key && it.fromId == startPlace?.id }
                     ?.leaveAt,
                 placeMissing = calendarTile.appointmentLeave
-                    ?.takeIf { it.key == shownAppointment?.key }
+                    ?.takeIf { it.key == shownAppointment?.key && !it.failed }
                     ?.let { it.place == null } == true,
+                leaveStatus = appointmentLeaveStatus(
+                    leaveAt = calendarTile.appointmentLeave?.takeIf { it.key == shownAppointment?.key && it.fromId == startPlace?.id }?.leaveAt,
+                    searched = calendarTile.appointmentLeave?.let { it.key == shownAppointment?.key && it.fromId == startPlace?.id } == true,
+                    canSearch = startPlace != null && appStarted,
+                ),
             ),
             onEnableCalendar = { calendarLauncher.launch(Manifest.permission.READ_CALENDAR) },
             onOpenAppointment = { openAppointment(it) },
@@ -7903,14 +8754,14 @@ fun AppRoot() {
         // lies elsewhere moves the map again.
         viewHeld = false
         if (!usingFallback) {
-            // Back to the user, facing north and seen from straight above.
+            // Back to the user, facing north and seen from straight above (at a slant for 3D).
             map?.animateCameraScaled(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
                         .target(visibleTarget(center, 15.0))
                         .zoom(15.0)
                         .bearing(0.0)
-                        .tilt(0.0)
+                        .tilt(mapBaseTilt(Appearance.shownMapStyle(AppColors.palette.dark)))
                         .build(),
                 ),
                 LOCATE_MILLIS,
@@ -7927,6 +8778,29 @@ fun AppRoot() {
             }
         }
         requestPosition()
+    }
+
+    // At the start the floating "centre on me" button waits for the map to come in, then a short
+    // pause and a position (or the certainty none comes), so it does not stand there before the
+    // map and the own position do (see locateStartWait). Once in, it stays for this run of the app.
+    var locateStarted by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { !MapCover.covered }.first { it }
+        val mapAt = SystemClock.uptimeMillis()
+        fun known() = (ownLocation ?: devicePosition) != null
+        fun noFix() = !locationGranted || locationTrouble != LocationTrouble.None
+        while (true) {
+            val known = known()
+            val noFix = noFix()
+            val wait = locateStartWait(SystemClock.uptimeMillis() - mapAt, known, noFix, SystemAnimation.now)
+            if (wait <= 0L) break
+            if (known || noFix) {
+                delay(wait)
+            } else {
+                withTimeoutOrNull(wait) { snapshotFlow { known() || noFix() }.first { it } }
+            }
+        }
+        locateStarted = true
     }
 
     val pageOverlays: @Composable BoxScope.() -> Unit = {
@@ -7956,7 +8830,7 @@ fun AppRoot() {
         val modernTrip = tripView && companionModernHere()
         val floatingLocate: (() -> Unit)? = when {
             // Not over the loading ground of the map: only once the map itself shows (#165).
-            !mapShown || MapPick.active || MapCover.covered -> null
+            !mapShown || MapPick.active || MapCover.covered || !locateStarted -> null
             onStart || onMapTab -> ({ locateMe() })
             walkView -> if (walkFrameHeld && ownKnown) ({ walkFrameHeld = false }) else null
             modernTrip -> {
@@ -7993,7 +8867,8 @@ fun AppRoot() {
                 val bars = height - mapCover[3] - (navInset - SHEET_NAV_GAP).value * density
                 when {
                     onStart -> mapCover[0]
-                    onMapTab -> if (stopMarked && selectedStop != null) mapCover[2] else bars
+                    // Above the docked search (see MapSearchDock).
+                    onMapTab -> if (stopMarked && selectedStop != null) mapCover[2] else MapSearchDock.bottomEdge(bars, density)
                     walkView -> MapEdges.walkCard[0]
                     else -> frameCover[1].takeIf { it.isFinite() } ?: (height - mapCover[3] - navInset.value * density)
                 }
@@ -8004,33 +8879,27 @@ fun AppRoot() {
             height = { mapCover[1] },
         )
 
-        // The search of the map tab: a glass pill on top, over the "my location" button.
-        // It names the place it found while that is marked; its ✕ lets go of it.
+        // The search of the map tab: docked at the bottom by the thumb, at the top while a card
+        // shows what was tapped on the map (see MapSearchDock.kt). It names the place it found
+        // while that is marked; its ✕ lets go of it.
         val mapSearchShown = mapSearchPick?.takeIf { pick ->
             if (pick.kind == PlaceKind.Stop) stopMarked && selectedStopId == pick.id else pinned != null && pinned == pick.position
         }
-        AnimatedVisibility(
-            visible = mapShown && onMapTab && !walkView && !MapPick.active,
-            enter = fadeIn(tween(200)) + slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { -it / 2 },
-            exit = fadeOut(tween(140)) + slideOutVertically(tween(160)) { -it / 2 },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .padding(start = SEARCH_FIELD_INSET, top = MAP_SEARCH_TOP, end = SEARCH_FIELD_INSET),
-        ) {
-            MapSearchPill(
-                label = mapSearchShown?.let { pick -> if (pick.kind == PlaceKind.Stop) pick.name.shortStopName() else pick.name },
-                onOpen = {
-                    searchOrigin = mapSearchY[0].takeIf { y -> !y.isNaN() }
-                    searchMode = SearchMode.MapPlace
-                },
-                onClear = {
-                    if (mapSearchShown?.kind == PlaceKind.Stop) stopMarked = false else pinned = null
-                    mapSearchPick = null
-                },
-                onPlaced = { y -> mapSearchY[0] = y },
-            )
-        }
+        MapSearchDockUi(
+            shown = mapShown && onMapTab && !walkView && !MapPick.active,
+            atTop = mapSearchAtTop(stopCard = stopMarked && selectedStop != null, placeCard = pinned != null, noticeSheet = openNotice != null),
+            bottomInset = navInset,
+            label = mapSearchShown?.let { pick -> if (pick.kind == PlaceKind.Stop) pick.name.shortStopName() else pick.name },
+            onOpen = {
+                searchOrigin = mapSearchY[0].takeIf { y -> !y.isNaN() }
+                searchMode = SearchMode.MapPlace
+            },
+            onClear = {
+                if (mapSearchShown?.kind == PlaceKind.Stop) stopMarked = false else pinned = null
+                mapSearchPick = null
+            },
+            onPlaced = { y -> mapSearchY[0] = y },
+        )
 
         // The start page says on its own what is known of the position; the map tab has no page on top that could.
         if (mapShown && onMapTab && locationNote != null && !MapPick.active) {
@@ -8038,8 +8907,8 @@ fun AppRoot() {
                 text = locationNote,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    // Below the search pill, beside the "my location" button.
-                    .padding(start = SEARCH_FIELD_INSET, top = MAP_BUTTONS_TOP, end = 72.dp),
+                    // Beside the map buttons, below the search while it is at the top.
+                    .padding(start = SEARCH_FIELD_INSET, top = mapButtonsTop(true), end = 72.dp),
             )
         }
 
@@ -8049,7 +8918,7 @@ fun AppRoot() {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     // On the map tab below the search field, which is as tall as "Where to?".
-                    .padding(top = if (onMapTab) MAP_BUTTONS_TOP else 64.dp, end = 12.dp),
+                    .padding(top = mapButtonsTop(onMapTab), end = 12.dp),
             )
         }
 
@@ -8184,19 +9053,29 @@ fun AppRoot() {
 
         // The one host of all snackbars ("Undo" for another transfer level, a trip ended, a stop
         // combination removed), on every page: drawn after the tab bar so it is never under it,
-        // and above it; at the bottom where the bar is away (search, a walk on the big map).
+        // and above it; at the bottom where the bar is away (a walk on the big map). The search is
+        // built from below (rv91): there it stands at the top, over the far end of the list, and
+        // never over the field and the best row next to it. On the map tab above its docked search.
         SnackbarHost(
             hostState = snackbar,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 12.dp, end = 12.dp, bottom = if (searchMode == null && !walkView) navInset + 12.dp else 12.dp),
+                .align(if (searchMode != null) Alignment.TopCenter else Alignment.BottomCenter)
+                .padding(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = if (searchMode != null) 8.dp else 0.dp,
+                    bottom = if (searchMode != null) 0.dp else if (!walkView) navInset + 12.dp + MapSearchDock.snackbarLift else 12.dp,
+                ),
         )
 
-        // Which backend answers while the first choice fails ("Daten: Transitous"); nothing otherwise.
+        // Which backend answers when the first choice fails ("Daten: Transitous"): a short note on
+        // top, clear of the fields at the bottom edge (where to, the chart's rows), then it fades.
         SourceHint(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = navInset),
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 6.dp),
+            covered = searchMode != null,
         )
 
         val sheetFor = timeSheet
@@ -8236,10 +9115,12 @@ fun AppRoot() {
                 onBikeCombo = { searchWithTickets(options.copy(bikeCombo = it)) },
                 onDismiss = { searchOptionsOpen = false },
                 // Only below the chart: the list has no columns to show it in.
-                totalTime = chartTotalTime.takeIf { !listView },
-                onTotalTime = { value ->
-                    chartTotalTime = value
-                    prefs.chartTotalTime = value
+                chartOptions = !listView,
+                // rv151: list or chart, the same stored setting as in the settings.
+                listView = listView,
+                onListView = { value ->
+                    listView = value
+                    prefs.connectionsList = value
                 },
             )
         }
@@ -8260,7 +9141,7 @@ fun AppRoot() {
         LocalStepFree provides stepFreeNow,
         LocalDelayDisplay provides delayDisplay,
         LocalChartChangeStops provides chartChangeStops,
-        LocalChartTotalTime provides chartTotalTime,
+        LocalLevelsShown provides transferChoice,
         LocalNavInset provides navInset,
         LocalMapCover provides frameCover,
         // Without the map there is no picture behind the glass: it turns nearly opaque.
@@ -8344,13 +9225,8 @@ fun AppRoot() {
                 }
             }
             val sameJourneys = allJourneys === journeys && ratingVersion == selectionRating
-            val selection = rememberWhileShown(listsShown, allJourneys, shownComfort, journeyLevels, ratingVersion, now, sameJourneys) {
-                if (sameJourneys) {
-                    visibleSelection
-                } else {
-                    AllocProbe.measure(AllocProbe.PAGE_LISTS) { journeySelection(allJourneys, shownComfort, journeyLevels) }
-                }
-            }
+            // r47 review: one selection for both; a page on its way out keeps the last one that had journeys.
+            val selection = if (sameJourneys) visibleSelection else selectionHolder.held(allJourneys)
             val shownPattern = rememberWhileShown(listsShown, allJourneys, patternFilter?.lines, patternFrom, sameJourneys) {
                 if (sameJourneys) visiblePattern else AllocProbe.measure(AllocProbe.PAGE_LISTS) { patternView(allJourneys, patternFilter?.lines, patternFrom) }
             }
@@ -8810,7 +9686,16 @@ private data class WalkDetourState(
  * null where unknown. It is only kept after its location was looked up, so a null [place]
  * means that it was not found.
  */
-private data class AppointmentLeave(val key: String, val fromId: String, val place: Stop?, val leaveAt: OffsetDateTime?)
+// The search time for the way to an appointment at [begin]: arriving by its start, or now
+// (null) once [leaveAt] has passed (appointmentLate).
+private fun appointmentSearchTime(begin: OffsetDateTime, leaveAt: OffsetDateTime?): TimeChoice? =
+    if (appointmentLate(begin, leaveAt, OffsetDateTime.now())) null else TimeChoice(begin, arrival = true)
+
+// rv79: [failed] when the search for the way ended without an answer (an error, or too slow).
+private data class AppointmentLeave(val key: String, val fromId: String, val place: Stop?, val leaveAt: OffsetDateTime?, val failed: Boolean = false)
+
+// rv79: the search for the time to leave for an appointment waits this long at most.
+private const val APPOINTMENT_LEAVE_WAIT_MILLIS = 20_000L
 
 /**
  * The run that brings the vehicle of [course] to its first stop, where the traveller boards
@@ -8870,7 +9755,8 @@ private fun tripFocus(
 ): List<Pair<Double, Double>> {
     val step = tripStep(journey, now)
     val points = mutableListOf<Pair<Double, Double>>()
-    (own ?: positionOnJourney(journey, now))?.let { points.add(it) }
+    // The device's position, else the traveller by the step's times (see travellerByTimes).
+    own?.let { points.add(it) }
     val leg = step.leg
     val place = when (step.kind) {
         // The stop position of a bus or tram where known: the walk to it is framed with the traveller.
@@ -8889,10 +9775,8 @@ private fun tripFocus(
     }
     val tripId = leg?.tripId?.takeIf { step.kind != StepKind.Board || boardingVehicle }
     if (tripId != null) {
-        val millis = now.toInstant().toEpochMilli()
-        val spot = DoubleArray(2)
-        val found = tracks[tripId]?.locate(millis, spot) == true || feeders[tripId]?.locate(millis, spot) == true
-        if (found) points.add(spot[0] to spot[1])
+        // Where its badge is drawn (a live report, or the traveller on board), not a second place by its clock.
+        drawnVehicle(tripId, tracks[tripId] ?: feeders[tripId], now.toInstant().toEpochMilli())?.let { points.add(it) }
     }
     return points
 }
@@ -8901,43 +9785,6 @@ private fun tripFocus(
 private fun walkWay(walk: Leg): List<Pair<Double, Double>> =
     FootPaths.pathFor(walk).ifEmpty { listOfNotNull(walk.fromPlace?.position, walk.toPlace?.position) } +
         listOfNotNull(walk.walkTarget?.position)
-
-/**
- * Where a traveller on [journey] should be at [now] by the timetable: each leg is
- * covered at an even pace along its way, and waiting happens at the start of the next leg.
- */
-private fun positionOnJourney(journey: Journey, now: OffsetDateTime): Pair<Double, Double>? {
-    val legs = journey.legs.filter { it.path.size >= 2 }
-    if (legs.isEmpty()) return null
-    val current = legs.firstOrNull { now.isBefore(it.arrival) } ?: return legs.last().path.last()
-    if (now.isBefore(current.departure)) return current.path.first()
-    val total = Duration.between(current.departure, current.arrival).seconds.coerceAtLeast(1)
-    val done = Duration.between(current.departure, now).seconds
-    return pointAtShare(current.path, done.toFloat() / total)
-}
-
-/** The point after [share] (0 to 1) of the length of [path], measured in metres. */
-private fun pointAtShare(path: List<Pair<Double, Double>>, share: Float): Pair<Double, Double> {
-    val steps = path.zipWithNext { start, end ->
-        val result = FloatArray(1)
-        Location.distanceBetween(start.first, start.second, end.first, end.second, result)
-        result[0]
-    }
-    var left = steps.sum() * share.coerceIn(0f, 1f)
-    steps.forEachIndexed { index, step ->
-        if (step > 0f && left <= step) {
-            val part = left / step
-            val start = path[index]
-            val end = path[index + 1]
-            return Pair(
-                start.first + (end.first - start.first) * part,
-                start.second + (end.second - start.second) * part,
-            )
-        }
-        left -= step
-    }
-    return path.last()
-}
 
 /**
  * The saved [places] on the map: a small white disc with the icon of each, standing on its
@@ -9108,80 +9955,6 @@ private fun MapButtons(
 internal val SEARCH_FIELD_HEIGHT = 60.dp
 internal val SEARCH_FIELD_CORNER = 30.dp
 internal val SEARCH_FIELD_INSET = 12.dp
-
-/** Where the search field of the map tab starts, from the top. */
-private val MAP_SEARCH_TOP = 8.dp
-
-/** The "my location" button and the location note of the map tab: below the search field. */
-private val MAP_BUTTONS_TOP = MAP_SEARCH_TOP + SEARCH_FIELD_HEIGHT + 8.dp
-
-/**
- * The search of the map tab: a glass pill with the hint, or the name of the place it found
- * while that is marked, with a ✕ to let go of it. A tap opens the search (see SearchPanel);
- * [onPlaced] tells where the pill sits, for the search field to spring up from there.
- */
-@Composable
-private fun MapSearchPill(
-    label: String?,
-    onOpen: () -> Unit,
-    onClear: () -> Unit,
-    onPlaced: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hint = stringResource(R.string.map_search_hint)
-    GlassSurface(
-        modifier = modifier
-            .fillMaxWidth()
-            .onGloballyPositioned { onPlaced(it.positionInRoot().y) },
-        shape = RoundedCornerShape(SEARCH_FIELD_CORNER),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClickLabel = hint, onClick = onOpen)
-                // Always as tall as the "Where to?" field (a Material 3 search bar and a little
-                // more): heightIn holds in every layout, defaultMinSize only where the parent
-                // sets no minimum of its own.
-                .heightIn(min = SEARCH_FIELD_HEIGHT)
-                .padding(start = 18.dp, end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            GlyphIcon(Glyph.Search, color = AppColors.Muted)
-            AnimatedContent(
-                targetState = label,
-                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-                modifier = Modifier.weight(1f),
-                label = "mapSearchLabel",
-            ) { shown ->
-                Text(
-                    text = shown ?: hint,
-                    color = if (shown == null) AppColors.Muted else AppColors.Ink,
-                    // The idle hint as firm as the hint of "Where to?", only smaller.
-                    fontWeight = if (shown == null) FontWeight.Medium else FontWeight.SemiBold,
-                    fontSize = 17.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            AnimatedVisibility(
-                visible = label != null,
-                enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.6f),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.6f),
-            ) {
-                RoundButton(
-                    glyph = Glyph.Close,
-                    description = stringResource(R.string.map_search_clear),
-                    onClick = onClear,
-                    size = 36.dp,
-                    solid = true,
-                )
-            }
-            // Keeps the pill as high as with the ✕ when there is none.
-            if (label == null) Spacer(modifier = Modifier.height(36.dp))
-        }
-    }
-}
 
 /** A quiet line on glass that says why the app is not at the place of the user. */
 @Composable
@@ -9379,6 +10152,8 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
         val stopRadius = 3.5.dp.toPx()
         val gap = 4.dp.toPx()
         val haloWidth = 1.5.dp.toPx()
+        // How far a name keeps from the edges of the map (rv137).
+        val labelEdge = 4.dp.toPx()
         // What is taken on the screen: the dots first, then every pill and name that was placed.
         var takenCount = 0
         // The destination's round badge (#181) takes the room of its circle; no name goes over it.
@@ -9531,7 +10306,8 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
                 for (side in 0 until 4) {
                     val left = labelSideX(side, x, radius, gap, width)
                     val top = labelSideY(side, y, radius, gap, height)
-                    if (left + width < 0f || left > size.width || top + height < 0f || top > size.height) continue
+                    // rv137: only a side where the whole name is on the map, never cut at its edge.
+                    if (!labelInView(left, top, width, height, size.width, size.height, labelEdge)) continue
                     var free = true
                     for (other in 0 until takenCount) {
                         // Its own dot (the first boxes are the dots, by index) does not count.
@@ -9548,12 +10324,17 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
                         break
                     }
                 }
-                // Start and destination keep their names even where the map is crowded.
-                if (placed < 0 && (label.kind == SpotKind.Start || label.kind == SpotKind.End)) placed = 0
+                // Start and destination keep their names even where the map is crowded: on a side
+                // where the name is whole on the map (rv137: left of its badge near the right edge).
+                if (placed < 0 && (label.kind == SpotKind.Start || label.kind == SpotKind.End)) {
+                    placed = forcedLabelSide(x, y, radius, gap, width, height, size.width, size.height, labelEdge)
+                }
             }
             if (placed >= 0) {
-                val left = labelSideX(placed, x, radius, gap, width)
-                val top = labelSideY(placed, y, radius, gap, height)
+                // rv137: start and destination never cut at the edge of the map, even where no side fits whole.
+                val kept = label.kind == SpotKind.Start || label.kind == SpotKind.End
+                val left = labelSideX(placed, x, radius, gap, width).let { if (kept) keepInView(it, width, size.width, labelEdge) else it }
+                val top = labelSideY(placed, y, radius, gap, height).let { if (kept) keepInView(it, height, size.height, labelEdge) else it }
                 takenCount = putBox(taken, takenCount, left, top, left + width, top + height)
                 val relX = left - x
                 val relY = top - y
@@ -9611,20 +10392,6 @@ private fun putBox(boxes: FloatArray, count: Int, left: Float, top: Float, right
 private fun settle(value: Float, target: Float, ease: Float): Float {
     val next = value + (target - value) * ease
     return if (abs(target - next) < 0.01f) target else next
-}
-
-/** The left edge of a name [width] wide on [side] (0 right, 1 left, 2 above, 3 below) of a dot at [x] of [radius]. */
-private fun labelSideX(side: Int, x: Float, radius: Float, gap: Float, width: Float): Float = when (side) {
-    0 -> x + radius + gap
-    1 -> x - radius - gap - width
-    else -> x - width / 2f
-}
-
-/** The top edge of a name [height] high on [side] (see labelSideX) of a dot at [y] of [radius]. */
-private fun labelSideY(side: Int, y: Float, radius: Float, gap: Float, height: Float): Float = when (side) {
-    2 -> y - radius - gap - height
-    3 -> y + radius + gap
-    else -> y - height / 2f
 }
 
 /**
@@ -10140,32 +10907,6 @@ internal fun pointOnPath(path: List<Pair<Double, Double>>, progress: Float): Pai
     return (from.first + (to.first - from.first) * part) to (from.second + (to.second - from.second) * part)
 }
 
-@Composable
-fun StopChips(
-    stops: List<Stop>,
-    selectedStopId: String?,
-    onSelectStop: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val scroll = rememberScrollState()
-    Row(
-        modifier = modifier
-            .fadeEdges(scroll, horizontal = true)
-            .horizontalScroll(scroll),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        stops.forEach { stop ->
-            val distance = stop.distanceMeters
-            val label = if (distance != null) {
-                stringResource(R.string.stop_with_distance, stop.name.shortStopName(), formatDistance(distance))
-            } else {
-                stop.name.shortStopName()
-            }
-            ChoiceChip(text = label, active = stop.id == selectedStopId, onClick = { onSelectStop(stop.id) })
-        }
-    }
-}
-
 /**
  * The start page: nearby stops and the settings on top, the map free above a sheet that
  * holds the rest. The sheet is pulled between a low peek, the middle (where it starts) and
@@ -10267,9 +11008,13 @@ private fun StartScreen(
         }
         // A card of the sheet (by its place from the top) as far as it has come in: it rises and
         // fades, drawn only, so the sheet keeps its room and nothing below moves.
+        // rv99: where the cards lie, so the middle stage of the sheet does not cut through one (see StartSheetFit.kt).
+        val cardSpans = remember { CardSpans() }
+        val fitSlice = with(LocalDensity.current) { START_FIT_SLICE.toPx() }
+        val fitLeast = with(LocalDensity.current) { START_FIT_LEAST.toPx() }
         val cardIntro: (Int) -> Modifier = { index ->
             val card = introCards[index.coerceIn(0, INTRO_CARDS - 1)]
-            Modifier.graphicsLayer {
+            Modifier.cardSpan(cardSpans, index).graphicsLayer {
                 val shown = card.value
                 alpha = shown.coerceIn(0f, 1f)
                 translationY = (1f - shown) * INTRO_CARD_RISE.toPx()
@@ -10340,6 +11085,9 @@ private fun StartScreen(
                                 active = false,
                                 onClick = { onOpenRoute(route) },
                                 modifier = appearModifier(index),
+                                // An end that is "my position" carries its sign (see HereMark.kt).
+                                rich = rememberRoutePairHere(route.from, route.to, 228.dp, 14.sp, FontWeight.SemiBold, CURRENT_LOCATION_ID),
+                                inline = hereInline(AppColors.Ink, 14.sp),
                             )
                         }
                     }
@@ -10359,6 +11107,7 @@ private fun StartScreen(
                 GlassSurface(shape = RoundedCornerShape(SEARCH_FIELD_CORNER, 12.dp, 12.dp, SEARCH_FIELD_CORNER)) {
                     Column(
                         modifier = Modifier
+                            .testTag(UiTags.START_FROM)
                             .clickable(onClick = onPickOrigin)
                             .height(SEARCH_FIELD_HEIGHT)
                             .widthIn(max = 128.dp)
@@ -10376,15 +11125,12 @@ private fun StartScreen(
                                 maxLines = 1,
                             )
                         } else {
+                            // rv71: "Von" following the own position says so, with its sign (see StartOpen).
+                            FromCaption(StartOpen.label.value)
                             Text(
-                                text = stringResource(R.string.from_short),
-                                color = AppColors.Muted,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = fromName,
+                                // "My position" carries its sign in front of the address (see HereMark.kt).
+                                text = hereText(fromName, fromName, HereAddress.fromHere.value),
+                                inlineContent = hereInline(AppColors.Blue, 13.sp),
                                 color = AppColors.Blue,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp,
@@ -10398,6 +11144,7 @@ private fun StartScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag(UiTags.START_TO)
                             .clickable(onClick = onSearch)
                             .height(SEARCH_FIELD_HEIGHT)
                             .padding(horizontal = 16.dp),
@@ -10547,19 +11294,20 @@ private fun StartScreen(
                     .fillMaxWidth()
                     .padding(start = 12.dp, end = 12.dp, top = 8.dp),
             ) {
+                // rv99: the chips end a clear gap before the gear and fade out there (see StopChips).
                 StopChips(
                     stops,
                     selectedStopId,
                     onSelectStop,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(end = 56.dp),
+                        .padding(end = 60.dp),
                 )
                 RoundButton(
                     glyph = Glyph.Gear,
                     description = stringResource(R.string.settings),
                     onClick = onSettings,
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd).testTag(UiTags.START_SETTINGS),
                 )
             }
             if (locationNote != null) {
@@ -10607,10 +11355,13 @@ private fun StartScreen(
                         }
                         // Trips planned ahead (see PlannedTrips): compact, they come and go softly.
                         PlannedTripCards()
+                        // Outside Berlin, once per region: what works here (see RegionHereCard).
+                        RegionHereCard(onSettings)
                         swapped {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (cardsShown) cards()
                                 timeRow()
+                                StartNoticeLine()
                                 journeyRow()
                             }
                         }
@@ -10623,6 +11374,7 @@ private fun StartScreen(
                     onStage = { if (!wide) stage = it },
                     onRecentre = null,
                     onSheetTop = if (wide) null else onCoverTop,
+                    halfFit = { height -> halfStageFit(height, cardSpans.spans.values, fitSlice, fitLeast) },
                     modifier = sheetIntro
                         .weight(1f)
                         .then(if (wide) Modifier.widthIn(max = SIDE_PANEL_MAX) else Modifier)
@@ -10652,6 +11404,7 @@ private fun StartScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 timeRow()
+                                StartNoticeLine()
                                 journeyRow()
                             }
                         }
@@ -10663,12 +11416,15 @@ private fun StartScreen(
                             .fillMaxWidth()
                             .fadeEdges(pageScroll, horizontal = false)
                             .verticalScroll(pageScroll)
+                            .cardSpanContent(cardSpans)
                             // Room inside the scrolling area, so the shadows of the cards are not cut off.
                             .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         // Trips planned ahead (see PlannedTrips) at the top of the sheet.
-                        PlannedTripCards()
+                        PlannedTripCards(spans = cardSpans)
+                        // Outside Berlin, once per region: what works here (see RegionHereCard).
+                        RegionHereCard(onSettings)
                         swapped {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 if (cardsShown) cards()
@@ -10693,6 +11449,11 @@ private fun StartScreen(
         }
     }
 }
+
+// rv99: of a card the middle stage of the start sheet would cut, only this much of its top edge
+// shows; a card that starts higher than START_FIT_LEAST is left as it is (see halfStageFit).
+private val START_FIT_SLICE = 14.dp
+private val START_FIT_LEAST = 56.dp
 
 // Sizes of the tab bar, as designed.
 private val NAV_PAD = 8.dp
@@ -10771,6 +11532,13 @@ private fun navPositionAt(x: Float, labelWidths: FloatArray, sizes: NavSizes): F
  * there while it changes its width. Holding the bar, or dragging along it, takes the pill
  * under the finger; the tab it is let go on opens.
  */
+// The tags of the tabs the walkthrough opens (rv129share: "Meine Wege" too).
+private fun navTabTag(tab: Tab): Modifier = when (tab) {
+    Tab.Map -> Modifier.testTag(UiTags.NAV_MAP)
+    Tab.Favorites -> Modifier.testTag(UiTags.NAV_WAYS)
+    else -> Modifier
+}
+
 @Composable
 private fun FloatingNav(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val tabs = Tab.entries
@@ -10818,7 +11586,7 @@ private fun FloatingNav(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifie
                             lerp(AppColors.Ink, AppColors.OnBlue, share.coerceIn(0f, 1f))
                         },
                         // Touches are read by the bar as a whole; screen readers get each tab as a button of its own.
-                        modifier = Modifier.semantics {
+                        modifier = Modifier.then(navTabTag(item)).semantics {
                             contentDescription = label
                             role = Role.Tab
                             selected = item == current

@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.HintChipArrangement
+import io.github.jnbp.nextstop.data.chipBlockRight
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.RideFeature
 import io.github.jnbp.nextstop.data.SunChipPage
@@ -74,7 +75,8 @@ import androidx.compose.ui.geometry.CornerRadius
  * Live-Fahrt companion (the classic views keep RideHintsRow): the boarding hint as the main
  * chip (the drawn train and its short sentence, only as wide as it needs, wrapping, never cut),
  * and small chips at the end of the row: occupancy, step-free, bicycles and the sunny side.
- * The small chips always end at the right edge, also without a boarding hint (#236). The hint
+ * The small chips end at the right edge beside a boarding hint (#236); without one they stand at
+ * the left, where the hint would be (r40board). The hint
  * keeps at least two thirds of the row and wraps there (#264): the chips stand side by side in
  * the rest, else one above the other in the right quarter, else on a line of their own below. All of them say what RideHintsRow says; the sun chip and the
  * bicycle chip explain themselves on a tap.
@@ -210,8 +212,9 @@ fun CompactRideHints(leg: Leg, modifier: Modifier = Modifier, main: @Composable 
             val height = maxOf(main.height, blockHeight)
             layout(width, height) {
                 main.place(0, (height - main.height) / 2)
-                // The small chips end at the right edge, with or without a hint (#236).
-                placeChips(width, (height - blockHeight) / 2)
+                // The small chips end at the right edge beside a hint (#236); without one they
+                // stand at the left, where the hint would be (r40board).
+                placeChips(chipBlockRight(width, blockWidth, hasHint = mainWide > 0), (height - blockHeight) / 2)
             }
         } else {
             // Not even one chip fits in the right quarter: the hint whole on its line, the chips below at the right.

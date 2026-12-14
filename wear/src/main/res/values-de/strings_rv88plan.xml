@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv88w_planned_to">Geplant: %1$s</string>
+    <string name="rv88w_now">jetzt los</string>
+    <string name="rv88w_in_min">los in %1$d min</string>
+    <string name="rv88w_in_hm">los in %1$d h %2$d min</string>
+    <string name="rv88w_in_h">los in %1$d h</string>
+    <string name="rv88w_at">los um %1$s</string>
+    <string name="rv88w_tomorrow">los morgen um %1$s</string>
+    <string name="rv88w_on_time">pünktlich</string>
+    <string name="rv88w_late">+%1$d</string>
+    <string name="rv88w_plan_b">Plan B</string>
+    <string name="rv88w_fails">fällt aus</string>
+</resources>

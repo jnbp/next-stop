@@ -92,11 +92,22 @@ class CompanionLayoutPrefs(context: Context) {
 
     /** "Anschlusswahl im Begleiter" (#138): how the connection pickers show at first. */
     var pickers: PickerMode
-        get() = PickerMode.fromStored(prefs.getString(KEY_PICKERS, null))
+        get() {
+            // rv132: the default turned to "Immer eingeklappt"; once, the old default stored goes (see pickersAfterFoldedDefault).
+            if (!prefs.getBoolean(KEY_PICKERS_FOLDED_DEFAULT, false)) {
+                val kept = pickersAfterFoldedDefault(prefs.getString(KEY_PICKERS, null))
+                prefs.edit().apply { if (kept == null) remove(KEY_PICKERS) else putString(KEY_PICKERS, kept) }
+                    .putBoolean(KEY_PICKERS_FOLDED_DEFAULT, true).apply()
+                return PickerMode.fromStored(kept)
+            }
+            return PickerMode.fromStored(prefs.getString(KEY_PICKERS, null))
+        }
         set(value) = prefs.edit().putString(KEY_PICKERS, value.name).apply()
 
     companion object {
         private const val KEY_PICKERS = "companionPickers"
+        /** rv132: the marker of the move to the default "Immer eingeklappt" (kept by a reset, see SETTINGS_RESET_KEPT). */
+        const val KEY_PICKERS_FOLDED_DEFAULT = "companionPickersFoldedDefault"
         private const val KEY_MODE = "companionLayout"
         private const val KEY_MAP_CHOICE = "companionMapChoice"
     }
@@ -165,14 +176,14 @@ sealed class StopRowSpec {
 
 /**
  * The rows for the [count] stops of a ride while the traveller is at [position] (stop units,
- * see [stopPosition]; below 0 while not on board yet): the stops already passed (#187: the
- * boarding stop always, so it never looks as if the ride began at the last one passed; more than
- * [PASSED_SHOWN] passed fold their middle into one row, the boarding stop and the last one passed
- * stay), the last stop passed, [ahead] stops ahead of it, then the stops up to the last but
- * [beforeEnd] folded into one row, those last ones and the destination. Fewer than two stops
- * are never folded. [expanded] shows every stop.
+ * see [stopPosition]; below 0 while not on board yet): only what matters (r37, the owner 21.11.):
+ * the boarding stop (#187: always, so it never looks as if the ride began at the last one
+ * passed), the stops passed between it and the last one passed folded into one row, the last
+ * stop passed, [ahead] stops ahead of it (the next stop), then the stops up to the last but
+ * [beforeEnd] folded into one row, those last ones and the destination. Fewer than [foldFrom]
+ * stops ahead (two by default) are never folded. [expanded] shows every stop.
  */
-fun stopRows(count: Int, position: Float, expanded: Boolean, ahead: Int = 2, beforeEnd: Int = 1): List<StopRowSpec> {
+fun stopRows(count: Int, position: Float, expanded: Boolean, ahead: Int = 1, beforeEnd: Int = 0, foldFrom: Int = 2): List<StopRowSpec> {
     if (count <= 0) return emptyList()
     val last = count - 1
     if (expanded) return (0..last).map { StopRowSpec.Single(it) }
@@ -181,15 +192,15 @@ fun stopRows(count: Int, position: Float, expanded: Boolean, ahead: Int = 2, bef
     val tailStart = (last - beforeEnd).coerceAtLeast(headEnd + 1)
     val folded = tailStart - headEnd - 1
     val rows = mutableListOf<StopRowSpec>()
-    // The stops passed before the last one: the boarding stop, the rest folded where many.
-    if (start + 1 > PASSED_SHOWN && start - 1 >= 2) {
+    // The stops passed before the last one: the boarding stop, the rest folded (two or more).
+    if (start - 1 >= 2) {
         rows += StopRowSpec.Single(0)
         rows += StopRowSpec.Folded(1, start - 1, passed = true)
     } else {
         for (index in 0 until start) rows += StopRowSpec.Single(index)
     }
     for (index in start..headEnd) rows += StopRowSpec.Single(index)
-    if (folded >= 2) {
+    if (folded >= foldFrom.coerceAtLeast(2)) {
         rows += StopRowSpec.Folded(headEnd + 1, tailStart - 1)
     } else {
         for (index in headEnd + 1 until tailStart) rows += StopRowSpec.Single(index)
@@ -197,9 +208,6 @@ fun stopRows(count: Int, position: Float, expanded: Boolean, ahead: Int = 2, bef
     for (index in tailStart..last) if (index > headEnd) rows += StopRowSpec.Single(index)
     return rows
 }
-
-/** Up to this many stops passed (the boarding stop and the last one passed among them) all show; more fold their middle (#187). */
-const val PASSED_SHOWN = 4
 
 /**
  * Where [position] (stop units) lies among [rows], in row units: 0 at the middle of the first
@@ -236,6 +244,13 @@ private fun toAnchor(row: StopRowSpec, k: Int): Float =
 
 /** How a change to the next ride looks: safe, tight, or not to be made. */
 enum class ChangeReach { Safe, Tight, Late }
+
+/**
+ * The minutes of a change of [time] as every place of the live trip shows them: null where it
+ * cannot be made ("zu spät", as [changeReach] Late and the change card say), never "0′" for a
+ * change that is already lost (rv75: the box said "0′ Umstieg" beside a card saying "zu spät").
+ */
+fun changeMinutesShown(time: ChangeTime): Long? = if (time.possible) time.minutes.coerceAtLeast(0) else null
 
 /** The [ChangeReach] of a change of [time] (see [changeTime]). */
 fun changeReach(time: ChangeTime): ChangeReach = when {

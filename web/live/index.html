@@ -14,6 +14,16 @@
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src https://v6.bvg.transport.rest https://api.transitous.org https://tiles.openfreemap.org; worker-src blob:; child-src blob:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Next Stop · Live</title>
+  <!-- The preview of a shared link (WhatsApp, Signal, Telegram): static and in both languages, never
+       anything of the trip, which only the fragment holds. -->
+  <meta name="description" content="Eine Fahrt live verfolgen: wo sie gerade ist und wann sie ankommt. · Follow a trip live: where it is and when it arrives.">
+  <meta property="og:title" content="Live-Fahrt · Live trip">
+  <meta property="og:description" content="Eine Fahrt live verfolgen: wo sie gerade ist und wann sie ankommt, geteilt aus Next Stop. · Follow a trip live: where it is and when it arrives, shared from Next Stop.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Next Stop">
+  <meta property="og:image" content="https://nextstop.bapo.me/site/img/og.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="480">
   <link rel="preload" href="../shared/fonts/google_sans_flex_400.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="stylesheet" href="../shared/vendor/maplibre-gl.css">
   <link rel="stylesheet" href="../shared/base.css">
@@ -63,9 +73,8 @@
           <p id="app-line" class="cta-line"></p>
           <div class="cta-actions">
             <a id="open-app" class="button primary" hidden></a>
-            <!-- PLAY: replace with link https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop at public release -->
-            <span id="get-app" class="button store off" aria-disabled="true">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><span id="get-app-label"></span></span>
+            <a id="get-app" class="button store" href="https://play.google.com/store/apps/details?id=io.github.jnbp.nextstop" target="_blank" rel="noopener noreferrer">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><span id="get-app-label"></span></a>
           </div>
         </section>
         <footer class="foot">
@@ -74,12 +83,14 @@
             <a href="https://www.bvg.de/" target="_blank" rel="noopener noreferrer">BVG</a>/<a href="https://www.vbb.de/" target="_blank" rel="noopener noreferrer">VBB</a>,
             <a href="https://transitous.org/sources/" target="_blank" rel="noopener noreferrer">Transitous</a> ·
             <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a>,
+            <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a>,
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></p>
           <p><span id="oss-label">Open Source (GPL-3.0)</span> ·
             <a href="https://github.com/jnbp/next-stop" target="_blank" rel="noopener noreferrer" id="code-link">Quellcode auf GitHub</a> ·
-            <a href="../shared/vendor/LICENSE-maplibre-gl.txt">MapLibre GL JS (BSD-3-Clause)</a></p>
+            <a href="../shared/vendor/LICENSE-maplibre-gl.txt">MapLibre GL JS (BSD-3-Clause)</a> ·
+            <a href="../shared/fonts/OFL.txt">Google Sans Flex (SIL OFL 1.1)</a></p>
           <p id="note"></p>
-          <p><a href="../datenschutz/">Datenschutz</a> · <a href="../en/privacy/">Privacy</a></p>
+          <p><a href="https://bapo.me/rechtliches.html#impressum" hreflang="de">Impressum</a> · <a href="../datenschutz/">Datenschutz</a> · <a href="../en/privacy/">Privacy</a></p>
         </footer>
       </div>
     </section>

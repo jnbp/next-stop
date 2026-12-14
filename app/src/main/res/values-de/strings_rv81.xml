@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv81: die Vorschlagsansicht eines schnelleren Wegs. -->
+    <string name="rv81_suggestion">Vorschlag</string>
+    <string name="rv81_instead">Statt %1$s um %2$s: %3$s um %4$s</string>
+    <string name="rv81_arrive_instead">An %1$s statt %2$s</string>
+    <string name="rv81_what_changes">Was sich ändert</string>
+    <string name="rv81_so_far">Bisher</string>
+    <plurals name="rv81_unchanged">
+        <item quantity="one">Gleich wie bisher: %d Abschnitt</item>
+        <item quantity="other">Gleich wie bisher: %d Abschnitte</item>
+    </plurals>
+    <string name="rv81_ride_row">%1$s → %2$s</string>
+    <string name="rv81_times">%1$s – %2$s</string>
+    <!-- rv81: die Live-Fahrt von Hand richtigstellen. -->
+    <string name="rv81_on_board">Ich bin schon eingestiegen</string>
+    <string name="rv81_on_board_line">Schon eingestiegen: %1$s</string>
+    <string name="rv81_not_boarded">Ich bin noch nicht eingestiegen</string>
+    <string name="rv81_got_off">Ich bin ausgestiegen</string>
+    <string name="rv81_pinned">Von dir gesetzt</string>
+    <string name="rv81_unpin">Wieder automatisch</string>
+    <string name="rv81_where_am_i">Wo bin ich?</string>
+    <string name="rv81_where_am_i_text">Stimmt die Live-Fahrt nicht? Sag selbst, wo du bist.</string>
+</resources>

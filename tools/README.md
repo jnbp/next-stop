@@ -244,6 +244,42 @@ The app reads the walks of a pack when it loads the pack (`OsmStations.ensureReg
 joins them to those loaded before (`TransferWalkIndex.plus`; where two packs know a complex,
 the one loaded first wins unless only the other has its platforms).
 
+### The ways through the stations (transfer-paths-*.json)
+
+Since walk graph version 2 (November 2026) `walk_graph.py` and `walk_graph_states.py` keep with
+each way what it passes through, `"flags"` beside `"ways"` (1 tunnel=yes, 2 corridor, indoor=*,
+covered=yes or tunnel=building_passage, 4 bridge, 8 ramp or incline without steps, 16 below
+ground: layer < 0, a level below 0, location=underground), and `"refs"`, the platform numbers of
+platform ways (ref, local_ref, railway:track_ref, else "Gleis 3" in the name); readers of
+version 1 ignore both. `walk_graph_states.py` keeps the ways of the new format under their own
+names in `work/` (`w3-*`), so a new format reads only the ways again (three calls of about two
+minutes), not the nodes.
+
+With `--paths FILE`, `build_transfer_walks.py` also writes the way of every walk over the
+network (not the estimates; between two stops only a way that passes through a station) for the
+small map of a change: per complex in the order of the walks `"r"` the platform numbers (the
+asset's ref, else the element's tags, else the railway:track_ref of the stop positions on the
+platform) and `"g"` `[i, j, line, kinds(, freeLine, freeKinds)]`, the line an encoded polyline
+(6 decimals), kinds one letter per segment (o open air, t tunnel or underpass, c corridor or
+passage, b bridge, s steps, e escalator, l lift, r ramp, p platform), the step-free way where it
+differs; points within 1.5 m of the line of their kind are left out. The walks file stays as it
+was (checked: all 16 identical but for the date). For every state:
+
+    for s in berlin baden-wuerttemberg bayern ...; do
+      python3 tools/build_transfer_walks.py --source tools/osm-pbf/$s-stations.json \
+          --graph tools/osm-pbf/walk-graphs/$s.json --asset <osm-$s.json> \
+          --out <transfer-walks-$s.json> --paths <transfer-paths-$s.json>
+    done
+
+(Berlin: `app/src/main/assets/transfer-paths-berlin.json` beside its walks; the states in
+`osm-regions/`.) November 2026: 123,758 ways in 16 files of 13.5 MB (2.66 MB gzip; Bavaria
+2.87 MB / 508 KB, Nordrhein-Westfalen 2.52 MB / 495 KB, Berlin 637 KB / 146 KB); 1 to 37 s per
+state, Bavaria with 3.5 GB of memory. The app (`StationPaths`, `OsmStations.readStationPaths`)
+reads only the one complex of a change whose small map is shown, as a stream, and keeps the
+last eight; it draws tunnels and passages dashed, steps as ticks, lifts, escalators, ramps and
+bridges solid, the platform numbers at both ends ("Gl. 6", the provider's number where it
+names one), and names underpasses, passages, bridges, steps and ramps in the line under the map.
+
 The app (`OsmStations.transferWalkSeconds`, `exactWalkNeed` in Models.kt) finds the platforms
 of a ride by its line and platform number (the longest walk where several fit) and the stop
 position of a bus or tram, and then needs the walk and half a minute more, rounded up, at
@@ -541,3 +577,35 @@ the extract (two passes, the slow part) for a rerun, `--cell METERS` sets anothe
 the sunny side and shows no hint for a ride mostly underground (`data/RailTunnels.kt`,
 `sunSide`). Tests: `python3 tools/test_build_tunnel_asset.py`. Data (c) OpenStreetMap
 contributors, ODbL 1.0.
+
+## Downloadable packs for any region (pack format 2)
+
+`tools/build_packs.sh <folder of *.osm.pbf> <output folder> [region ...]` builds the pack of
+every Geofabrik extract in a folder with the scripts above (stations, pack, walking network,
+change walks) and writes them gzipped with `manifest.json` into the output folder, ready for a
+file host; `tools/build_packs.py` does the same for single files and German states
+(`--region saarland germany-latest.osm.pbf`), `tools/build_pack_manifest.py` only packs and
+writes the manifest, `tools/build_region_coverage.py` makes the country table of the overview
+"Regionen" from a checkout of Transitous. `tools/regions.py` (`PACK_REGIONS`) names the regions.
+Format, hosting, times and sizes: [docs/regions.md](../docs/regions.md). Self-test:
+
+    python3 tools/test_build_packs.py
+
+## Station packs of the whole world
+
+Double-click `tools/build-world-packs.command` on the Mac (or run it in a terminal): it builds a
+pack for every region of `tools/world-packs.tsv` (every country with a Transitous timetable, big
+ones per Geofabrik sub-region) into `next-stop-analysis/packs-world/` beside the repository (or
+`$WORLD_PACKS_OUT`), one extract at a time, and writes `manifest.json` there. It sets up Python and pyosmium by itself
+(no Homebrew), can be stopped and started again, and uploads nothing. See docs/regions.md,
+"The whole world (0.4)"; self-test: `python3 tools/test_build_world_packs.py`.
+
+## Release (rv145)
+
+    python3 tools/play_release.py versions            # versionName/versionCode of phone and watch
+    python3 tools/play_release.py whatsnew --out DIR  # Play release notes from fastlane/metadata
+    python3 -m unittest tools/test_play_release.py    # its tests and the rules of release.yml
+
+`play_release.py check-version-codes` is run by `.github/workflows/release.yml` with the Play
+service account. `setup-release-secrets.command` (double-click on the Mac) creates the GitHub
+release key outside the repository and sets the secrets with `gh`. See docs/play-upload.md.

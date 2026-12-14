@@ -46,6 +46,8 @@ class TransferWalkStation(
     val platforms: List<DoubleArray>,
     val stops: List<Pair<Double, Double>>,
     private val walks: Map<Long, TransferWalk>,
+    /** The pack it comes from ("berlin", "bayern", ...), for its ways (see StationPaths); "" where not known. */
+    val region: String = "",
 ) {
     /** The index of [end] in this complex; null where it is not one of its platforms or stops. */
     fun indexOf(end: WalkEnd): Int? = when (end) {
@@ -149,16 +151,16 @@ class TransferWalkIndex(val stations: List<TransferWalkStation>) {
     companion object {
         val EMPTY = TransferWalkIndex(emptyList())
 
-        /** The asset's text as an index; complexes that do not parse are left out. */
-        fun parse(text: String): TransferWalkIndex {
+        /** The asset's text as an index; complexes that do not parse are left out. [region]: the pack it is of. */
+        fun parse(text: String, region: String = ""): TransferWalkIndex {
             val root = JSONObject(text)
             val array = root.optJSONArray("stations") ?: return EMPTY
-            return TransferWalkIndex((0 until array.length()).mapNotNull { parseStation(array.optJSONObject(it)) })
+            return TransferWalkIndex((0 until array.length()).mapNotNull { parseStation(array.optJSONObject(it), region) })
         }
 
         // A complex: "id", "n" name, "p" axes [lat, lon, lat, lon], "s" stops [lat, lon],
         // "w" walks [i, j, seconds, stepFreeSeconds (0: none), estimate (1) or not (0)].
-        private fun parseStation(item: JSONObject?): TransferWalkStation? {
+        private fun parseStation(item: JSONObject?, region: String): TransferWalkStation? {
             item ?: return null
             val platforms = item.optJSONArray("p").rows().mapNotNull { row ->
                 if (row.length() < 4) null else DoubleArray(4) { row.getDouble(it) }
@@ -166,16 +168,20 @@ class TransferWalkIndex(val stations: List<TransferWalkStation>) {
             val stops = item.optJSONArray("s").rows().mapNotNull { row ->
                 if (row.length() < 2) null else row.getDouble(0) to row.getDouble(1)
             }
+            val rows = item.optJSONArray("w").rows().filter { it.length() >= 3 }
+            val typical = typicalSeconds(rows.map { it.getInt(2) })
             val walks = HashMap<Long, TransferWalk>()
-            for (row in item.optJSONArray("w").rows()) {
-                if (row.length() < 3) continue
+            for (row in rows) {
                 val i = row.getInt(0)
                 val j = row.getInt(1)
                 val free = row.optInt(3, 0)
-                walks[TransferWalkStation.pairKey(minOf(i, j), maxOf(i, j))] =
-                    TransferWalk(row.getInt(2), free.takeIf { it > 0 }, row.optInt(4, 0) == 1)
+                walks[TransferWalkStation.pairKey(minOf(i, j), maxOf(i, j))] = plausibleTransferWalk(
+                    TransferWalk(row.getInt(2), free.takeIf { it > 0 }, row.optInt(4, 0) == 1),
+                    endsMeters(platforms, stops, i, j),
+                    typical,
+                )
             }
-            return TransferWalkStation(item.optString("id"), item.optString("n"), platforms, stops, walks)
+            return TransferWalkStation(item.optString("id"), item.optString("n"), platforms, stops, walks, region)
         }
 
         private fun JSONArray?.rows(): List<JSONArray> =
@@ -205,4 +211,63 @@ fun changeWalkSeconds(station: TransferWalkStation, from: List<WalkEnd>, to: Lis
         longest = maxOf(longest, walk.seconds(stepFree))
     }
     return longest
+}
+
+/** The typical walk of a station: the median of its walks, at least a minute; null without walks. */
+internal fun typicalSeconds(seconds: List<Int>): Int? {
+    if (seconds.isEmpty()) return null
+    val sorted = seconds.sorted()
+    val middle = sorted.size / 2
+    val median = if (sorted.size % 2 == 1) sorted[middle] else (sorted[middle - 1] + sorted[middle]) / 2
+    return maxOf(60, median)
+}
+
+/**
+ * [walk] as the app uses it (see [implausibleWalk]): an implausible walk between places
+ * [straightMeters] apart becomes an estimate, which no change and no map takes (they fall back to
+ * the rules of thumb and the straight line); an implausible step-free way is dropped, the
+ * shortest way stays.
+ */
+internal fun plausibleTransferWalk(walk: TransferWalk, straightMeters: Double?, typical: Int?): TransferWalk {
+    if (walk.estimate || straightMeters == null) return walk
+    if (implausibleWalk(walk.seconds, straightMeters, typical)) return TransferWalk(walk.seconds, null, estimate = true)
+    val free = walk.stepFreeSeconds ?: return walk
+    return if (implausibleWalk(free, straightMeters, typical)) walk.copy(stepFreeSeconds = null) else walk
+}
+
+/**
+ * The straight line between the places [i] and [j] of a complex (platform axes first, then stop
+ * positions): between two axes their nearest points, from a stop to an axis its nearest point.
+ * Null where an index is not one of them.
+ */
+internal fun endsMeters(platforms: List<DoubleArray>, stops: List<Pair<Double, Double>>, i: Int, j: Int): Double? {
+    fun end(k: Int): DoubleArray? = when {
+        k < 0 -> null
+        k < platforms.size -> platforms[k]
+        k - platforms.size < stops.size -> stops[k - platforms.size].let { doubleArrayOf(it.first, it.second, it.first, it.second) }
+        else -> null
+    }
+    val a = end(i) ?: return null
+    val b = end(j) ?: return null
+    var best = Double.MAX_VALUE
+    for (step in 0..SAMPLES) {
+        val t = step.toDouble() / SAMPLES
+        best = minOf(best, pointToAxis(a[0] + (a[2] - a[0]) * t, a[1] + (a[3] - a[1]) * t, b))
+        best = minOf(best, pointToAxis(b[0] + (b[2] - b[0]) * t, b[1] + (b[3] - b[1]) * t, a))
+    }
+    return best
+}
+
+private const val SAMPLES = 10
+
+// Metres from the point (lat, lon) to the axis [lat, lon, lat, lon], flat.
+private fun pointToAxis(lat: Double, lon: Double, axis: DoubleArray): Double {
+    val k = cos(Math.toRadians(lat))
+    val ax = (axis[0] - lat) * 111_320.0
+    val ay = (axis[1] - lon) * 111_320.0 * k
+    val dx = (axis[2] - axis[0]) * 111_320.0
+    val dy = (axis[3] - axis[1]) * 111_320.0 * k
+    val length = dx * dx + dy * dy
+    val t = if (length == 0.0) 0.0 else (-(ax * dx + ay * dy) / length).coerceIn(0.0, 1.0)
+    return sqrt((ax + t * dx) * (ax + t * dx) + (ay + t * dy) * (ay + t * dy))
 }

@@ -57,6 +57,7 @@ fun DrawScope.drawRideWay(
     inset: Float,
     round: Boolean,
     ambient: Boolean,
+    outline: Color? = null,
 ) {
     val done = fraction.coerceIn(0f, 1f)
     val width = if (ambient) stroke / 3f else stroke
@@ -75,6 +76,10 @@ fun DrawScope.drawRideWay(
         Offset(inset + (size.width - 2 * inset) * t, lineY)
     }
     if (!ambient) {
+        // A light edge around the dark track (r30wear): the ring reads on any ground.
+        if (outline != null && round) {
+            drawArc(outline, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width + RING_OUTLINE_WIDTH.toPx(), cap = StrokeCap.Round))
+        }
         if (round) {
             drawArc(track, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(width, cap = StrokeCap.Round))
         } else {
@@ -132,3 +137,89 @@ fun RideRing(fraction: Float, stops: Int, stopsLeft: Int, color: Color, modifier
         }
     }
 }
+
+// The dark track of the rings of the trip pages and their light edge (r30wear): they read on
+// black, on a map and on the colour of a line alike.
+val RING_TRACK = Color(0xFF2A2D34)
+val RING_OUTLINE = Color.White.copy(alpha = 0.22f)
+private val RING_OUTLINE_WIDTH = 2.dp
+
+/**
+ * The ring of the depart page (r30wear): along the round edge with the gap at the top for the
+ * time (as the ride ring, RING_START over RING_SWEEP), a dark track with a light edge, and
+ * [fraction] of it in [color] from the start.
+ */
+fun DrawScope.drawPageRing(fraction: Float, color: Color) {
+    val stroke = 6.dp.toPx()
+    val inset = stroke / 2 + 3.dp.toPx()
+    val topLeft = Offset(inset, inset)
+    val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
+    drawArc(RING_OUTLINE, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke + RING_OUTLINE_WIDTH.toPx(), cap = StrokeCap.Round))
+    drawArc(RING_TRACK, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+    val done = fraction.coerceIn(0f, 1f)
+    if (done > 0f) {
+        drawArc(color, RING_START, RING_SWEEP * done, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+    }
+}
+
+/**
+ * The ring of the action page of the live trip in a phase (r37wlive): as [drawPageRing], with a
+ * white dot in [color] at the head of the part behind ([head]) and one at the end of the way
+ * ([end], where the way leads). In [ambient] mode a thin grey track and the part behind as a
+ * thin white line, the head a hollow dot, nothing filled.
+ */
+fun DrawScope.drawPhaseRing(fraction: Float, color: Color, head: Boolean, end: Boolean, ambient: Boolean) {
+    val stroke = 6.dp.toPx()
+    val inset = stroke / 2 + 3.dp.toPx()
+    val topLeft = Offset(inset, inset)
+    val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
+    val done = fraction.coerceIn(0f, 1f)
+    fun pointAt(t: Float): Offset {
+        val angle = Math.toRadians((RING_START + RING_SWEEP * t).toDouble())
+        return Offset((size.width / 2 + arcSize.width / 2 * cos(angle)).toFloat(), (size.height / 2 + arcSize.height / 2 * sin(angle)).toFloat())
+    }
+    if (ambient) {
+        val thin = stroke / 3f
+        drawArc(AMBIENT_RING_TRACK, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(thin, cap = StrokeCap.Round))
+        if (done > 0f) drawArc(Color.White, RING_START, RING_SWEEP * done, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(thin, cap = StrokeCap.Round))
+        if (head && done > 0f) {
+            drawCircle(Color.Black, radius = stroke * 0.5f, center = pointAt(done))
+            drawCircle(Color.White, radius = stroke * 0.5f, center = pointAt(done), style = Stroke(stroke / 4f))
+        }
+        return
+    }
+    drawArc(RING_OUTLINE, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke + RING_OUTLINE_WIDTH.toPx(), cap = StrokeCap.Round))
+    drawArc(RING_TRACK, RING_START, RING_SWEEP, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+    if (done > 0f) {
+        drawArc(color, RING_START, RING_SWEEP * done, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+    }
+    if (end) {
+        drawCircle(Color.White, radius = stroke * 0.85f, center = pointAt(1f))
+        drawCircle(color, radius = stroke * 0.5f, center = pointAt(1f))
+    }
+    if (head && done > 0f) {
+        drawCircle(Color.White, radius = stroke * 0.85f, center = pointAt(done))
+        drawCircle(color, radius = stroke * 0.45f, center = pointAt(done))
+    }
+}
+
+/**
+ * The full ring of the arrival (r38wlive): as [drawPhaseRing] full in [color], but open at the
+ * bottom around the edge button ([gapHalf] degrees each side of six o'clock), as on the tile.
+ */
+fun DrawScope.drawRingAroundButton(color: Color, gapHalf: Float) {
+    val stroke = 6.dp.toPx()
+    val inset = stroke / 2 + 3.dp.toPx()
+    val topLeft = Offset(inset, inset)
+    val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
+    val arcs = io.github.jnbp.nextstop.wear.data.arcsAroundEdgeButton(RING_START, RING_SWEEP, gapHalf)
+    arcs.forEach { (start, sweep) ->
+        drawArc(RING_OUTLINE, start, sweep, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke + RING_OUTLINE_WIDTH.toPx(), cap = StrokeCap.Round))
+    }
+    arcs.forEach { (start, sweep) ->
+        drawArc(color, start, sweep, useCenter = false, topLeft = topLeft, size = arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+    }
+}
+
+// The track of the rings in ambient mode: a thin grey line.
+private val AMBIENT_RING_TRACK = Color(0xFF555555)

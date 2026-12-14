@@ -93,16 +93,19 @@ class ChartGeometryTest {
 
     @Test
     fun aChangeShowsItsMinutesOnlyWhereTheyFitByTheClock() {
-        // Two minutes to change at 1 dp per minute: 2 dp by the clock, too low for the minutes: a dot.
+        // Two minutes to change at 1 dp per minute: 2 dp by the clock, too low for the minutes or a dot.
         val tight = listOf(ride("X1", a, hub, 10, 30), ride("X2", hub, c, 32, 60))
         val parts = geometry(tight, 0f, perMinute = 1f, labels = setOf(1)).parts
         assertEquals(2f, (parts[1].top - (parts[0].top + parts[0].height)).value, 0.01f)
         assertEquals(0, geometry(tight, 0f, perMinute = 1f, labels = setOf(1)).look().gapRoom[0])
-        // Ten minutes at 3 dp: room for the pill as well.
+        // Ten minutes at 3 dp: room for the minutes.
         assertEquals(2, geometry(twoRides, 0f, perMinute = 3f).look().gapRoom[0])
-        // Five minutes at 3 dp: the minutes, not a pill.
+        // Five minutes at 3 dp (15 dp): the minutes too.
         val five = listOf(ride("X1", a, hub, 10, 20), ride("X2", hub, c, 25, 50))
-        assertEquals(1, geometry(five, 0f, perMinute = 3f).look().gapRoom[0])
+        assertEquals(2, geometry(five, 0f, perMinute = 3f).look().gapRoom[0])
+        // Three minutes at 3 dp (9 dp): too low for the minutes, a dot fits cleanly.
+        val three = listOf(ride("X1", a, hub, 10, 20), ride("X2", hub, c, 23, 50))
+        assertEquals(1, geometry(three, 0f, perMinute = 3f).look().gapRoom[0])
     }
 
     // A crowded journey: four short city rides with short changes, then three long ones.
@@ -150,7 +153,7 @@ class ChartGeometryTest {
         val closer = geometry(crowded, 0f, perMinute = 1f).look()
         assertEquals(listOf(true, false, true, false, false, false, false), closer.thin)
         assertEquals(listOf(false, false, false, false, true, true, true), closer.named)
-        // And the changes of 2 minutes between them show a dot only.
+        // And the changes of 2 minutes between them have no room for a mark.
         assertEquals(listOf(0, 0, 0), closer.gapRoom.take(3))
     }
 
@@ -216,7 +219,7 @@ class ChartGeometryTest {
         assertEquals(first.minutes, second.minutes)
         assertEquals(first.tightness, second.tightness)
         assertEquals(first.tone, second.tone)
-        assertEquals(first.pill, second.pill)
+        assertEquals(first.warning, second.warning)
         assertEquals(need + 1, first.minutes)
     }
 
@@ -228,7 +231,7 @@ class ChartGeometryTest {
         val seated = listOf(ride("X1", a, hub, 10, 20, trip = "t"), ride("X1", hub, c, 24, 40, trip = "t"))
         val change = chartChanges(Journey(seated)).getValue(1)
         assertTrue(change.onBoard)
-        assertFalse(change.pill)
+        assertFalse(change.warning)
         // A change to a cancelled ride does not happen: no label.
         val dropped = listOf(ride("X1", a, hub, 10, 20), ride("X2", hub, c, 30, 40, cancelled = true))
         assertNull(chartChanges(Journey(dropped))[1])

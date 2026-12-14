@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv81: the suggestion view of a faster way. -->
+    <string name="rv81_suggestion">Suggestion</string>
+    <string name="rv81_instead">Instead of %1$s at %2$s: %3$s at %4$s</string>
+    <string name="rv81_arrive_instead">Arrive %1$s instead of %2$s</string>
+    <string name="rv81_what_changes">What changes</string>
+    <string name="rv81_so_far">So far</string>
+    <plurals name="rv81_unchanged">
+        <item quantity="one">Unchanged: %d leg</item>
+        <item quantity="other">Unchanged: %d legs</item>
+    </plurals>
+    <string name="rv81_ride_row">%1$s → %2$s</string>
+    <string name="rv81_times">%1$s – %2$s</string>
+    <!-- rv81: correcting the live trip by hand. -->
+    <string name="rv81_on_board">I am on board</string>
+    <string name="rv81_on_board_line">Already on board: %1$s</string>
+    <string name="rv81_not_boarded">I have not boarded yet</string>
+    <string name="rv81_got_off">I have got off</string>
+    <string name="rv81_pinned">Set by you</string>
+    <string name="rv81_unpin">Detect again</string>
+    <string name="rv81_where_am_i">Where am I?</string>
+    <string name="rv81_where_am_i_text">Live trip wrong? Say yourself where you are.</string>
+</resources>

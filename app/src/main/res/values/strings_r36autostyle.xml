@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r36autostyle_advanced">Advanced</string>
+    <string name="r36autostyle_text">Automatic switches with the light or dark look of your phone.</string>
+    <string name="r36autostyle_light">With the light look</string>
+    <string name="r36autostyle_dark">With the dark look</string>
+</resources>

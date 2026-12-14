@@ -153,12 +153,15 @@ class LongDistanceFeedersTest {
         val request = longFeederRequests(listOf(tight), TransferComfort.Normal).single()
         val fed = longFeederVariants(request, listOf(normalHead), TransferComfort.Normal).single()
         val before = journeySelection(listOf(tight), TransferComfort.Normal)
-        assertTrue(before.shown.orEmpty().isEmpty())
+        // Nothing of its own at "Normal": the tight one shows as of its tighter level (r43 review: never an empty chart).
+        assertTrue(before.tighterShown != null)
+        assertEquals(listOf(tight.id), before.shown.orEmpty().map { it.id })
         val after = journeySelection(listOf(tight, fed), TransferComfort.Normal)
         assertEquals(listOf(fed.id), after.shown.orEmpty().map { it.id })
-        // At "knapp" the knapp twin with the same trains and arrival goes too: one column, not two.
+        // At "knapp" both show (r44, spec 2.2): withoutTightTwins is gone; the earlier feeder onto the
+        // same trains is a safer start, never hidden, and the later one leaves later.
         val knapp = journeySelection(listOf(tight, fed), TransferComfort.Risky)
-        assertEquals(listOf(fed.id), knapp.shown.orEmpty().map { it.id })
+        assertEquals(setOf(tight.id, fed.id), knapp.shown.orEmpty().map { it.id }.toSet())
     }
 
     @Test

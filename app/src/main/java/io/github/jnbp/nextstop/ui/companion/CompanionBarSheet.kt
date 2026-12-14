@@ -14,6 +14,8 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import io.github.jnbp.nextstop.ui.uiTagsAsIds
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,10 @@ internal class BarSheetEntry(
     val title: String,
     val text: String,
     val checked: Boolean? = null,
+    // The text in full instead of two lines at most, for an entry that explains a mode.
+    val wholeText: Boolean = false,
+    /** rv81: a test tag for the walkthrough (see UiTags); null for none. */
+    val tag: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -58,6 +64,7 @@ internal fun BarSheet(title: String, entries: List<BarSheetEntry>, onDismiss: ()
         CompositionLocalProvider(LocalBackdrop provides null) {
             Column(
                 modifier = Modifier
+                    .uiTagsAsIds()
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -71,22 +78,33 @@ internal fun BarSheet(title: String, entries: List<BarSheetEntry>, onDismiss: ()
                 )
                 entries.forEachIndexed { index, entry ->
                     val checked = entry.checked
-                    ShareOptionCard(
-                        glyph = entry.glyph,
-                        title = entry.title,
-                        text = entry.text,
-                        primary = false,
-                        enabled = true,
-                        index = index,
-                        onClick = {
-                            if (checked == null) onDismiss()
-                            entry.onClick()
-                        },
-                        role = if (checked == null) Role.Button else Role.Switch,
-                        trailing = checked?.let { on -> { Switch(checked = on, onCheckedChange = null) } },
-                    )
+                    if (entry.tag != null) {
+                        androidx.compose.foundation.layout.Box(Modifier.testTag(entry.tag)) { BarSheetCard(entry, index, checked, onDismiss) }
+                    } else {
+                        BarSheetCard(entry, index, checked, onDismiss)
+                    }
                 }
             }
         }
     }
+}
+
+/** One entry of [BarSheet]. */
+@Composable
+private fun BarSheetCard(entry: BarSheetEntry, index: Int, checked: Boolean?, onDismiss: () -> Unit) {
+    ShareOptionCard(
+        glyph = entry.glyph,
+        title = entry.title,
+        text = entry.text,
+        primary = false,
+        enabled = true,
+        index = index,
+        onClick = {
+            if (checked == null) onDismiss()
+            entry.onClick()
+        },
+        role = if (checked == null) Role.Button else Role.Switch,
+        trailing = checked?.let { on -> { Switch(checked = on, onCheckedChange = null) } },
+        wholeText = entry.wholeText,
+    )
 }

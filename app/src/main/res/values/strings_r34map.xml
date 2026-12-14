@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The link under the four map styles that unfolds two more. -->
+    <string name="r34map_style_more">More styles</string>
+    <!-- The map style "fiord" of OpenFreeMap: dark blue. -->
+    <string name="r34map_style_fiord">Dark blue</string>
+    <!-- The colourful map seen at a slant, its buildings standing up. -->
+    <string name="r34map_style_3d">3D</string>
+</resources>

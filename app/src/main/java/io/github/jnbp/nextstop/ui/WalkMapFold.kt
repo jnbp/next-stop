@@ -44,14 +44,18 @@ import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.PickerMode
 import io.github.jnbp.nextstop.data.walkMapStartsOpen
 import io.github.jnbp.nextstop.data.FootPaths
+import io.github.jnbp.nextstop.data.hasMeasuredChangeWay
 import io.github.jnbp.nextstop.data.FootWay
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.OsmStations
+import io.github.jnbp.nextstop.data.StationPaths
+import io.github.jnbp.nextstop.data.wayParts
 import io.github.jnbp.nextstop.data.SAME_SPOT_METERS
 import io.github.jnbp.nextstop.data.WalkTargetKind
 import io.github.jnbp.nextstop.data.routeMeters
 import io.github.jnbp.nextstop.data.plainStopName
 import io.github.jnbp.nextstop.data.walkDetails
+import io.github.jnbp.nextstop.data.railChange
 import io.github.jnbp.nextstop.data.shownWalkMinutes
 import io.github.jnbp.nextstop.data.walkMinutesFor
 import io.github.jnbp.nextstop.data.stopSpotMeters
@@ -250,11 +254,28 @@ fun changeWalkMapKind(arriving: Leg, next: Leg, walk: Leg?, walkMinutes: Long): 
     samePlatform = OsmStations.samePlatform(arriving, next),
 )
 
+/**
+ * The way the small map of [kind] draws for the change from [arriving] to [next] with the walk
+ * leg [walk] (see [ChangeMapOf]), else the walk's own way between them: what "Karte öffnen"
+ * of that change hands to the big map (rv159, see WalkWayHandoff).
+ */
+fun changeCardWay(kind: ChangeMapKind, arriving: Leg, next: Leg, walk: Leg?): WalkWay? = when (kind) {
+    ChangeMapKind.Walk -> walk?.let { legWalkWay(it, arriving to next) }
+    ChangeMapKind.Spots -> spotsWay(arriving, next)
+    ChangeMapKind.Change -> stationChangeWay(arriving, next)
+    ChangeMapKind.None -> null
+} ?: walk?.let { legWalkWay(it, arriving to next) }
+
+/** Shows [way] on the big map, handed over as it is (see WalkWayHandoff); [fallback] alone where there is none. */
+fun openWalkWay(way: WalkWay?, fallback: Leg?, onFocusWalk: (Leg) -> Unit) {
+    (way?.let { WalkWayHandoff.hand(it) } ?: fallback)?.let(onFocusWalk)
+}
+
 /** The small map of [kind] for the change from [arriving] to [next] with the walk leg [walk] (see changeWalkMapKind). */
 @Composable
 fun ChangeMapOf(kind: ChangeMapKind, arriving: Leg, next: Leg, walk: Leg?, onFocusWalk: (Leg) -> Unit) {
     when (kind) {
-        ChangeMapKind.Walk -> if (walk != null) WalkMap(walk, onFocusWalk)
+        ChangeMapKind.Walk -> if (walk != null) WalkMap(walk, onFocusWalk, change = arriving to next)
         ChangeMapKind.Spots -> SpotWalkMap(arriving, next, onFocusWalk)
         ChangeMapKind.Change -> ChangeWalkMap(arriving, next, onFocusWalk)
         ChangeMapKind.None -> Unit
@@ -269,44 +290,12 @@ fun ChangeMapOf(kind: ChangeMapKind, arriving: Leg, next: Leg, walk: Leg?, onFoc
  */
 @Composable
 fun ChangeWalkMap(arriving: Leg, next: Leg, onFocusWalk: (Leg) -> Unit) {
-    val ends = remember(arriving, next) { changeEndsOf(arriving, next) } ?: return
-    val start = ends.start
-    val end = ends.end
-    val from = arriving.alightingSpot
-    val to = next.boardingSpot
-    // Drawn again once the real way on foot came in.
+    // Drawn again once the real way on foot or the way through the station came in.
     val footVersion by FootPaths.version.collectAsState()
-    val path = remember(start, end, footVersion) { FootPaths.wayBetween(start, end) }
-    val straight = remember(start, end, footVersion) { FootPaths.statusBetween(start, end) == FootWay.Straight }
-    LaunchedEffect(start, end) { FootPaths.wantWay(start, end) }
-    val walk = remember(arriving, next, path) { spotWalk(arriving, next, path) }
-    val details = remember(path, end, from, to) {
-        val points = if (path.lastOrNull() != end) path + end else path
-        walkDetails(points, targetPos = to?.label, startPos = from?.label)
-    }
-    val broken = rememberBrokenLifts(details)
-    val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WalkMiniMap(
-            path = path,
-            target = end,
-            targetLabel = to?.label,
-            onClick = { onFocusWalk(walk) },
-            startLabel = from?.label,
-            startColor = lineColor(arriving).toArgb(),
-            targetColor = lineColor(next).toArgb(),
-            startLines = remember(from) { from?.let { OsmStations.linesAt(it) }.orEmpty() },
-            targetLines = remember(to) { to?.let { OsmStations.linesAt(it) }.orEmpty() },
-            straight = straight,
-            details = details,
-            brokenLifts = broken,
-            targetIsPosition = to != null,
-        )
-        val summary = remember(details, broken, path) {
-            walkSummaryText(context, details, to?.label, walkMinutesFor(routeMeters(path)), broken)
-        }
-        WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-    }
+    val pathsVersion by StationPaths.version.collectAsState()
+    val way = remember(arriving, next, footVersion, pathsVersion) { stationChangeWay(arriving, next) }
+    AskWalkWay(way)
+    WalkWayMiniMap(way, onFocusWalk)
 }
 
 /**
@@ -314,59 +303,13 @@ fun ChangeWalkMap(arriving: Leg, next: Leg, onFocusWalk: (Leg) -> Unit) {
  * walk of a journey ([toDestination], see walkEndsAtDestination) ends in the destination flag.
  */
 @Composable
-fun WalkMap(walk: Leg, onFocusWalk: (Leg) -> Unit, toDestination: Boolean = false) {
-    // Drawn again once the real way on foot came in.
+fun WalkMap(walk: Leg, onFocusWalk: (Leg) -> Unit, toDestination: Boolean = false, change: Pair<Leg, Leg>? = null) {
+    // Drawn again once the real way on foot or the way through the station came in.
     val footVersion by FootPaths.version.collectAsState()
-    val path = remember(walk, footVersion) { FootPaths.pathFor(walk) }
-    val straight = remember(walk, footVersion) { FootPaths.status(walk) == FootWay.Straight }
-    // A small map in view asks for its way at once, whatever page it is on.
-    LaunchedEffect(walk) { FootPaths.wantWalk(walk) }
-    val target = walk.walkTarget
-    // What OSM knows along the way: the other stop positions, entrances, lifts, escalators.
-    val details = remember(path, target, walk.walkExit) {
-        val points = target?.position?.let { if (path.lastOrNull() != it) path + it else path } ?: path
-        walkDetails(
-            points,
-            targetPos = target?.takeIf { it.kind == WalkTargetKind.StopPosition }?.label,
-            entrance = target?.takeIf { it.kind == WalkTargetKind.Entrance },
-            exit = walk.walkExit,
-        )
-    }
-    val broken = rememberBrokenLifts(details)
-    val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WalkMiniMap(
-            path = path,
-            target = target?.position,
-            targetLabel = when {
-                target == null -> null
-                target.kind == WalkTargetKind.StopPosition -> target.label
-                else -> target.label?.takeIf { it.length <= 3 } ?: stringResource(R.string.walk_minimap_entrance)
-            },
-            onClick = { onFocusWalk(walk) },
-            // The exit of the station the walk leaves by, with its letter where it is a short one,
-            // where the way starts there (a way through it from the platform shows it on the way).
-            startLabel = walk.walkExit?.takeIf { it.position == path.firstOrNull() }?.label?.takeIf { it.length <= 3 },
-            targetLines = remember(target) { target?.let { OsmStations.linesAt(it) }.orEmpty() },
-            straight = straight,
-            details = details,
-            brokenLifts = broken,
-            targetIsPosition = target?.kind == WalkTargetKind.StopPosition,
-            destination = toDestination,
-        )
-        val summary = remember(details, broken, path, walk) {
-            walkSummaryText(
-                context,
-                details,
-                target?.takeIf { it.kind == WalkTargetKind.StopPosition }?.label,
-                // As the card of the walk says: planned, but never fewer than the drawn way takes.
-                if (walk.cycling) null else shownWalkMinutes(walk),
-                broken,
-                targetName = walk.to.plainStopName(),
-            )
-        }
-        WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-    }
+    val pathsVersion by StationPaths.version.collectAsState()
+    val way = remember(walk, change, footVersion, pathsVersion) { legWalkWay(walk, change) }
+    AskWalkWay(way)
+    WalkWayMiniMap(way, onFocusWalk, destination = toDestination)
 }
 
 /**
@@ -376,43 +319,11 @@ fun WalkMap(walk: Leg, onFocusWalk: (Leg) -> Unit, toDestination: Boolean = fals
  */
 @Composable
 fun SpotWalkMap(arriving: Leg, next: Leg, onFocusWalk: (Leg) -> Unit) {
-    val from = arriving.alightingSpot ?: return
-    val to = next.boardingSpot ?: return
-    val start = arriving.path.lastOrNull() ?: from.position
-    val end = next.path.firstOrNull() ?: to.position
     // Drawn again once the real way on foot came in.
     val footVersion by FootPaths.version.collectAsState()
-    val path = remember(start, end, footVersion) { FootPaths.wayBetween(start, end) }
-    val straight = remember(start, end, footVersion) { FootPaths.statusBetween(start, end) == FootWay.Straight }
-    LaunchedEffect(start, end) { FootPaths.wantWay(start, end) }
-    val walk = remember(arriving, next, path) { spotWalk(arriving, next, path) }
-    val details = remember(path, end, from, to) {
-        val points = if (path.lastOrNull() != end) path + end else path
-        walkDetails(points, targetPos = to.label, startPos = from.label)
-    }
-    val broken = rememberBrokenLifts(details)
-    val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WalkMiniMap(
-            path = path,
-            target = end,
-            targetLabel = to.label,
-            onClick = { onFocusWalk(walk) },
-            startLabel = from.label,
-            startColor = lineColor(arriving).toArgb(),
-            targetColor = lineColor(next).toArgb(),
-            startLines = remember(from) { OsmStations.linesAt(from) },
-            targetLines = remember(to) { OsmStations.linesAt(to) },
-            straight = straight,
-            details = details,
-            brokenLifts = broken,
-            targetIsPosition = true,
-        )
-        val summary = remember(details, broken, path) {
-            walkSummaryText(context, details, to.label, walkMinutesFor(routeMeters(path)), broken)
-        }
-        WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-    }
+    val way = remember(arriving, next, footVersion) { spotsWay(arriving, next) }
+    AskWalkWay(way)
+    WalkWayMiniMap(way, onFocusWalk)
 }
 
 /**
@@ -435,107 +346,15 @@ fun hasBoardingPositionMap(ride: Leg): Boolean {
  */
 @Composable
 fun BoardingPositionMap(ride: Leg, from: Pair<Double, Double>?, onFocusWalk: (Leg) -> Unit) {
-    val spot = ride.boardingSpot ?: return
-    val start = from ?: ride.fromPlace?.position ?: return
-    val end = spot.position
+    // Drawn again once the real way on foot came in.
     val footVersion by FootPaths.version.collectAsState()
-    val path = remember(start, end, footVersion) { FootPaths.wayBetween(start, end) }
-    val straight = remember(start, end, footVersion) { FootPaths.statusBetween(start, end) == FootWay.Straight }
-    LaunchedEffect(start, end) { FootPaths.wantWay(start, end) }
-    val walk = remember(ride, path) { boardingWalk(ride, path) }
-    val details = remember(path, end, spot) {
-        val points = if (path.lastOrNull() != end) path + end else path
-        walkDetails(points, targetPos = spot.label)
-    }
-    val broken = rememberBrokenLifts(details)
-    val context = LocalContext.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WalkMiniMap(
-            path = path,
-            target = end,
-            targetLabel = spot.label,
-            onClick = { onFocusWalk(walk) },
-            targetColor = lineColor(ride).toArgb(),
-            targetLines = remember(spot) { OsmStations.linesAt(spot) },
-            straight = straight,
-            details = details,
-            brokenLifts = broken,
-            targetIsPosition = true,
-        )
-        val summary = remember(details, broken, path) {
-            walkSummaryText(context, details, spot.label, walkMinutesFor(routeMeters(path)), broken)
-        }
-        WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
-    }
+    val way = remember(ride, from, footVersion) { boardingWay(ride, from) }
+    AskWalkWay(way)
+    WalkWayMiniMap(way, onFocusWalk)
 }
 
-/** The way on foot to the stop position of [ride] along [path], as a walk to show on the map; no leg of the journey. */
-internal fun boardingWalk(ride: Leg, path: List<Pair<Double, Double>>): Leg = Leg(
-    line = null,
-    product = "",
-    walking = true,
-    from = ride.from,
-    to = ride.from,
-    departure = ride.departure,
-    plannedDeparture = null,
-    arrival = ride.departure,
-    plannedArrival = null,
-    departurePlatform = null,
-    arrivalPlatform = null,
-    direction = null,
-    cancelled = false,
-    path = path,
-    fromPlace = ride.fromPlace,
-    toPlace = ride.fromPlace,
-    walkTarget = ride.boardingSpot,
-)
 
-/**
- * The way of a change from [arriving] to [next] without a walk leg of its own, as its small map
- * draws it, as a walk to show on the big map ("Karte öffnen", #191): between two stop positions
- * of buses or trams, to the stop position of the next bus or tram, or between the places the
- * rides are left and boarded. By the way on foot where it is known, the straight line until
- * then; null where the change has no such way.
- */
-internal fun changeFocusWalk(arriving: Leg, next: Leg): Leg? {
-    if (hasSpotWalkMap(arriving, next)) {
-        val from = arriving.alightingSpot ?: return null
-        val to = next.boardingSpot ?: return null
-        val start = arriving.path.lastOrNull() ?: from.position
-        val end = next.path.firstOrNull() ?: to.position
-        return spotWalk(arriving, next, FootPaths.wayBetween(start, end).ifEmpty { listOf(start, end) })
-    }
-    if (arriving.boardingSpot == null && arriving.alightingSpot == null && hasBoardingPositionMap(next)) {
-        val end = next.boardingSpot?.position ?: return null
-        val start = arriving.path.lastOrNull() ?: arriving.toPlace?.position ?: next.fromPlace?.position ?: return null
-        return boardingWalk(next, FootPaths.wayBetween(start, end).ifEmpty { listOf(start, end) })
-    }
-    if (!hasBoardingPositionMap(next) && hasChangeMap(arriving, next)) {
-        val ends = changeEndsOf(arriving, next) ?: return null
-        return spotWalk(arriving, next, FootPaths.wayBetween(ends.start, ends.end).ifEmpty { listOf(ends.start, ends.end) })
-    }
-    return null
-}
 
-/** The way on foot between two rides along [path], as a walk to show on the map; it is no leg of the journey. */
-private fun spotWalk(arriving: Leg, next: Leg, path: List<Pair<Double, Double>>): Leg = Leg(
-    line = null,
-    product = "",
-    walking = true,
-    from = arriving.to,
-    to = next.from,
-    departure = arriving.arrival,
-    plannedDeparture = null,
-    arrival = next.departure,
-    plannedArrival = null,
-    departurePlatform = null,
-    arrivalPlatform = null,
-    direction = null,
-    cancelled = false,
-    path = path,
-    fromPlace = arriving.toPlace,
-    toPlace = next.fromPlace,
-)
 
 /**
  * The small note on a walk drawn as the straight line because no real way on foot is known
@@ -573,7 +392,7 @@ fun BoardingPositionHint(ride: Leg, journey: io.github.jnbp.nextstop.data.Journe
     // The way on foot is asked for here as well: the trip map draws it to the position.
     LaunchedEffect(from, spot) { from?.let { FootPaths.wantWay(it, spot.position) } }
     val minutes = remember(from, spot, footVersion) {
-        from?.let { walkMinutesFor(routeMeters(FootPaths.wayBetween(it, spot.position))) } ?: 0L
+        from?.let { boardingWay(ride, it)?.let { way -> walkMinutesFor(routeMeters(way.path)) } } ?: 0L
     }
     Text(
         text = if (minutes > 0) {
@@ -587,4 +406,60 @@ fun BoardingPositionHint(ride: Leg, journey: io.github.jnbp.nextstop.data.Journe
         maxLines = 1,
         modifier = modifier,
     )
+}
+
+/** Asks for the way on foot of [way] at once, whatever page its small map is on (not for a change whose measured way is known). */
+@Composable
+private fun AskWalkWay(way: WalkWay?) {
+    if (way == null) return
+    if (way.kind == WalkWayKind.Leg) {
+        LaunchedEffect(way.walk) { if (wantsFootWay(way)) FootPaths.wantWalk(way.walk) }
+    } else {
+        val ends = remember(way) { footWayEnds(way) }
+        LaunchedEffect(ends) { ends?.let { FootPaths.wantWay(it.first, it.second) } }
+    }
+}
+
+/**
+ * The small map of [way] (see WalkShape: the same way, ends and details as the big map shows
+ * for it) and the line of text below it; a tap shows it on the big map. A walk to the
+ * destination ([destination]) ends in its badge.
+ */
+@Composable
+internal fun WalkWayMiniMap(way: WalkWay?, onFocusWalk: (Leg) -> Unit, destination: Boolean = false) {
+    if (way == null) return
+    val shape = remember(way) { walkShapeOf(way) }
+    val broken = rememberBrokenLifts(shape.details)
+    val context = LocalContext.current
+    Column(modifier = Modifier.fillMaxWidth()) {
+        WalkMiniMap(
+            path = shape.path,
+            target = shape.target,
+            targetLabel = shape.targetLabel?.let { walkEndLabelText(it) },
+            onClick = { onFocusWalk(WalkWayHandoff.hand(way)) },
+            startLabel = shape.startLabel?.let { walkEndLabelText(it) },
+            startColor = shape.startRide?.let { lineColor(it).toArgb() },
+            targetColor = shape.targetRide?.let { lineColor(it).toArgb() },
+            startLines = shape.startLines,
+            targetLines = shape.targetLines,
+            straight = way.straight,
+            details = shape.details,
+            brokenLifts = broken,
+            targetIsPosition = shape.targetIsPosition,
+            destination = destination,
+            segments = shape.segments,
+        )
+        val summary = remember(shape, broken) {
+            walkSummaryText(context, shape.details, shape.summaryPos, shape.minutes, broken, targetName = shape.targetName, wayParts = shape.wayParts)
+        }
+        WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
+    }
+}
+
+/** The text of [label] on a map: "4", "Gl. 5", or the entrance's word. */
+@Composable
+internal fun walkEndLabelText(label: WalkEndLabel): String = when (label) {
+    is WalkEndLabel.Text -> label.text
+    is WalkEndLabel.Track -> stringResource(R.string.r30w_track, label.ref)
+    WalkEndLabel.Entrance -> stringResource(R.string.walk_minimap_entrance)
 }

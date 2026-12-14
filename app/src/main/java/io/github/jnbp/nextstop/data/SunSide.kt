@@ -21,15 +21,45 @@ enum class SunSide { Left, Right }
 
 /**
  * The sunny side a hint shows, from the setting ([on]), the developer test ([test], a side on
- * every ride), the side of the ride ([side], see sunSide) and whether the sun really shines
- * ([shines]: above the horizon, few clouds). Null: no hint. The phone's hint and the watch's
+ * every ride above ground, [aboveGround], see mostlyAboveGround), the side of the ride ([side],
+ * see sunSide) and whether the sun really shines ([shines]: above the horizon, few clouds). Null: no hint. The phone's hint and the watch's
  * (sent in the trip state, #176) alike.
  */
-fun shownSunSide(on: Boolean, test: Boolean, side: SunSide?, shines: Boolean): SunSide? = when {
+fun shownSunSide(on: Boolean, test: Boolean, side: SunSide?, shines: Boolean, aboveGround: Boolean = true): SunSide? = when {
     !on -> null
-    test -> side ?: SunSide.Left
+    // The test forces a side whatever the sun and the weather, but never under ground (#219, r40board).
+    test -> if (aboveGround) side ?: SunSide.Left else null
     shines -> side
     else -> null
+}
+
+/**
+ * Whether the developer test of the sunny side ([stored], "Sonnenseite testen") is in force:
+ * only while the developer options are unlocked ([developerOptions]); the test's chips say
+ * "Test" (#241), which a user without them must never see (r40board).
+ */
+fun sunTestActive(stored: Boolean, developerOptions: Boolean): Boolean = stored && developerOptions
+
+/**
+ * Whether enough of the way [path] is above ground for any hint about the sun, also the forced
+ * one of the developer test (r40board: a U7 fully in its tunnel showed one): at least
+ * [SUN_MIN_OPEN_SHARE] of it by [underground] (see RailTunnels); without a way, or without
+ * tunnels known for the ride ([underground] null: buses, trams), true.
+ */
+fun mostlyAboveGround(path: List<Pair<Double, Double>>, underground: ((Double, Double) -> Boolean)?): Boolean {
+    if (underground == null || path.size < 2) return true
+    val along = DoubleArray(path.size)
+    for (index in 1 until path.size) along[index] = along[index - 1] + flatDistance(path[index - 1], path[index])
+    val total = along.last()
+    if (total <= 0.0) return !underground(path[0].first, path[0].second)
+    var open = 0
+    var cursor = 0
+    for (piece in 0 until SUN_MAX_PIECES) {
+        val start = pointAt(path, along, total * piece / SUN_MAX_PIECES, cursor).also { cursor = it.second }.first
+        val end = pointAt(path, along, total * (piece + 1) / SUN_MAX_PIECES, cursor).first
+        if (!underground((start.first + end.first) / 2, (start.second + end.second) / 2)) open++
+    }
+    return open.toDouble() / SUN_MAX_PIECES >= SUN_MIN_OPEN_SHARE - 1e-9
 }
 
 /** Where the sun stands: [azimuth] in degrees clockwise from north, [elevation] in degrees above the horizon. */

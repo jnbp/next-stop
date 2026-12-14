@@ -485,7 +485,8 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
             latitude = location?.doubleOrNull("latitude"),
             longitude = location?.doubleOrNull("longitude"),
             distanceMeters = distance,
-            products = products,
+            // rv99: as the sign of its own name says (see signedProducts).
+            products = signedProducts(item.getString("name"), products),
         )
     }
 
@@ -540,6 +541,7 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
         val hints = if (walking) emptyList() else hintsOf(item.optJSONArray("remarks"))
         return Leg(
             line = lineNameOf(line),
+            trainNumber = line?.stringOrNull("fahrtNr"),
             product = productOf(line),
             walking = walking,
             from = placeName(item.optJSONObject("origin")),
@@ -602,15 +604,18 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
                 if (summary.text.isEmpty() && text.text.isEmpty()) {
                     null
                 } else {
-                    Warning(
-                        summary = summary.text,
-                        text = text.text,
-                        id = item.stringOrNull("id"),
-                        validFrom = item.safeTime("validFrom"),
-                        validUntil = item.safeTime("validUntil"),
-                        links = (summary.links + text.links).distinct(),
-                        stop = stop,
-                        code = item.stringOrNull("code"),
+                    // r45fb: a remark of a railway abroad in the app's language (see inAppLanguage).
+                    AppLanguage.localized(
+                        Warning(
+                            summary = summary.text,
+                            text = text.text,
+                            id = item.stringOrNull("id"),
+                            validFrom = item.safeTime("validFrom"),
+                            validUntil = item.safeTime("validUntil"),
+                            links = (summary.links + text.links).distinct(),
+                            stop = stop,
+                            code = item.stringOrNull("code"),
+                        ),
                     )
                 }
             }
@@ -655,7 +660,8 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
      * front, as "ICE 29", from the product name the provider gives with it; an S- or U-Bahn
      * line named only by its number its letter, as "S1" (see [rapidLineName]).
      */
-    private fun lineNameOf(line: JSONObject?): String? = rapidLineName(rawLineNameOf(line), productOf(line))
+    private fun lineNameOf(line: JSONObject?): String? =
+        rapidLineName(rawLineNameOf(line) ?: agencyBrand(line?.optJSONObject("operator")?.stringOrNull("name")), productOf(line))
 
     private fun rawLineNameOf(line: JSONObject?): String? {
         if (line == null) return null
@@ -713,10 +719,10 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
     private fun getRadar(request: String): JSONObject {
         val connection = URL(baseUrl + request).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
+            connection.connectTimeout = SourcePolicy.CONNECT_MILLIS
+            connection.readTimeout = SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "NextStop-dev/0.1 (private test build)")
+            connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             if (code !in 200..299) throw HttpStatusException(code)
             return JsonReader(InputStreamReader(connection.inputStream, Charsets.UTF_8).buffered(1 shl 14)).use { reader ->
@@ -731,14 +737,22 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
         // Every request in the app's language: without it the server answers in English
         // (departures carried English notices on a German phone).
         val path = if ("language=" in request) request else request + (if ('?' in request) "&" else "?") + "language=$language"
+        // rv82: the same request on its way already (the board and "nearby" ask for one stop at once) is not sent twice.
+        return inFlight.get(baseUrl + path) { fetch(path) }
+    }
+
+    // Requests on their way, by address (see InFlight).
+    private val inFlight = InFlight<String>()
+
+    private fun fetch(path: String): String {
         if (path.startsWith("/journeys?")) logJourneyRequest("hafas", baseUrl + path)
         val started = System.nanoTime()
         val connection = URL(baseUrl + path).openConnection() as HttpURLConnection
         try {
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 20_000
+            connection.connectTimeout = SourcePolicy.CONNECT_MILLIS
+            connection.readTimeout = if (path.startsWith("/journeys")) SourcePolicy.JOURNEY_READ_MILLIS else SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
-            connection.setRequestProperty("User-Agent", "NextStop-dev/0.1 (private test build)")
+            connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             logHttpAnswer("hafas", path, code, started)
             if (code !in 200..299) throw HttpStatusException(code)

@@ -91,9 +91,13 @@ private fun sameStop(
  * where it is left. From a board alone the delay at boarding is carried on to the later stops,
  * as a delay rarely goes on the way. The timetable stays in the planned times; [Leg.realtime]
  * and [Leg.hafasLive] are set. The same leg where nothing applies.
+ *
+ * With an [origin] (a realtime overlay that won as the freshest source, see RealtimeOverlay)
+ * the live times of the provider are replaced too, and [Leg.liveSource] names the overlay.
  */
-fun Leg.withRunLive(run: RunLive): Leg {
-    if (walking || (realtime && !hafasLive) || run.stops.isEmpty()) return this
+fun Leg.withRunLive(run: RunLive, origin: String? = null): Leg {
+    if (walking || run.stops.isEmpty()) return this
+    if (origin == null && realtime && !hafasLive) return this
     val plannedDep = plannedDeparture ?: departure
     val plannedArr = plannedArrival ?: arrival
     val board = run.stops.firstOrNull { it.departure != null && sameStop(it, fromPlace?.position, from, plannedDep) { s -> s.plannedDeparture } }
@@ -137,16 +141,18 @@ fun Leg.withRunLive(run: RunLive): Leg {
         cancelled = cancelled || board?.cancelled == true,
         stopovers = stops,
         realtime = true,
-        hafasLive = true,
+        hafasLive = origin == null,
+        liveSource = origin,
     )
 }
 
 /**
  * [this] departure of a board of Transitous with the live time of [run] at its stop, where it
- * has none of its own (see [withRunLive]). The same departure where nothing applies.
+ * has none of its own (see [withRunLive]); with an [origin] (a fresher realtime overlay) also
+ * where it has. The same departure where nothing applies.
  */
-fun Departure.withRunLive(run: RunLive): Departure {
-    if (delaySeconds != null) return this
+fun Departure.withRunLive(run: RunLive, origin: String? = null): Departure {
+    if (delaySeconds != null && origin == null) return this
     val planned = plannedTime ?: time
     val match = run.stops.firstOrNull { it.departure != null && sameStop(it, at ?: stop?.position, stop?.name.orEmpty(), planned) { s -> s.plannedDeparture } }
         ?: return this
@@ -156,6 +162,7 @@ fun Departure.withRunLive(run: RunLive): Departure {
         delaySeconds = seconds(planned, match.departure),
         platform = match.platform?.takeIf { it.isNotBlank() } ?: platform,
         cancelled = cancelled || match.cancelled,
+        liveSource = origin,
     )
 }
 
@@ -200,10 +207,108 @@ fun mergedLive(old: RunLive?, fresh: RunLive): RunLive {
     return RunLive(stops, fresh.wholeRun || old.wholeRun, fresh.atMillis)
 }
 
-/** [journey] with the names and live times of HAFAS known for its long-distance trains (see RideKindFixes); no request. */
+/**
+ * [journey] with the names and live times of HAFAS known for its long-distance trains (see
+ * RideKindFixes) and the freshest live times of the realtime overlays (see RealtimeOverlays); no request.
+ */
 fun withKnownRuns(journey: Journey, nowMillis: Long = System.currentTimeMillis()): Journey =
-    withRunLives(withKindFixes(journey) { RideKindFixes.get(it, nowMillis) }) { RideKindFixes.live(it, nowMillis) }
+    RealtimeOverlays.journey(
+        withRunLives(withKnownKinds(journey, nowMillis)) { RideKindFixes.live(it, nowMillis) },
+        fetched = false,
+        now = nowMillis,
+    )
+
+/**
+ * rv108: [journey] with the names HAFAS gave its long-distance trains (see RideKindFixes), and
+ * the timetable's name back where a lookup ended without one (see withSettledKinds); no request.
+ * Every answer of a search takes it in before it shows (see withFound in AppRoot): a fix that
+ * came while a level's page waited is never lost to it.
+ */
+fun withKnownKinds(journey: Journey, nowMillis: Long = System.currentTimeMillis()): Journey =
+    withSettledKinds(withKindFixes(journey) { RideKindFixes.get(it, nowMillis) }) { RideKindFixes.isPending(it) }
 
 /** [departures] with the names and live times of HAFAS known (see [withKnownRuns]); no request. */
 fun withKnownBoardRuns(departures: List<Departure>, nowMillis: Long = System.currentTimeMillis()): List<Departure> =
-    withDepartureLives(withDepartureKindFixes(departures) { RideKindFixes.get(it, nowMillis) }) { RideKindFixes.live(it, nowMillis) }
+    RealtimeOverlays.departures(
+        withDepartureLives(withDepartureKindFixes(departures) { RideKindFixes.get(it, nowMillis) }) { RideKindFixes.live(it, nowMillis) },
+        boardStopId = null,
+        fetched = false,
+        now = nowMillis,
+    )
+
+/**
+ * [course] (a "Linienverlauf") with the live times known for its run where the provider of the
+ * course sent none: the same sources as for a journey's ride ([apply], by default
+ * [withKnownRuns]: HAFAS's live times of long-distance trains, the realtime overlays), so the
+ * course shows the times the connection showed (a train 42 minutes late is late there too) and
+ * its vehicle is placed by them. No request; the same course where nothing applies.
+ */
+fun withKnownCourseLive(
+    course: TripCourse,
+    apply: (Journey) -> Journey = { withKnownRuns(it) },
+): TripCourse {
+    val leg = courseLeg(course) ?: return course
+    val known = apply(Journey(listOf(leg))).legs.firstOrNull() ?: return course
+    if (known === leg || known.stopovers === leg.stopovers || known.stopovers.size != course.stops.size) return course
+    // Known at one stop only (a board): later stops carry that delay on, as for a ride (see withRunLive).
+    return course.copy(stops = if (leg.realtime) known.stopovers else delayCarriedOn(known.stopovers))
+}
+
+/**
+ * [stops] with the delay of each stop with live data carried on to the later stops without
+ * any, as a delay rarely goes on the way; the timetable stays in the planned times. The stops
+ * before the first live one stay as they are.
+ */
+internal fun delayCarriedOn(stops: List<Stopover>): List<Stopover> {
+    var carried: Int? = null
+    return stops.map { stop ->
+        val own = stop.delaySeconds
+        when {
+            own != null -> stop.also { carried = own }
+            carried == null -> stop
+            else -> {
+                val delay = carried!!.toLong()
+                val arrivalPlan = stop.plannedArrival ?: stop.arrival
+                val departurePlan = stop.plannedDeparture ?: stop.departure
+                stop.copy(
+                    arrival = arrivalPlan?.plusSeconds(delay),
+                    departure = departurePlan?.plusSeconds(delay),
+                    plannedArrival = arrivalPlan,
+                    plannedDeparture = departurePlan,
+                    delaySeconds = carried,
+                )
+            }
+        }
+    }
+}
+
+/** The whole run of [course] as one ride, so what applies to rides applies to it; null without two stops with times. */
+internal fun courseLeg(course: TripCourse): Leg? {
+    val stops = course.stops
+    if (stops.size < 2) return null
+    val first = stops.first()
+    val last = stops.last()
+    val departure = first.departure ?: first.arrival ?: return null
+    val arrival = last.arrival ?: last.departure ?: return null
+    val live = stops.any { it.delaySeconds != null || it.plannedDeparture != null || it.plannedArrival != null }
+    return Leg(
+        line = course.line,
+        product = course.product,
+        walking = false,
+        from = first.name,
+        to = last.name,
+        departure = departure,
+        plannedDeparture = first.plannedDeparture ?: first.plannedArrival ?: departure.takeIf { !live },
+        arrival = arrival,
+        plannedArrival = last.plannedArrival ?: last.plannedDeparture ?: arrival.takeIf { !live },
+        departurePlatform = null,
+        arrivalPlatform = null,
+        direction = course.direction,
+        cancelled = false,
+        realtime = live,
+        fromPlace = first.place,
+        toPlace = last.place,
+        stopovers = stops,
+        tripId = course.tripId,
+    )
+}

@@ -103,4 +103,15 @@ class TripNoticesTest {
         assertEquals(1, platformShifts(Journey(listOf(ride("RE8", "Example A", "Example C", "10:05", "11:00", platform = "2 D - G", planned = "1"))), emptyMap()).size)
         assertEquals(1, platformShifts(Journey(listOf(ride("RE8", "Example A", "Example C", "10:05", "11:00", platform = "4b", planned = "4a"))), emptyMap()).size)
     }
+
+    @Test
+    fun theNewsOfAPlannedTripNeverTakesTheNumberOfItsReminder() {
+        // rv78: a word of the background check replaced a reminder still showing ("Jetzt starten", "Absagen").
+        for (reminder in listOf(4000, 4000 + 0x3ff)) {
+            val news = plannedNewsNotificationId(reminder)
+            assertTrue(news != reminder)
+            // Nor any reminder of another trip (4000 … 4000 + 0x3ff) or a request code of its actions.
+            assertTrue(news > 4000 + 0x3ff + 0xC00)
+        }
+    }
 }

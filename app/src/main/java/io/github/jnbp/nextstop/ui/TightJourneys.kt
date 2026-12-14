@@ -7,6 +7,7 @@ import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.TransferComfort
 import io.github.jnbp.nextstop.data.changeWalkMinutes
 import io.github.jnbp.nextstop.data.journeyKey
+import io.github.jnbp.nextstop.data.missChangeKey
 import io.github.jnbp.nextstop.data.searchOrder
 import io.github.jnbp.nextstop.data.spliceJourney
 import io.github.jnbp.nextstop.data.withSeatingInBounds
@@ -40,9 +41,11 @@ class TightRequest(
     val journeys: List<Pair<Journey, Int>>,
 )
 
-/** The key of a change for [TightRequest]: the station and the ride that arrives there. */
-private fun changeRequestKey(stop: Stop, arriving: Leg): String =
-    "${stop.id}@${arriving.line}:${arriving.plannedArrival ?: arriving.arrival}"
+/**
+ * The key of a change for [TightRequest]: the station and the ride that arrives there. The same
+ * key files the answer for the fallbacks of rule 3 (r44, see missChangeKey).
+ */
+private fun changeRequestKey(stop: Stop, arriving: Leg): String = missChangeKey(stop, arriving)
 
 /**
  * The changes of [journeys] where tighter connecting departures are asked for, one per

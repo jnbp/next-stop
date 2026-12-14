@@ -1,7 +1,9 @@
-// Offline tests of the logic of web/route/app.js: node web/test/route.test.js [v3 data from the app]
-// test/fixtures/route-v3.json is the JSON the app writes for a fixed connection (RouteLinkTest.kt
+// Offline tests of the logic of web/route/app.js: node web/test/route.test.js [v4 data from the app]
+// test/fixtures/route-v4.json is the JSON the app writes for a fixed connection (RouteLinkTest.kt
 // checks the Kotlin encoder against the same file), so both sides of the link format stay in step;
-// route-v1.json is the same connection as the app wrote it before v3 (links the page still reads).
+// route-v3.json and route-v1.json are the same connection as the app wrote it before v4 and
+// before v3 (links the page still reads). route-samples.json: three connections with real ways
+// (neutral places) to measure the length of the links.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -126,9 +128,9 @@ test('bad links are refused, odd fields are dropped', () => {
   assert.equal(r.name, undefined);
 });
 
-test('a fragment from the app decodes (v1 here; with an argument the data of a v3 link of the app)', async () => {
+test('a fragment from the app decodes (v1 here; with an argument the data of a v4 link of the app)', async () => {
   const fromKotlin = process.argv[2];
-  const r = fromKotlin ? await route.readRoute('#3d' + fromKotlin) : route.parseRoute('#v=1&d=' + route.toBase64Url(FIXTURE));
+  const r = fromKotlin ? await route.readRoute('#4d' + fromKotlin) : route.parseRoute('#v=1&d=' + route.toBase64Url(FIXTURE));
   assert.equal(r.legs[2].direction, 'Frankfurt (Oder) "Bhf" ü€😀');
 });
 
@@ -198,6 +200,296 @@ test('v3: a walk by bike, a ride without trip, odd and broken links', async () =
   await assert.rejects(route.readRoute(fragment3('[0,0,[["A"]],[[0,3]],["B"]]')), /data/);
   await assert.rejects(route.readRoute(fragment3('[0,0,[["A"]],[],["B"]]')), /data/);
   await assert.rejects(route.readRoute(fragment3('{"legs":[]}')), /data/);
+});
+
+const FIXTURE_V4 = fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4.json'), 'utf8').trim();
+// route-v4.deflate.txt: route-v4.json raw-deflated with the dictionary of v4 by java.util.zip.Deflater, as the app does it.
+const FROM_JAVA_V4 = fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4.deflate.txt'), 'utf8').trim();
+const DICTIONARY_3 = Buffer.from(core.LINK_DICTIONARY, 'utf8');
+const DICTIONARY_4 = Buffer.from(core.LINK_DICTIONARY_4, 'utf8');
+const deflated4 = (json) => zlib.deflateRawSync(Buffer.from(json, 'utf8'), { level: 9, dictionary: DICTIONARY_4 }).toString('base64url');
+const fragment4 = (json) => '#4d' + deflated4(json);
+
+test('v4: the dictionary is the one of the app, byte for byte (link-dictionary-4.txt), the one of v3 and more', () => {
+  const [size, crc] = fs.readFileSync(path.join(__dirname, 'fixtures', 'link-dictionary-4.txt'), 'utf8').trim().split(' ');
+  assert.equal(DICTIONARY_4.length, Number(size));
+  assert.equal(zlib.crc32(DICTIONARY_4).toString(16), crc);
+  assert.ok(core.LINK_DICTIONARY_4.startsWith(core.LINK_DICTIONARY));
+});
+
+test('v4: the fixture of the app reads back, and the JS encoder writes exactly the same JSON', async () => {
+  const r = await route.readRoute('#4d' + FROM_JAVA_V4);
+  assert.equal(r.lang, 'de');
+  assert.deepEqual(await route.readRoute(fragment4(FIXTURE_V4)), r);
+  assert.equal(route.encodeRoute4(route.expandRoute4(JSON.parse(FIXTURE_V4))), FIXTURE_V4);
+  assert.equal(r.legs.length, 4);
+  // Stops to 1e-4 degrees.
+  assert.deepEqual(r.legs[0].from.pos, [52.52, 13.405]);
+  assert.deepEqual(r.legs[1].from.pos, [52.5215, 13.4113]);
+  // The walk: from its stop through the point between to the next stop.
+  const near = (a, b) => a.length === b.length && a.every((p, i) => Math.abs(p[0] - b[i][0]) < 1e-9 && Math.abs(p[1] - b[i][1]) < 1e-9);
+  assert.ok(near(r.legs[0].shape, [[52.52, 13.405], [52.5211, 13.4062], [52.5215, 13.4113]]), JSON.stringify(r.legs[0].shape));
+  assert.equal(r.legs[0].to.entrance, 'B');
+  // The rides with a trip have no way in the link: the page draws it from the trip it asks for.
+  assert.equal(r.legs[1].shape, null);
+  assert.equal(r.legs[2].shape, null);
+  assert.equal(r.legs[1].trip, '1|31911|21|86|14112026');
+  assert.equal(r.legs[2].direction, 'Frankfurt (Oder) "Bhf" ü€😀');
+  assert.equal(r.legs[2].cancelled, true);
+  assert.deepEqual(r.legs[2].board, { part: 'rear', estimated: true });
+  // The bus without a trip keeps its way.
+  assert.ok(near(r.legs[3].shape, [[52.3644, 13.5097], [52.3648, 13.5093], [52.3652, 13.5099], [52.3655, 13.5101]]), JSON.stringify(r.legs[3].shape));
+  assert.equal(r.legs[3].trip, null);
+  // No destination in the link: where the bus ends.
+  assert.deepEqual(r.dest, { name: 'Flughafen BER, Terminal 1', pos: [52.3655, 13.5101] });
+  assert.equal(r.created, (T0 - 600) * 1000);
+});
+
+test('v4: until the trip is known a ride is drawn from stop to stop, then along the trip', async () => {
+  const r = await route.readRoute(fragment4(route.encodeRoute4(sample())));
+  const before = route.computeSteps(r, {});
+  assert.deepEqual(before[1].path, [[52.5215, 13.4112], [52.4869, 13.4248]]);
+  const after = route.computeSteps(r, { 1: route.parseBvgTrip(bvgU8(120, '3')) });
+  assert.equal(after[1].live, true);
+  assert.ok(after[1].path.length >= 3, JSON.stringify(after[1].path));
+  assert.deepEqual(after[1].between.map((s) => s.name), ['U Kottbusser Tor']);
+});
+
+test('v4: a destination of its own, a walk by bike, a walk without a bend, broken links', async () => {
+  const own = await route.readRoute(fragment4('[0,0,[["A",0,525200,134050],["B",0,10,10]],[[0,1,0,2,-1,150]],["C",1,1]]'));
+  assert.deepEqual(own.dest, { name: 'C', pos: [52.5211, 13.4061] });
+  assert.equal(own.legs[0].shape, null);
+  assert.equal(own.legs[0].meters, 150);
+  const bike = await route.readRoute(fragment4('[0,0,[["A"],["B"]],[[0,1,0,2,-2]]]'));
+  assert.equal(bike.legs[0].bike, true);
+  assert.equal(bike.dest.name, 'B');
+  assert.equal(route.encodeRoute4(route.expandRoute4([0, 0, [['A'], ['B']], [[0, 1, 0, 2, -2]]])), '[0,0,[["A"],["B"]],[[0,1,0,2,-2]]]');
+  await assert.rejects(route.readRoute('#4d'), /version/);
+  await assert.rejects(route.readRoute('#4d' + FROM_JAVA_V4.slice(0, 40)), /data/);
+  await assert.rejects(route.readRoute(fragment4('[0,0,[["A"]],[[0,3]]]')), /data/);
+  await assert.rejects(route.readRoute(fragment4('[0,0,[["A"]],[]]')), /data/);
+  // v3 data is no v4 link: the other dictionary.
+  await assert.rejects(route.readRoute('#4d' + FROM_JAVA_V3), /data/);
+});
+
+test('v4: links with real ways are about half as long as v3 and about as long as a live link (route-samples.json)', () => {
+  const samples = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'route-samples.json'), 'utf8'));
+  const link = (version, json, dictionary) => ('https://nextstop.bapo.me/route/#' + version + 'd').length +
+    zlib.deflateRawSync(Buffer.from(json, 'utf8'), { level: 9, dictionary }).toString('base64url').length;
+  let all3 = 0;
+  let all4 = 0;
+  for (const [name, sample] of Object.entries(samples)) {
+    // As the app writes them: no way for a ride with a trip (the samples' walks are still at 4 m, the app now takes 6 m).
+    const v4 = JSON.parse(JSON.stringify(sample));
+    v4.legs.forEach((l) => {
+      if (!l.walk && l.trip) delete l.poly;
+    });
+    const n3 = link(3, route.encodeRoute3(sample), DICTIONARY_3);
+    const n4 = link(4, route.encodeRoute4(v4), DICTIONARY_4);
+    all3 += n3;
+    all4 += n4;
+    assert.ok(n4 <= 520, name + ': ' + n3 + ' -> ' + n4);
+    // The page reads the same steps back, the walks with their ways.
+    const back = route.parseRoutePayload(route.expandRoute4(JSON.parse(route.encodeRoute4(v4))));
+    assert.equal(back.legs.length, sample.legs.length);
+    back.legs.forEach((l, i) => {
+      assert.equal(l.walk, !!sample.legs[i].walk);
+      if (l.walk && sample.legs[i].poly) assert.ok(l.shape && l.shape.length >= 2, name + ' walk ' + i);
+    });
+  }
+  assert.ok(all4 * 100 <= all3 * 55, all3 + ' -> ' + all4);
+});
+
+// simplifiedWay in ui/JourneyShare.kt (Douglas–Peucker in metres, the tolerance growing by half
+// while more than [max] points are left), to write the ways of the samples as the app does.
+function simplifiedWay(points, tolerance, max) {
+  const k = Math.cos((points[0][0] * Math.PI) / 180);
+  const x = (p) => p[1] * k * 111320;
+  const y = (p) => p[0] * 110540;
+  const simplify = (tol) => {
+    const keep = points.map((_, i) => i === 0 || i === points.length - 1);
+    const stack = [[0, points.length - 1]];
+    while (stack.length) {
+      const [a, b] = stack.pop();
+      let worst = -1;
+      let worstD = tol;
+      for (let i = a + 1; i < b; i++) {
+        const dx = x(points[b]) - x(points[a]);
+        const dy = y(points[b]) - y(points[a]);
+        const len = dx * dx + dy * dy;
+        const t = len > 0 ? Math.max(0, Math.min(1, ((x(points[i]) - x(points[a])) * dx + (y(points[i]) - y(points[a])) * dy) / len)) : 0;
+        const d = Math.hypot(x(points[i]) - (x(points[a]) + dx * t), y(points[i]) - (y(points[a]) + dy * t));
+        if (d > worstD) {
+          worst = i;
+          worstD = d;
+        }
+      }
+      if (worst > 0) {
+        keep[worst] = true;
+        stack.push([a, worst], [worst, b]);
+      }
+    }
+    return points.filter((_, i) => keep[i]);
+  };
+  let tol = tolerance;
+  let out = simplify(tol);
+  while (out.length > Math.max(3, max) && tol < 5000) {
+    tol *= 1.5;
+    out = simplify(tol);
+  }
+  return out;
+}
+
+test('links with VBB rides (no trip for the page) are about as short as those with trips (route-samples.json)', () => {
+  const samples = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'route-samples.json'), 'utf8'));
+  const link = (json) => 'https://nextstop.bapo.me/route/#4d'.length +
+    zlib.deflateRawSync(Buffer.from(json, 'utf8'), { level: 9, dictionary: DICTIONARY_4 }).toString('base64url').length;
+  for (const [name, sample] of Object.entries(samples)) {
+    const withTrips = JSON.parse(JSON.stringify(sample));
+    withTrips.legs.forEach((l) => {
+      if (!l.walk && l.trip) delete l.poly;
+    });
+    // Every ride as VBB first answers it: a tagged trip the link leaves out, its way as the app
+    // writes it (FOUND_RIDE_SHAPE_* where the page finds the trip; before: 6 m, 300 points).
+    const tagged = (tolerance, max) => {
+      const v = JSON.parse(JSON.stringify(sample));
+      v.legs.forEach((l) => {
+        if (l.walk || !l.trip) return;
+        delete l.trip;
+        delete l.p;
+        if (l.poly) l.poly = core.encodePolyline(simplifiedWay(core.decodePolyline(l.poly, 5), tolerance, max), 5);
+      });
+      return v;
+    };
+    const now = tagged(100, 24);
+    const n = link(route.encodeRoute4(withTrips));
+    const before = link(route.encodeRoute4(tagged(6, 300)));
+    const after = link(route.encodeRoute4(now));
+    console.log('# ' + name + ': VBB rides ' + before + ' -> ' + after + ' (with trips ' + n + ')');
+    assert.ok(after * 10 <= n * 12, name + ': ' + after + ' with trips ' + n);
+    // The page reads it back, each ride with a way of its own and its trip to look for.
+    const back = route.parseRoutePayload(route.expandRoute4(JSON.parse(route.encodeRoute4(now))));
+    back.legs.forEach((l, i) => {
+      if (l.walk || !sample.legs[i].trip) return;
+      assert.equal(l.trip, null);
+      assert.ok(l.shape && l.shape.length >= 2, name + ' ride ' + i);
+      assert.equal(route.findableRide(l), true, name + ' ride ' + i);
+    });
+  }
+});
+
+test('v4 from a build with VBB first: the JSON of the app (route-v4-found.json) reads and writes back the same', () => {
+  const json = fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4-found.json'), 'utf8').trim();
+  assert.equal(route.encodeRoute4(route.expandRoute4(JSON.parse(json))), json);
+  const r = route.parseRoutePayload(route.expandRoute4(JSON.parse(json)));
+  const [s5, bus] = r.legs;
+  // The S-Bahn leaves from a VBB stop: the page looks for its trip; its way in the link is coarse but bent.
+  assert.equal(route.findableRide(s5), true);
+  assert.ok(s5.shape.length >= 3);
+  assert.deepEqual(s5.shape[0], s5.from.pos);
+  // The bus from a stop without a VBB number: nothing to look for, its way stays.
+  assert.equal(route.findableRide(bus), false);
+  assert.ok(bus.shape.length >= 3);
+  const steps = route.computeSteps(r, {});
+  assert.equal(steps[0].trackable, true);
+  assert.equal(steps[1].trackable, false);
+});
+
+test('a ride without a trip: the page finds it among the departures of its stop at the BVG', () => {
+  const r = route.parseRoutePayload(route.expandRoute4(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4-found.json'), 'utf8').trim())));
+  const s5 = r.legs[0];
+  const url = route.departuresUrl(s5);
+  assert.ok(url.startsWith(core.BVG_URL + '/stops/900100003/departures?when='), url);
+  assert.ok(url.includes(encodeURIComponent(new Date(s5.from.planned - 60000).toISOString())));
+  assert.ok(url.includes('duration=4'));
+  const at = (ms) => new Date(ms).toISOString();
+  const dep = (tripId, line, product, direction, planned) => ({ tripId, line: { name: line, product }, direction, plannedWhen: at(planned), when: at(planned + 120000) });
+  const t = s5.from.planned;
+  // The same line at the same minute, others around it.
+  const answer = { departures: [
+    dep('s7', 'S7', 'suburban', 'Ahrensfelde', t),
+    dep('s5-early', 'S5', 'suburban', 'Strausberg Nord', t - 600000),
+    dep('s5', 'S5', 'suburban', 'Strausberg Nord', t),
+    dep('s5-late', 'S5', 'suburban', 'Strausberg Nord', t + 600000),
+  ] };
+  assert.equal(route.matchDeparture(answer, s5), 's5');
+  assert.equal(route.matchDeparture(answer.departures, s5), 's5');
+  // Two directions at the same minute: the one of the ride; none of them: no guess.
+  const both = [dep('west', 'S5', 'suburban', 'Westkreuz', t), dep('east', 'S5', 'suburban', 'Strausberg Nord', t)];
+  assert.equal(route.matchDeparture(both, s5), 'east');
+  assert.equal(route.matchDeparture(both, Object.assign({}, s5, { direction: 'Mahlsdorf' })), null);
+  // Nothing at that minute, broken answers.
+  assert.equal(route.matchDeparture([dep('s5-late', 'S5', 'suburban', 'Strausberg Nord', t + 120000)], s5), null);
+  assert.equal(route.matchDeparture(null, s5), null);
+  assert.equal(route.matchDeparture({ departures: [{ tripId: 5 }, null, { tripId: 'x' }] }, s5), null);
+  // Not looked for: with a trip, a walk, without a VBB stop, once it was not found.
+  assert.equal(route.findableRide(Object.assign({}, s5, { trip: 'x' })), false);
+  assert.equal(route.findableRide(Object.assign({}, s5, { from: Object.assign({}, s5.from, { id: 'de-DELFI_000:22' }) })), false);
+  assert.equal(route.findableRide(Object.assign({}, s5, { unfindable: true })), false);
+});
+
+test('a ride with a coarse way in the link: the way of its trip wins once the page has it', () => {
+  const r = route.parseRoutePayload(route.expandRoute4(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4-found.json'), 'utf8').trim())));
+  const s5 = r.legs[0];
+  const coarse = route.computeSteps(r, {})[0].path;
+  assert.deepEqual(coarse, s5.shape);
+  // The trip found at the BVG: three calls and a way with a bend of its own.
+  const stop = (id, pos, extra) => Object.assign({ stop: { id, name: id, location: { latitude: pos[0], longitude: pos[1] } } }, extra);
+  const iso = (ms) => new Date(ms).toISOString();
+  const mid = [(s5.from.pos[0] + s5.to.pos[0]) / 2, (s5.from.pos[1] + s5.to.pos[1]) / 2];
+  const way = [s5.from.pos, [mid[0] + 0.001, mid[1]], mid, s5.to.pos];
+  const trip = { trip: {
+    line: { name: 'S5', product: 'suburban' }, direction: 'Strausberg Nord',
+    stopovers: [
+      stop('900100003', s5.from.pos, { plannedDeparture: iso(s5.from.planned), departure: iso(s5.from.planned) }),
+      stop('900120001', mid, { plannedArrival: iso(s5.from.planned + 200000), arrival: iso(s5.from.planned + 200000) }),
+      stop('900120003', s5.to.pos, { plannedArrival: iso(s5.to.planned), arrival: iso(s5.to.planned) }),
+    ],
+    polyline: { type: 'FeatureCollection', features: way.map((p) => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [p[1], p[0]] } })) },
+  } };
+  const live = route.computeSteps(r, { 0: route.parseBvgTrip(trip) })[0];
+  assert.equal(live.live, true);
+  assert.notDeepEqual(live.path, coarse);
+  assert.ok(live.path.some((p) => Math.abs(p[0] - (mid[0] + 0.001)) < 1e-6), JSON.stringify(live.path));
+});
+
+test('a trip found by line and minute counts only when it runs from the ride\'s stop to its destination', () => {
+  const r = route.parseRoutePayload(route.expandRoute4(JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'route-v4-found.json'), 'utf8').trim())));
+  const s5 = r.legs[0];
+  const iso = (ms) => new Date(ms).toISOString();
+  const call = (id, pos, ms) => ({ stop: { id, name: id, location: { latitude: pos[0], longitude: pos[1] } }, plannedArrival: iso(ms), plannedDeparture: iso(ms) });
+  const trip = (calls, direction) => route.parseBvgTrip({ trip: { line: { name: 'S5', product: 'suburban' }, direction, stopovers: calls } });
+  const from = call(s5.from.id, s5.from.pos, s5.from.planned);
+  const to = call(s5.to.id || 'to', s5.to.pos, s5.to.planned);
+  // The ride's direction: from its stop to its destination.
+  assert.equal(route.confirmsRide(trip([from, to], 'Strausberg Nord'), s5), true);
+  // The same line at the same minute the other way: it reaches the destination first.
+  const back = trip([Object.assign({}, to, { plannedArrival: iso(s5.from.planned - 300000), plannedDeparture: iso(s5.from.planned - 300000) }), from], 'Westkreuz');
+  assert.equal(route.confirmsRide(back, s5), false);
+  // Not calling at the destination, no stops, no answer.
+  assert.equal(route.confirmsRide(trip([from, call('900999999', [s5.to.pos[0] + 0.2, s5.to.pos[1] + 0.2], s5.to.planned)].map((c, i) => i ? Object.assign(c, { stop: Object.assign(c.stop, { name: 'Elsewhere' }) }) : c), 'X'), s5), false);
+  assert.equal(route.confirmsRide({ stops: [] }, s5), false);
+  assert.equal(route.confirmsRide(null, s5), false);
+});
+
+test('link previews: both pages have a static title and description in German and English, nothing else', () => {
+  for (const page of ['route', 'live']) {
+    const html = fs.readFileSync(path.join(__dirname, '..', page, 'index.html'), 'utf8');
+    const meta = (key) => {
+      const m = new RegExp('<meta (?:property|name)="' + key + '" content="([^"]*)">').exec(html);
+      return m ? m[1] : null;
+    };
+    for (const key of ['og:title', 'og:description', 'description']) {
+      const text = meta(key);
+      assert.ok(text && text.includes(' · '), page + ' ' + key + ': ' + text);
+    }
+    assert.match(meta('og:description'), /Echtzeit|ankommt/);
+    assert.match(meta('og:description'), /live times|arrives/);
+    assert.equal(meta('og:site_name'), 'Next Stop');
+    assert.equal(meta('og:image'), 'https://nextstop.bapo.me/site/img/og.png');
+    // No address of the page with a fragment, nothing filled in by a script.
+    assert.equal(meta('og:url'), null);
+  }
 });
 
 test('page language: the recipient\'s German or English, else the sender\'s', () => {
@@ -314,8 +606,15 @@ test('real time: far ahead it says when it comes, near it says what is known', (
   const live = route.computeSteps(r, { 1: route.parseBvgTrip(bvgU8(60)) })[1];
   assert.equal(route.realtimeKind(live, live.dep - 10 * 60000), 'live');
   assert.equal(route.realtimeKind(live, live.arr + 1), 'done');
-  const noTrip = route.computeSteps(route.parseRoute(fragment(route.encodeRoute(sample({ legs: sample().legs.map((l) => Object.assign({}, l, { trip: undefined })) })))), {})[1];
+  const withoutTrip = (from) => route.computeSteps(route.parseRoute(fragment(route.encodeRoute(sample({
+    legs: sample().legs.map((l) => Object.assign({}, l, { trip: undefined, from: Object.assign({}, l.from, from) })),
+  })))), {})[1];
+  // No trip and no VBB stop to look it up at: nothing to ask.
+  const noTrip = withoutTrip({ id: undefined });
   assert.equal(route.realtimeKind(noTrip, noTrip.dep - 60000), 'none');
+  // No trip, but from a VBB stop: the page looks for the trip at the BVG (findableRide).
+  const findable = withoutTrip({});
+  assert.equal(route.realtimeKind(findable, findable.dep - 60000), 'plan');
   assert.equal(T.rtFar, 'Echtzeit ab ca. 30 min vor Abfahrt');
 });
 
@@ -509,5 +808,5 @@ test('the app: "In Next Stop öffnen" falls back to the store page', () => {
   assert.match(app, /S\.browser_fallback_url=https%3A%2F%2Fplay\.google\.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dio\.github\.jnbp\.nextstop;end$/);
   assert.equal(route.appSearchUrl(from, to).indexOf('browser_fallback_url'), -1);
   assert.equal(route.TEXTS.de.openApp, 'In Next Stop öffnen');
-  assert.equal(route.TEXTS.de.getApp, 'Bald bei Google Play');
+  assert.equal(route.TEXTS.de.getApp, 'Bei Google Play laden');
 });

@@ -50,4 +50,10 @@ class OngoingStatusTest {
         assertFalse(late.stale(late.staleAt() - 1))
         assertTrue(late.stale(late.staleAt()))
     }
+
+    @Test
+    fun waitingToBoardTheChipNamesThePlatform() {
+        assertEquals("U2 · 4' · Gl. 2", statusText(StatusLead.Line, "U2", "4'", "Aussteigen", "Umsteigen", "Los", platform = "Gl. 2"))
+        assertEquals("U2 · 4'", statusText(StatusLead.Line, "U2", "4'", "Aussteigen", "Umsteigen", "Los"))
+    }
 }

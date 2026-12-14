@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv170_calendars_title">Kalender für Termine</string>
+    <string name="rv170_calendars_text">Termine kommen nur aus den angehakten Kalendern. Zu Beginn sind das deine eigenen, nicht von anderen geteilte Kalender, Feiertage oder Geburtstage.</string>
+    <string name="rv170_calendars_shared">%1$s · geteilt, nur lesen</string>
+    <string name="rv170_calendars_none">Auf diesem Handy ist kein Kalender zu finden.</string>
+    <string name="rv170_calendars_no_permission">Erlaube den Zugriff auf den Kalender, um Kalender auszuwählen.</string>
+    <string name="rv170_calendars_reset">Wieder nur meine eigenen Kalender</string>
+</resources>

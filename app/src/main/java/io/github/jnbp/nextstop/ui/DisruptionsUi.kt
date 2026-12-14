@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.CompositionLocalProvider
+import io.github.jnbp.nextstop.data.visibleDisruptions
 import io.github.jnbp.nextstop.data.WaysPill
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -73,6 +74,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import io.github.jnbp.nextstop.wear.PhoneBridge
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -102,6 +105,10 @@ import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.RouteStatus
 import io.github.jnbp.nextstop.data.SavedRoute
 import io.github.jnbp.nextstop.data.groupDisruptions
+import io.github.jnbp.nextstop.data.NoticeAcks
+import io.github.jnbp.nextstop.data.noticeAcknowledged
+import io.github.jnbp.nextstop.data.noticeHideable
+import io.github.jnbp.nextstop.data.unacknowledged
 import io.github.jnbp.nextstop.data.shortStopName
 
 /** A page opened over the first page of "My routes"; the tab keeps a stack of them (see AppRoot). */
@@ -138,7 +145,8 @@ object PlaceDisruptionCache {
 
     private val entries = HashMap<String, Entry>()
 
-    fun get(key: String): PlaceDisruptions? = synchronized(entries) { entries[key]?.found }
+    // rv149: without the notices about lifts where they are not wanted (see visibleDisruptions).
+    fun get(key: String): PlaceDisruptions? = synchronized(entries) { entries[key]?.found }?.let { it.copy(disruptions = visibleDisruptions(it.disruptions)) }
 
     /** What is known of the place in [radiusMeters]; null when it was last looked at in another radius. */
     fun get(key: String, radiusMeters: Int): PlaceDisruptions? = get(key)?.takeIf { it.radiusMeters == radiusMeters }
@@ -150,10 +158,15 @@ object PlaceDisruptionCache {
     }
 
     /** Everything known around the places, for the notices on the maps (see MapNoticePool). */
-    fun all(): List<PlaceDisruptions> = synchronized(entries) { entries.values.map { it.found } }
+    fun all(): List<PlaceDisruptions> = synchronized(entries) { entries.values.map { it.found } }.map { it.copy(disruptions = visibleDisruptions(it.disruptions)) }
 
     internal fun put(key: String, found: PlaceDisruptions) {
         synchronized(entries) { entries[key] = Entry(found, System.currentTimeMillis()) }
+    }
+
+    /** When the place was last looked at in [radiusMeters] (wall clock, ms); null when not in this radius (r35stoer). */
+    fun checkedAt(key: String, radiusMeters: Int): Long? = synchronized(entries) {
+        entries[key]?.takeIf { it.found.radiusMeters == radiusMeters }?.checkedMillis
     }
 }
 
@@ -167,8 +180,10 @@ fun rememberPlaceDisruptionsVersion(places: List<Stop>, access: DisruptionAccess
     var version by remember { mutableIntStateOf(0) }
     var done by remember { mutableStateOf(false) }
     val keyed = places.mapNotNull { place -> placeDisruptionKey(place)?.let { it to place } }.distinctBy { it.first }
+    val context = LocalContext.current
     LaunchedEffect(keyed.map { it.first }, access, radiusMeters) {
         done = false
+        val versionBefore = version
         val check = access?.checkPlace
         if (check == null) {
             done = true
@@ -185,6 +200,8 @@ fun rememberPlaceDisruptionsVersion(places: List<Stop>, access: DisruptionAccess
                 // Nothing this time: the card keeps what it showed.
             }
         }
+        // What was found, for the watch's tile "Störungen" (r35stoer); the places go a moment later, once.
+        if (version != versionBefore) PhoneBridge.schedulePlaces(context)
         done = true
     }
     return CheckRun(version, done)
@@ -630,10 +647,15 @@ fun WaysDisruptionsSheet(
     onDismiss: () -> Unit,
     /** A line under the title: where the notices were looked for (the radius of a place or route). */
     subtitle: String? = null,
-    /** Hides a notice from the maps (the sheet of a marker on the map); null where it cannot be. */
-    onHide: ((Disruption) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState()
+    val context = LocalContext.current
+    // rv120: right after hiding a notice of the sheet (the rows of "My routes"), the way back.
+    var undo by remember { mutableStateOf<Disruption?>(null) }
+    // rv120 review: the notices taken note of leave the sheet too (a departure board passes all of
+    // its notices); rv130: the sheet of a marker on the map as well, its own "hide" is gone.
+    val acks = NoticeAcks.acks
+    val visible = remember(items, acks) { unacknowledged(items, acks) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -666,8 +688,9 @@ fun WaysDisruptionsSheet(
                         modifier = Modifier.padding(start = 8.dp, bottom = 10.dp),
                     )
                 }
-                val last = cancelled.size + items.size - 1
-                if (last < 0) {
+                val last = cancelled.size + visible.size - 1
+                // All of them hidden here: the way back below, not "all normal".
+                if (cancelled.isEmpty() && items.isEmpty()) {
                     Text(
                         text = stringResource(R.string.ways_all_normal),
                         color = AppColors.Early,
@@ -701,13 +724,28 @@ fun WaysDisruptionsSheet(
                         )
                     }
                 }
-                items.forEachIndexed { index, item ->
+                visible.forEachIndexed { index, item ->
                     DisruptionRow(
                         item,
                         mine = false,
                         shape = groupShape(cancelled.size + index, last),
                         onShowOnMap = onShowOnMap,
-                        onHide = onHide?.let { hide -> { hide(item) } },
+                        // rv120: taken note of, a notice raises the sign nowhere (rv130: the map's signs included).
+                        onAck = {
+                            NoticeAcks.hide(context, item)
+                            undo = item
+                        },
+                    )
+                }
+                undo?.let { item ->
+                    NoticeUndoRow(
+                        key = item,
+                        onUndo = {
+                            NoticeAcks.show(context, item)
+                            undo = null
+                        },
+                        onOver = { undo = null },
+                        modifier = Modifier.padding(top = 6.dp),
                     )
                 }
                 if (onAll != null) {
@@ -766,7 +804,7 @@ fun AllDisruptionsPage(
             return@LaunchedEffect
         }
         try {
-            found = access.loadAll()
+            found = visibleDisruptions(access.loadAll())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -822,7 +860,12 @@ fun AllDisruptionsPage(
         // The search field: a line ("U9", "RE1"), a station or words of the text; filters as typed.
         var query by rememberSaveable { mutableStateOf("") }
         val searchable = remember(regional) { regional?.let { indexDisruptions(it) } }
-        val matching = remember(searchable, query) { searchable?.let { filterDisruptions(it, query) } }
+        val searched = remember(searchable, query) { searchable?.let { filterDisruptions(it, query) } }
+        // rv120: the notices taken note of leave the groups for the folded section "Ausgeblendet" at the end.
+        val acks = NoticeAcks.acks
+        val matching = remember(searched, acks) { searched?.let { unacknowledged(it, acks) } }
+        val hiddenFound = remember(searched, acks) { searched.orEmpty().filter { noticeAcknowledged(it, acks) } }
+        var undo by remember { mutableStateOf<Disruption?>(null) }
         // The chips keep all kinds of the region; the list shows what fits the search.
         val allGroups = remember(regional, myLines) { groupDisruptions(regional.orEmpty(), myLines) }
         val groups = remember(matching, myLines) { groupDisruptions(matching.orEmpty(), myLines) }
@@ -848,6 +891,16 @@ fun AllDisruptionsPage(
             }
         }
         val list = if (kind == null) matching else groups.entries.firstOrNull { it.key.name == kind }?.value.orEmpty().takeIf { matching != null }
+        undo?.let { item ->
+            NoticeUndoRow(
+                key = item,
+                onUndo = {
+                    NoticeAcks.show(context, item)
+                    undo = null
+                },
+                onOver = { undo = null },
+            )
+        }
         // Loading, a note or the notices: a change between them cross-fades.
         val phase = when {
             failed -> PAGE_FAILED
@@ -889,6 +942,10 @@ fun AllDisruptionsPage(
                                 mine = item.on(myLines),
                                 shape = groupShape(index, items.lastIndex),
                                 onShowOnMap = onShowOnMap,
+                                onAck = {
+                                    NoticeAcks.hide(context, item)
+                                    undo = item
+                                },
                             )
                         }
                     }
@@ -896,6 +953,13 @@ fun AllDisruptionsPage(
             }
         }
         }
+        }
+        if (!failed) {
+            HiddenDisruptions(
+                items = if (kind == null) hiddenFound else hiddenFound.filter { it.group.name == kind },
+                onShowOnMap = onShowOnMap,
+                onShow = { NoticeAcks.show(context, it) },
+            )
         }
         Text(
             text = stringResource(if (place != null) R.string.place_disruptions_source else R.string.disruptions_source),
@@ -914,9 +978,15 @@ private fun DisruptionRow(
     mine: Boolean,
     shape: androidx.compose.ui.graphics.Shape,
     onShowOnMap: ((Stop) -> Unit)?,
-    onHide: (() -> Unit)? = null,
+    // rv120: "Ausblenden" (taken note of) or, in the section "Ausgeblendet", "Wieder anzeigen" ([acked]).
+    onAck: (() -> Unit)? = null,
+    acked: Boolean = false,
 ) {
     var open by remember(item.id) { mutableStateOf(false) }
+    // rv120 review: a remark that a run or stop is cancelled can never be hidden (see noticeHideable).
+    val onAck = onAck?.takeIf { acked || noticeHideable(item) }
+    val ackText = stringResource(if (acked) R.string.rv120_notice_show_again else R.string.rv120_notice_hide)
+    val ackTag = if (acked) UiTags.NOTICE_SHOW_AGAIN else UiTags.NOTICE_HIDE
     val animate = rememberAnimationsOn()
     val toggleLabel = stringResource(if (open) R.string.disruption_collapse else R.string.disruption_expand)
     // The first stop of the notice that has a place: "Map" under a closed card leads there.
@@ -993,29 +1063,19 @@ private fun DisruptionRow(
             val showLocated = if (located != null && onShowOnMap != null) ({ onShowOnMap(located) }) else null
             if (animate) {
                 AnimatedVisibility(visible = !open, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
-                    DisruptionPeekLinks(onDetails = { open = true }, onMap = showLocated)
+                    DisruptionPeekLinks(onDetails = { open = true }, onMap = showLocated, onAck = onAck, ackText = ackText, ackTag = ackTag)
                 }
                 AnimatedVisibility(visible = open, enter = fadeIn(tween(220)), exit = fadeOut(tween(120))) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { DisruptionDetails(item, onShowOnMap) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        DisruptionDetails(item, onShowOnMap)
+                        if (onAck != null) NoticeActionLink(ackText, ackTag, onClick = onAck)
+                    }
                 }
             } else if (open) {
                 DisruptionDetails(item, onShowOnMap)
+                if (onAck != null) NoticeActionLink(ackText, ackTag, onClick = onAck)
             } else {
-                DisruptionPeekLinks(onDetails = { open = true }, onMap = showLocated)
-            }
-            // On the sheet of a marker on the map: the notice off the maps (not off "My routes").
-            if (onHide != null) {
-                Text(
-                    text = stringResource(R.string.map_notice_hide),
-                    color = AppColors.Blue,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(AppColors.Chip)
-                        .clickable(role = Role.Button, onClick = onHide)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                )
+                DisruptionPeekLinks(onDetails = { open = true }, onMap = showLocated, onAck = onAck, ackText = ackText, ackTag = ackTag)
             }
         }
         // That the card opens: an arrow at its top right that turns over while it is open.
@@ -1025,7 +1085,14 @@ private fun DisruptionRow(
 
 /** Under a closed notice, quietly: "Details", and "Map" where [onMap] shows its place on the map. */
 @Composable
-private fun DisruptionPeekLinks(onDetails: () -> Unit, onMap: (() -> Unit)?) {
+private fun DisruptionPeekLinks(
+    onDetails: () -> Unit,
+    onMap: (() -> Unit)?,
+    // rv120: "Ausblenden" (or "Wieder anzeigen") as the last link; null leaves it out.
+    onAck: (() -> Unit)? = null,
+    ackText: String = "",
+    ackTag: String = UiTags.NOTICE_HIDE,
+) {
     // Back by the padding of the first link, so "Details" lines up with the text above.
     Row(modifier = Modifier.offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
         PeekLink(text = stringResource(R.string.disruption_details), onClick = onDetails)
@@ -1033,18 +1100,72 @@ private fun DisruptionPeekLinks(onDetails: () -> Unit, onMap: (() -> Unit)?) {
             Text(text = "·", color = AppColors.Muted, fontSize = 12.sp)
             PeekLink(text = stringResource(R.string.disruption_link_map), onClick = onMap)
         }
+        if (onAck != null) {
+            Text(text = "·", color = AppColors.Muted, fontSize = 12.sp)
+            PeekLink(text = ackText, onClick = onAck, modifier = Modifier.testTag(ackTag))
+        }
+    }
+}
+
+/**
+ * rv120: the notices of "Störungen" taken note of, at the end in a folded section "Ausgeblendet · 2";
+ * unfolded, each as in the list with "Wieder anzeigen". Nothing where none is hidden.
+ */
+@Composable
+private fun HiddenDisruptions(
+    items: List<Disruption>,
+    onShowOnMap: ((Stop) -> Unit)?,
+    onShow: (Disruption) -> Unit,
+) {
+    if (items.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .testTag(UiTags.DISRUPTIONS_HIDDEN)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { open = !open }
+            .padding(end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        SectionLabel(stringResource(R.string.rv120_disruptions_hidden, items.size))
+        Chevron(open = open)
+    }
+    if (open) {
+        GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(28.dp)) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                items.forEachIndexed { index, item ->
+                    DisruptionRow(
+                        item,
+                        mine = false,
+                        shape = groupShape(index, items.lastIndex),
+                        onShowOnMap = onShowOnMap,
+                        onAck = { onShow(item) },
+                        acked = true,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.rv120_notices_hidden_note),
+                    color = AppColors.Muted,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun PeekLink(text: String, onClick: () -> Unit) {
+private fun PeekLink(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Text(
         text = text,
         color = AppColors.Muted,
         fontWeight = FontWeight.SemiBold,
         fontSize = 12.sp,
         maxLines = 1,
-        modifier = Modifier
+        modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -1059,6 +1180,8 @@ private fun PeekLink(text: String, onClick: () -> Unit) {
 @Composable
 private fun DisruptionDetails(item: Disruption, onShowOnMap: ((Stop) -> Unit)?) {
     val context = LocalContext.current
+    // r45fb: a notice shown in the app's language (or as "Hinweis der Bahn (auf …)"): its own words on a tap.
+    item.original?.let { original -> OriginalNoticeText(original) }
     validityText(context, item.validFrom, item.validUntil)?.let { validity ->
         Text(text = validity, color = AppColors.Ink, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp)
     }
@@ -1099,6 +1222,28 @@ private fun DisruptionDetails(item: Disruption, onShowOnMap: ((Stop) -> Unit)?) 
         }
     }
     DisruptionLinks(item, onShowOnMap, mapShown = first != null && onShowOnMap != null)
+}
+
+/**
+ * r45fb: the words of a notice as the provider sent them, folded behind "Original anzeigen":
+ * shown where the app put the notice into its own language or a note in its place.
+ */
+@Composable
+internal fun OriginalNoticeText(original: String) {
+    var shown by rememberSaveable(original) { mutableStateOf(false) }
+    Text(
+        text = stringResource(if (shown) R.string.r45fb_hide_original else R.string.r45fb_show_original),
+        color = AppColors.Blue,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button) { shown = !shown }
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+    )
+    if (shown) {
+        Text(text = original, color = AppColors.Muted, fontSize = 13.sp, lineHeight = 17.sp)
+    }
 }
 
 /** "Gültig 19.10.26, 04:30 – 30.11.26, 23:59" in the language of the app; null where neither end is known. */

@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
 import io.github.jnbp.nextstop.MainActivity
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.AppPrefs
+import io.github.jnbp.nextstop.data.DelayDisplay
 import io.github.jnbp.nextstop.data.ShownTime
 import io.github.jnbp.nextstop.data.shownTime
 import io.github.jnbp.nextstop.data.shownTimeText
@@ -161,7 +162,8 @@ fun tripNotification(context: Context, journey: Journey?, now: OffsetDateTime, a
         then = thenLine(context, step, journey),
         time = timeLabel(context, step, minutes, about = true),
         chip = timeLabel(context, step, minutes, about = false),
-        hint = boardingHint(context, step, journey),
+        // r65: an automatic check of the way on from the GPS arrival, as a quiet line.
+        hint = boardingHint(context, step, journey) ?: gpsReplanHint(context, journey),
         // As the delay setting says (see shownTime): with the coloured time alone no "+2" stands in the
         // notification either; struck through (Takt style) the pill shows the timetable time struck and the new one.
         delay = stepShownTime(context, step).delay ?: 0L,
@@ -309,6 +311,8 @@ internal fun boardingHint(context: Context, step: TripStep, journey: Journey): S
     if (leg.tripId != null && leg.tripId == next.tripId) return null
     // On board, at the change ahead: only the same platform; where to board was said before.
     if (step.kind == StepKind.GetOff) return changeText(context, leg, next, walkBetween(journey, leg))
+    // A change already missed by the live times needs no place to board for it (the widget takes this text too).
+    if (!io.github.jnbp.nextstop.data.boardingHintShown(leg, next, walkBetween(journey, leg))) return null
     if (samePlatformByNumbers(leg, next)) return null
     val position = boardingPositionOf(leg, next) ?: return null
     return boardingText(context, position, shortLine(next.line), next.product)
@@ -319,8 +323,11 @@ internal fun boardingHint(context: Context, step: TripStep, journey: Journey): S
  * of the departure before boarding, of the arrival on board; null otherwise.
  */
 internal fun stepPlannedTime(step: TripStep): OffsetDateTime? {
-    if (stepDelay(step) == 0L) return null
+    val delay = stepDelay(step)
+    if (delay == 0L) return null
     val leg = step.leg ?: return null
+    // The time to leave moved with the first ride's delay (see withLeadWalkOnTime): planned that much earlier.
+    if (step.leave) return step.time.minusMinutes(delay)
     return when (step.kind) {
         StepKind.Board -> leg.plannedDeparture
         StepKind.GetOff -> leg.plannedArrival
@@ -341,9 +348,17 @@ private fun struckStepTime(step: TripStep): CharSequence? {
  * The time of the next step as the delay setting says (#227, see shownTime): the timetable time
  * with "Planzeit + Verspätung", the "+2" only where the setting shows one.
  */
-internal fun stepShownTime(context: Context, step: TripStep): ShownTime {
-    val delay = stepDelay(step)
-    return shownTime(AppPrefs(context).delayDisplay, step.time, stepPlannedTime(step), step.leg?.realtime == true && !step.leave, delay)
+internal fun stepShownTime(context: Context, step: TripStep): ShownTime = stepShownTime(AppPrefs(context).delayDisplay, step)
+
+/**
+ * rv139 review: [stepShownTime] with the setting [display]; the live trip's banner shows the same
+ * (see LiveArrivalLine). The app's estimate of an arrival ("ca.", see TripStep.estimated) stands
+ * alone, as on the watch: never the timetable time, struck time or "+9′" of the provider's delay
+ * beside it. A step to board keeps those (its "estimated" only says it is overdue).
+ */
+internal fun stepShownTime(display: DelayDisplay, step: TripStep): ShownTime {
+    if (step.estimated && step.kind != StepKind.Board) return shownTime(display, step.time, null, step.leg?.realtime == true, 0L, estimated = true)
+    return shownTime(display, step.time, stepPlannedTime(step), step.leg?.realtime == true, stepDelay(step))
 }
 
 /** The clock time of the next step and, as the delay setting says, its delay ("08:37 +1"); never a delay for an estimate. */
@@ -357,8 +372,9 @@ private fun stepClockText(context: Context, step: TripStep): String {
 /** The delay of the next step in minutes: of the departure before boarding, of the arrival on board. */
 internal fun stepDelay(step: TripStep): Long {
     val leg = step.leg ?: return 0
-    // The time to leave is the walk's start: a delay of the ride does not belong to it.
-    if (!leg.realtime || step.leave) return 0
+    // The time to leave is the walk's start, moved with the first ride's live departure (see
+    // withLeadWalkOnTime): that ride's delay is its delay too, and colours it as such.
+    if (!leg.realtime) return 0
     return when (step.kind) {
         StepKind.Board -> leg.departureDelayMinutes
         StepKind.GetOff -> leg.arrivalDelayMinutes
@@ -470,7 +486,9 @@ internal fun placeLine(context: Context, step: TripStep, journey: Journey): Stri
     } else {
         null
     }
-    return listOfNotNull(stop, platform, departure).joinToString(" · ")
+    // r58watch: where the ride to board goes, first, so a short line never cuts it ("→ Wittenau · ... · Gleis 2 · 15:55").
+    val towards = stepDirection(step)?.takeIf { !step.leave }?.let { context.getString(R.string.direction_arrow, it) }
+    return listOfNotNull(towards, stop, platform, departure).joinToString(" · ")
 }
 
 /**
@@ -488,7 +506,7 @@ private fun thenLine(context: Context, step: TripStep, journey: Journey): String
         index < 0 -> null
         // Before leaving: the ride the walk leads to, at its own time.
         step.kind == StepKind.Board && step.leave ->
-            context.getString(R.string.trip_then_ride, shortLine(legs[index].line) ?: "", journey.plausible().legs[index].departure.clock())
+            context.getString(R.string.trip_then_ride, stepRide(context, step), journey.plausible().legs[index].departure.clock())
         step.kind == StepKind.Board -> context.getString(R.string.trip_then_ride_to, shownRideStop(legs[index], legs[index].to))
         step.kind == StepKind.GetOff -> {
             val next = legs.getOrNull(index + 1)
@@ -498,7 +516,12 @@ private fun thenLine(context: Context, step: TripStep, journey: Journey): String
                     if (next.cycling) R.string.trip_then_cycle else R.string.trip_then_walk,
                     durationText(context, minutesBetween(next.departure, next.arrival).coerceAtLeast(1)),
                 )
-                else -> context.getString(R.string.trip_then_ride, shortLine(next.line) ?: "", next.departure.clock())
+                // r58watch: the ride after the change with where it goes ("dann U8 → Wittenau um 15:55").
+                else -> context.getString(
+                    R.string.trip_then_ride,
+                    lineTowards(shortLine(next.line), next.direction?.takeIf { it.isNotBlank() }?.let { context.getString(R.string.direction_arrow, io.github.jnbp.nextstop.data.shownRideStop(next, it)) }),
+                    next.departure.clock(),
+                )
             }
         }
         else -> null
@@ -941,6 +964,8 @@ private fun customNotification(
         // What the system shows where the custom layout is not used, on a watch for example.
         .setContentTitle(content.headline)
         .setContentText(text)
+        // rv116: a simulated trip says so in the head of its notification (see TripSimulation).
+        .apply { if (TripSimulation.active) setSubText(context.getString(R.string.rv116_sim_banner)) }
         .setStyle(NotificationCompat.DecoratedCustomViewStyle())
         .setCustomContentView(collapsed)
         .setCustomBigContentView(expanded)
@@ -1011,7 +1036,7 @@ private fun liveUpdate(
         .setContentTitle(content.short)
         // Where to board, when known, right after the place of the step.
         .setContentText(content.hint?.let { context.getString(R.string.trip_join, content.place, it) } ?: content.place)
-        .setSubText(content.then)
+        .setSubText(if (TripSimulation.active) listOfNotNull(context.getString(R.string.rv116_sim_banner), content.then).joinToString(" · ") else content.then)
         .setStyle(style)
         .setOngoing(true)
         // Quiet updates; an alert to get off (see AlightReminders) sounds once.

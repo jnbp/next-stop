@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -19,7 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.CompanionLayoutMode
+import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.PickerMode
+import io.github.jnbp.nextstop.data.PlanBView
 import io.github.jnbp.nextstop.ui.FadeSwap
 import io.github.jnbp.nextstop.ui.SegmentedToggle
 import io.github.jnbp.nextstop.ui.SettingsGroup
@@ -46,11 +50,68 @@ import io.github.jnbp.nextstop.ui.theme.AppColors
  */
 @Composable
 fun TripFoldSettings(connectionChoice: Boolean, onConnectionChoice: (Boolean) -> Unit) {
+    // rv156: in a debug build one more row, the form of Plan B's compact list to compare.
+    val last = if (PLAN_B_ROW_TEST_SHOWN) 3 else 2
     SettingsGroup(label = null) {
-        ConnectionPickerRow(shape = groupShape(0, 1), on = connectionChoice, onOn = onConnectionChoice)
+        ConnectionPickerRow(shape = groupShape(0, last), on = connectionChoice, onOn = onConnectionChoice)
+        // rv148: how Plan B shows the other ways at a change.
+        PlanBViewRow(shape = groupShape(1, last))
+        if (PLAN_B_ROW_TEST_SHOWN) PlanBRowStyleTestRow(shape = groupShape(2, last))
         // Beside it, in the same words (#203): which small maps of walks start unfolded.
-        WalkMapsRow(shape = groupShape(1, 1))
+        WalkMapsRow(shape = groupShape(last, last))
     }
+}
+
+/**
+ * rv148 "Plan B anzeigen als": "Liste" (the default: the rows of the connections list, the owner
+ * 12.12.: easier to read), "Grafik" (the small chart) or "Wie Übersicht" (the view the connections
+ * overview is set to). Read by Plan B each time it unfolds (AppPrefs.planBView).
+ */
+@Composable
+private fun PlanBViewRow(shape: androidx.compose.ui.graphics.Shape) {
+    val context = LocalContext.current
+    val prefs = androidx.compose.runtime.remember { AppPrefs(context) }
+    var view by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.planBView) }
+    val views = PlanBView.entries
+    val labels = views.map { stringResource(planBViewLabel(it)) }
+    val pick = { index: Int ->
+        val chosen = views[index]
+        view = chosen
+        prefs.planBView = chosen
+    }
+    SettingsRow(
+        shape = shape,
+        title = stringResource(R.string.rv148_plan_b_view_title),
+        text = stringResource(R.string.rv148_plan_b_view_text),
+    ) {
+        SegmentedToggle(
+            labels = labels,
+            selected = views.indexOf(view),
+            onSelect = pick,
+            minHeight = 40.dp,
+            ground = AppColors.Chip,
+        )
+        FadeSwap(target = view) { shown ->
+            Text(
+                text = stringResource(planBViewHint(shown)),
+                color = AppColors.Muted,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+            )
+        }
+    }
+}
+
+private fun planBViewLabel(view: PlanBView): Int = when (view) {
+    PlanBView.List -> R.string.view_list
+    PlanBView.Chart -> R.string.view_chart
+    PlanBView.AsConnections -> R.string.rv148_plan_b_view_as
+}
+
+private fun planBViewHint(view: PlanBView): Int = when (view) {
+    PlanBView.List -> R.string.rv148_plan_b_view_list_text
+    PlanBView.Chart -> R.string.rv148_plan_b_view_chart_text
+    PlanBView.AsConnections -> R.string.rv148_plan_b_view_as_text
 }
 
 /**
@@ -234,7 +295,8 @@ internal fun ConnectionPickerRow(
 }
 
 private fun pickerLabel(mode: PickerMode): Int = when (mode) {
-    PickerMode.Folded -> R.string.r6s2_fold_folded
+    // rv132: the default, said as such ("Immer eingeklappt").
+    PickerMode.Folded -> R.string.rv132_fold_always
     PickerMode.AllOpen -> R.string.r6s2_fold_all
     PickerMode.NextOpen -> R.string.r6s2_fold_next_picker
 }

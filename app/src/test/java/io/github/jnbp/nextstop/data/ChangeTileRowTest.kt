@@ -11,14 +11,6 @@ class ChangeTileRowTest {
     private fun at(time: String): OffsetDateTime = OffsetDateTime.parse("2026-11-19T${time}:00+01:00")
 
     @Test
-    fun theChipsDecideWhatTheRowShows() {
-        assertEquals(ChangeTileRow.Collapsed, changeTileRow(connections = false, ways = false))
-        assertEquals(ChangeTileRow.Connections, changeTileRow(connections = true, ways = false))
-        assertEquals(ChangeTileRow.Ways, changeTileRow(connections = false, ways = true))
-        assertEquals(ChangeTileRow.Mixed, changeTileRow(connections = true, ways = true))
-    }
-
-    @Test
     fun theWaysChipSearchesFirstThenFoldsAndUnfolds() {
         assertEquals(WaysChipTap.Search, waysChipTap(WaysSearch.None, open = true))
         assertEquals(WaysChipTap.Fold, waysChipTap(WaysSearch.Loading, open = true))
@@ -60,14 +52,6 @@ class ChangeTileRowTest {
         // A connection out of reach before it does not count.
         assertEquals(1, tilesBeforeChosen(order, chosen = 0) { it != 2 })
         assertEquals(0, tilesBeforeChosen(order, chosen = 2) { true })
-    }
-
-    @Test
-    fun eachRowShowsItsKindsOfTiles() {
-        assertEquals(ChangeTileShow(connections = false, ways = false), changeTileShow(ChangeTileRow.Collapsed))
-        assertEquals(ChangeTileShow(connections = true, ways = false), changeTileShow(ChangeTileRow.Connections))
-        assertEquals(ChangeTileShow(connections = false, ways = true), changeTileShow(ChangeTileRow.Ways))
-        assertEquals(ChangeTileShow(connections = true, ways = true), changeTileShow(ChangeTileRow.Mixed))
     }
 
     @Test

@@ -14,7 +14,10 @@ import org.json.JSONObject
  *   with a postal address), when the phone may read them; "transferComfort", the name of the
  *   phone's change time (Relaxed, Normal, Risky, VeryRisky); "alightReminders", the phone's
  *   setting for the reminder before getting off (boolean); "delayDisplay", the name of the
- *   phone's setting how delays are shown (see [DelayDisplay]). Every key is optional.
+ *   phone's setting how delays are shown (see [DelayDisplay]); "habits", a short summary of the ways
+ *   the user takes for the automatic tile and complication (see [SyncedHabit]); "wayNotices", the
+ *   disruptions on the user's own ways for the tile "Störungen" (see [SyncedWayNotices]); "planned", the
+ *   next planned trip within a day (see [SyncedPlanned]). Every key is optional.
  * - [PATH_TRIP]: the next step of the trip the phone follows, or `active = false`.
  * - [PATH_MAP_IMAGE]`/<slot>`: the answer to [MSG_MAP_IMAGE]: the key of the request
  *   ([KEY_MAP_KEY]) and, when the phone could draw it, the map as a WebP picture
@@ -28,6 +31,7 @@ import org.json.JSONObject
  * - [MSG_START_TRIP]: payload `{"token": "<refresh token>"}`, follows that journey on the phone.
  * - [MSG_STOP_TRIP]: no payload, ends the trip the phone follows.
  * - [MSG_RESCUE_SWITCH]: `{"key"}`, switches the phone's trip to the rescue offer it sent.
+ * - [MSG_PLAN_B_TAKE]: `{"key", "trip"}`, switches the phone's trip to a way of its Plan B it sent ("planB", see [PlanBWays]).
  * - [MSG_MAP_IMAGE]: payload `{"key", "slot", "lat", "lon", "zoom", "width", "height", "ratio", "dark"}`
  *   (see [MapImageRequest]), optionally `"quick": {"zoom", "width", "height"}` (a small picture of
  *   the same area to draw first, [MapImageRequest.quick]): asks the phone to draw the map there
@@ -39,7 +43,10 @@ import org.json.JSONObject
  * - [MSG_QUERY]: payload `{"id", "kind", ...}`, a lookup with the phone's own sources (see
  *   [PhoneQuery]): kind "journeys" with "from" and "to" (places as [placeJson]), "results" and
  *   "comfort" (a name of [TransferComfort]); kind "departures" with "stop" (a place) and
- *   "results"; kind "search" with "query", "results" and optionally "lat"/"lon" to search near.
+ *   "results"; kind "search" with "query", "results" and optionally "lat"/"lon" to search near;
+ *   kind "course" with "trip" (a run's handle; r33wear) and "stop" (the id of the board's stop), answered with "course" (see
+ *   [parseCourseJson]); kind "spot" with "stop", "line", "product" and "platform", answered with
+ *   "lat"/"lon" where OpenStreetMap knows the stop position (r33wear).
  *
  * Messages (phone -> watch):
  * - [MSG_ANSWER]: the answer to [MSG_QUERY], sent to the watch that asked: `{"id", "ok"}` with
@@ -67,12 +74,22 @@ object Protocol {
      */
     const val PATH_WATCH_SETTINGS = "/nextstop/watch-settings"
     const val PATH_WATCH_SETTINGS_WATCH = "/nextstop/watch-settings-w"
+
+    /** r39whint: the places picked on the watch, for the phone's history (see RecentPicks.kt). */
+    const val PATH_RECENT_WATCH = "/nextstop/recent-w"
     const val MSG_SYNC = "/nextstop/sync"
     const val MSG_START_TRIP = "/nextstop/start-trip"
     const val MSG_STOP_TRIP = "/nextstop/stop-trip"
 
     /** "Wechseln" on the watch's rescue card: `{"key"}` of the offer shown (see RescueOffer); the phone switches the trip to it. */
     const val MSG_RESCUE_SWITCH = "/nextstop/rescue-switch"
+
+    /**
+     * rv144watchplanb: "Diesen nehmen" on a way of Plan B of the overview: `{"key", "trip"}` of the way
+     * shown (see [PlanBWays.takePayload]); the phone switches the trip to it as its own Plan B does.
+     * An older phone app ignores it.
+     */
+    const val MSG_PLAN_B_TAKE = "/nextstop/plan-b-take"
     const val MSG_MAP_IMAGE = "/nextstop/map-image"
     const val PATH_MAP_IMAGE = "/nextstop/mapimg"
 
@@ -132,6 +149,12 @@ data class SyncedPlaces(
     val phoneLocationTime: Long = 0,
     val appointments: List<SyncedAppointment> = emptyList(),
     val contacts: List<SyncedContact> = emptyList(),
+    /** The habits of the phone's automatic widget, for the automatic tile and complication (see SyncedHabit). */
+    val habits: List<SyncedHabit> = emptyList(),
+    /** The disruptions on the user's own ways, for the tile "Störungen" (r35stoer, see SyncedWayNotices); null when the phone sent none. */
+    val wayNotices: SyncedWayNotices? = null,
+    /** rv88plan: the phone's next planned trip within a day, for its countdown on the start page (see SyncedPlanned); null without one. */
+    val planned: SyncedPlanned? = null,
     /** The change time the phone uses for its searches ("transferComfort"); null from an older phone app. */
     val phoneComfort: TransferComfort? = null,
     /** The phone's setting "reminder before getting off" ("alightReminders"); null from an older phone app. */
@@ -142,6 +165,8 @@ data class SyncedPlaces(
     val phoneDelayDisplay: DelayDisplay = DelayDisplay.RealtimeAndDelay,
     /** True once the phone wrote anything at all. */
     val synced: Boolean = false,
+    /** Up to when (the watch's clock) the phone took the places picked on the watch into its history ("watchPicksAt", r39whint); 0 from an older phone app. */
+    val phonePicksAt: Long = 0,
 ) {
     /** Every destination once, favourites first. */
     val destinations: List<SyncedPlace>
@@ -166,11 +191,15 @@ data class SyncedPlaces(
                     phoneLocationTime = location?.optLong("time") ?: 0,
                     appointments = appointments(root.optJSONArray("appointments")),
                     contacts = contacts(root.optJSONArray("contacts")),
+                    habits = habits(root.optJSONArray("habits")),
+                    wayNotices = parseWayNotices(root.optJSONObject("wayNotices")),
+                    planned = parsePlanned(root.optJSONObject("planned")),
                     phoneComfort = TransferComfort.parse(root.optString("transferComfort", "")),
                     phoneAlightReminders = if (root.has("alightReminders")) root.optBoolean("alightReminders", true) else null,
                     phoneSearch = PhoneSearchOptions.parse(root.optJSONObject("searchOptions")),
                     phoneDelayDisplay = DelayDisplay.parse(root.optString("delayDisplay", "")),
                     synced = true,
+                    phonePicksAt = root.optLong("watchPicksAt", 0L),
                 )
             } catch (e: Exception) {
                 SyncedPlaces()
@@ -199,6 +228,27 @@ data class SyncedPlaces(
                 val address = item.optString("address", "")
                 if (name.isEmpty() || address.isEmpty()) return@mapNotNull null
                 SyncedContact(name, address, item.optString("kind", "").ifEmpty { null })
+            }
+        }
+
+        private fun habits(list: JSONArray?): List<SyncedHabit> {
+            if (list == null) return emptyList()
+            return (0 until list.length()).mapNotNull { index ->
+                val item = list.optJSONObject(index) ?: return@mapNotNull null
+                val target = item.optJSONObject("to")?.let { parsePlaceJson(it) } ?: return@mapNotNull null
+                val lat = item.optDouble("lat")
+                val lon = item.optDouble("lon")
+                if (lat.isNaN() || lon.isNaN()) return@mapNotNull null
+                SyncedHabit(
+                    start = AutoPoint(lat, lon),
+                    target = target,
+                    label = item.optString("label", "").ifEmpty { target.name },
+                    minuteOfDay = item.optInt("minute", 0).coerceIn(0, 24 * 60 - 1),
+                    weekend = item.optBoolean("weekend", false),
+                    days = item.optInt("days", 0).coerceIn(0, HABIT_MAX_AGE_DAYS.toInt()),
+                    saved = item.optBoolean("saved", false),
+                    lastAt = item.optLong("last", 0L),
+                )
             }
         }
 
@@ -302,7 +352,7 @@ data class NextRide(
         put("walkMinutes", walkMinutes)
         rating?.let { put("rating", it.name) }
         spare?.let { put("spare", it) }
-        gap?.let { put("gap", it) }
+        putGap(gap)
         map?.let { put("map", it.toJson()) }
         if (samePlatform) put("samePlatform", true)
         color?.let { put("color", it) }
@@ -321,7 +371,7 @@ data class NextRide(
             walkMinutes = item.optInt("walkMinutes"),
             rating = ChangeRating.parse(item.optString("rating", "")),
             spare = if (item.has("spare") && !item.isNull("spare")) item.optInt("spare") else null,
-            gap = if (item.has("gap") && !item.isNull("gap")) item.optInt("gap") else null,
+            gap = parseGap(item),
             map = item.optJSONObject("map")?.let { ChangeMap.parse(it) },
             samePlatform = item.optBoolean("samePlatform", false),
             color = lineColorOf(item),
@@ -461,6 +511,22 @@ data class PlanRide(
     val bikeBefore: Boolean = false,
     /** The times of this ride are live data, not only the timetable ("live"). */
     val live: Boolean = false,
+    /**
+     * Where to board this ride (r37wlive, the car strip of the overview): the third of the train,
+     * 0 rear, 1 middle, 2 front ("boardPart"), -1 unknown; [boardEstimated] for an estimate.
+     */
+    val boardPart: Int = -1,
+    val boardEstimated: Boolean = false,
+    /** The sunny side of this ride in its direction of travel ("sunSide"), as TripSnapshot.sunLeft; null for none. */
+    val sunLeft: Boolean? = null,
+    /** The way on foot to this ride for its map ("mapBefore"); null where none is known. */
+    val mapBefore: ChangeMap? = null,
+    /**
+     * For a change, the minutes its walk takes as the phone counts them ("changeWalk", as the
+     * change card of the live trip, r43wwalk), where fewer than [walkBefore] (a walk the provider
+     * stretched over the wait) or where the change has no walk of its own; null where none was sent.
+     */
+    val changeWalk: Int? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("line", line ?: JSONObject.NULL)
@@ -475,11 +541,18 @@ data class PlanRide(
         put("walkBefore", walkBefore)
         rating?.let { put("rating", it.name) }
         spare?.let { put("spare", it) }
-        gap?.let { put("gap", it) }
+        putGap(gap)
         if (cancelled) put("cancelled", true)
         color?.let { put("color", it) }
         if (bikeBefore) put("bikeBefore", true)
         if (live) put("live", true)
+        if (boardPart in 0..2) {
+            put("boardPart", boardPart)
+            put("boardEstimated", boardEstimated)
+        }
+        sunLeft?.let { put("sunSide", if (it) "Left" else "Right") }
+        mapBefore?.let { put("mapBefore", it.toJson()) }
+        changeWalk?.let { put("changeWalk", it) }
     }
 
     companion object {
@@ -500,11 +573,16 @@ data class PlanRide(
                     walkBefore = item.optInt("walkBefore"),
                     rating = ChangeRating.parse(item.optString("rating", "")),
                     spare = if (item.has("spare") && !item.isNull("spare")) item.optInt("spare") else null,
-                    gap = if (item.has("gap") && !item.isNull("gap")) item.optInt("gap") else null,
+                    gap = parseGap(item),
                     cancelled = item.optBoolean("cancelled", false),
                     color = lineColorOf(item),
                     bikeBefore = item.optBoolean("bikeBefore", false),
                     live = item.optBoolean("live", false),
+                    boardPart = item.optInt("boardPart", -1).takeIf { it in 0..2 } ?: -1,
+                    boardEstimated = item.optBoolean("boardEstimated", false),
+                    sunLeft = if (item.isNull("sunSide")) null else sunLeftOf(item.optString("sunSide", "")),
+                    mapBefore = item.optJSONObject("mapBefore")?.let { ChangeMap.parse(it) },
+                    changeWalk = if (item.has("changeWalk") && !item.isNull("changeWalk")) item.optInt("changeWalk").coerceAtLeast(0) else null,
                 )
             }
         }
@@ -624,6 +702,8 @@ data class TripSnapshot(
     val planWalkEnd: Int = 0,
     /** The way after the last ride ([planWalkEnd]) is ridden by bike ("planBikeEnd"). */
     val planBikeEnd: Boolean = false,
+    /** The way from the last ride to the destination for its map ("planMapEnd", r37wlive); null where none is known. */
+    val planMapEnd: ChangeMap? = null,
     /** The ride of this step in [plan] ("planIndex"); [plan].size after the last ride; -1 when unknown. */
     val planIndex: Int = -1,
     /** With [StepKind.Board] after another ride: how tight that change is and the minutes it leaves. */
@@ -679,6 +759,10 @@ data class TripSnapshot(
      * null for no hint (off, night, clouds, short ride, no clear side). The watch asks for no weather.
      */
     val sunLeft: Boolean? = null,
+    /** rv116: a simulated trip of the phone's developer options ("sim"): shown marked as "Simulation", never taken for a real one. */
+    val simulated: Boolean = false,
+    /** rv144watchplanb: the phone's Plan B of the next change ("planB"), only while its Live-Fahrt has it; null else. */
+    val planB: PlanBWays? = null,
 ) {
     /**
      * True for a trip of the phone that no longer runs there although the phone never said so
@@ -740,11 +824,12 @@ data class TripSnapshot(
             put("plan", JSONArray().apply { plan.forEach { put(it.toJson()) } })
             put("planWalkEnd", planWalkEnd)
             if (planBikeEnd) put("planBikeEnd", true)
+            planMapEnd?.let { put("planMapEnd", it.toJson()) }
         }
         put("planIndex", planIndex)
         rating?.let { put("rating", it.name) }
         spare?.let { put("spare", it) }
-        gap?.let { put("gap", it) }
+        putGap(gap)
         map?.let { put("map", it.toJson()) }
         color?.let { put("color", it) }
         if (waiting) put("waiting", true)
@@ -757,6 +842,7 @@ data class TripSnapshot(
         if (realtime) put("realtime", true)
         sunLeft?.let { put("sunSide", if (it) "Left" else "Right") }
         if (liveAt > 0) put("liveAt", liveAt)
+        planB?.let { put("planB", it.toJson()) }
     }.toString()
 
     companion object {
@@ -809,16 +895,18 @@ data class TripSnapshot(
                     tripKey = root.text("tripKey"),
                     started = root.optLong("started"),
                     updated = root.optLong("updated"),
+                    simulated = root.optBoolean("sim", false),
                     boardPart = root.optInt("boardPart", -1).takeIf { it in 0..2 } ?: -1,
                     boardEstimated = root.optBoolean("boardEstimated", false),
                     stops = part(emptyList()) { RideStop.parseList(root.optJSONArray("stops")) },
                     plan = part(emptyList()) { PlanRide.parseList(root.optJSONArray("plan")) },
                     planWalkEnd = root.optInt("planWalkEnd"),
                     planBikeEnd = root.optBoolean("planBikeEnd", false),
+                    planMapEnd = part(null) { root.optJSONObject("planMapEnd")?.let { ChangeMap.parse(it) } },
                     planIndex = root.optInt("planIndex", -1),
                     rating = part(null) { ChangeRating.parse(root.optString("rating", "")) },
                     spare = if (root.has("spare") && !root.isNull("spare")) root.optInt("spare") else null,
-                    gap = if (root.has("gap") && !root.isNull("gap")) root.optInt("gap") else null,
+                    gap = parseGap(root),
                     map = part(null) { root.optJSONObject("map")?.let { ChangeMap.parse(it) } },
                     color = part(null) { lineColorOf(root) },
                     leave = root.optLong("leaveAt") > 0,
@@ -833,6 +921,7 @@ data class TripSnapshot(
                     realtime = root.optBoolean("realtime", false),
                     sunLeft = part(null) { sunLeftOf(root.text("sunSide")) },
                     liveAt = root.optLong("liveAt").coerceAtLeast(0L),
+                    planB = part(null) { root.optJSONObject("planB")?.let { PlanBWays.parse(it) } },
                 )
             } catch (e: Exception) {
                 // Only the plain values are left here, all read with defaults: not expected.
@@ -866,7 +955,12 @@ fun snapshotOf(journey: Journey, now: Long): TripSnapshot {
     val base = TripSnapshot(active = true, progress = progress, arrival = journey.arrival, destination = destination, fromPhone = false)
     val legs = journey.legs
     val plan = planOf(legs)
-    val planBase = base.copy(plan = plan, planWalkEnd = walkMinutesOf(walkingBefore(legs, legs.size)))
+    val endWalks = walkingBefore(legs, legs.size)
+    val planBase = base.copy(
+        plan = plan,
+        planWalkEnd = walkMinutesOf(endWalks),
+        planMapEnd = changeMapOf(legs.subList(0, legs.size - endWalks.size).lastOrNull { !it.walking }, endWalks, null),
+    )
     return when {
         riding != null -> {
             val index = legs.indexOf(riding)
@@ -1017,7 +1111,7 @@ private fun planOf(legs: List<Leg>): List<PlanRide> {
     var previous: Leg? = null
     var walk = 0
     val plan = mutableListOf<PlanRide>()
-    for (leg in legs) {
+    for ((index, leg) in legs.withIndex()) {
         if (leg.walking) {
             walk += ((leg.arrival - leg.departure) / 60_000).coerceAtLeast(0).toInt()
             continue
@@ -1040,6 +1134,11 @@ private fun planOf(legs: List<Leg>): List<PlanRide> {
             gap = gap?.toInt(),
             cancelled = leg.cancelled,
             color = leg.color,
+            boardPart = leg.boardPart,
+            boardEstimated = leg.boardEstimated,
+            mapBefore = changeMapOf(previous, walkingBefore(legs, index), leg),
+            // The walk of a change as the phone counts it (r43wwalk, the chip of the time line).
+            changeWalk = if (previous == null) null else walkingBefore(legs, index).takeIf { it.isNotEmpty() }?.let { changeWalkMinutesOf(it) }?.takeIf { it < walk },
         )
         previous = leg
         walk = 0
@@ -1084,7 +1183,7 @@ fun sunLeftOf(text: String?): Boolean? = when (text) {
  * change ratings the watch works out ([planOf]) and their stops named as the watch shows them
  * (without the town it is used in), and the minutes on foot after the last ride.
  */
-data class JourneyPlan(val rides: List<PlanRide>, val walkEnd: Int)
+data class JourneyPlan(val rides: List<PlanRide>, val walkEnd: Int, val mapEnd: ChangeMap? = null)
 
 /**
  * [journeys] without those with a change tighter than [comfort] allows, as the phone's search
@@ -1095,11 +1194,80 @@ data class JourneyPlan(val rides: List<PlanRide>, val walkEnd: Int)
  * always kept. The order is kept.
  */
 fun journeysWithin(journeys: List<Journey>, comfort: TransferComfort): List<Journey> =
-    journeys.filter { journey -> planOf(journey.legs).all { (it.rating?.ordinal ?: 0) <= comfort.ordinal } }
+    journeys.filter { journey -> journeyLevel(journey).ordinal <= comfort.ordinal }
+
+/**
+ * The level of [journey] by its tightest change (r42wear, the tag of each card of the results),
+ * rated as the overview and [journeysWithin] rate them ([planOf]: the phone's rating, else the
+ * estimate); a journey without a change is relaxed, as the phone's journeyComfort. r50 (the
+ * owner's rule, as on the phone): one with more changes than the journeys around it need
+ * ([Journey.moreChanges]) is "Normal" at best; each change keeps its own rating.
+ */
+fun journeyLevel(journey: Journey): TransferComfort =
+    when (planOf(journey.legs).mapNotNull { it.rating }.maxByOrNull { it.ordinal }) {
+        null -> TransferComfort.Relaxed
+        ChangeRating.Comfortable -> if (journey.moreChanges) TransferComfort.Normal else TransferComfort.Relaxed
+        ChangeRating.Tight -> TransferComfort.Normal
+        ChangeRating.Risky -> TransferComfort.Risky
+        ChangeRating.VeryRisky -> TransferComfort.VeryRisky
+    }
+
+/** A journey with at most this many changes is never capped (as the phone's CHANGE_CAP_FREE_CHANGES). */
+const val CHANGE_CAP_FREE_CHANGES = 1
+
+/** Journeys that leave at most this long before or after a journey are the ones its changes are compared with (as the phone's CHANGE_CAP_WINDOW_MINUTES). */
+const val CHANGE_CAP_WINDOW_MILLIS = 60 * 60_000L
+
+/**
+ * [journeys] of a search of the watch's own with [Journey.moreChanges] set for this list, as the
+ * phone does (ChangeCaps there): more changes (rides rated as a change, see [planOf]; staying on
+ * board is none) than the fewest among the journeys not cancelled that leave within
+ * [CHANGE_CAP_WINDOW_MILLIS] of it. A list of one or none is returned as it is; journeys the
+ * phone sent carry its own answer and are not passed here.
+ */
+fun withChangeCaps(journeys: List<Journey>): List<Journey> {
+    if (journeys.size <= 1) return journeys
+    val changes = journeys.map { journey -> planOf(journey.legs).count { it.rating != null } }
+    val counts = journeys.map { journey -> journey.legs.isNotEmpty() && journey.legs.none { it.cancelled } }
+    val fewestOfAll = journeys.indices.filter { counts[it] }.minOfOrNull { changes[it] }
+    return journeys.mapIndexed { at, journey ->
+        val around = journeys.indices.filter { counts[it] && kotlin.math.abs(journeys[it].departure - journey.departure) <= CHANGE_CAP_WINDOW_MILLIS }
+        val fewest = around.minOfOrNull { changes[it] } ?: fewestOfAll
+        val more = fewest != null && changes[at] > fewest && changes[at] > CHANGE_CAP_FREE_CHANGES
+        if (more == journey.moreChanges) journey else journey.copy(moreChanges = more)
+    }
+}
 
 /** The [JourneyPlan] of [journey]; [home] the town the watch is used in. */
 fun journeyPlan(journey: Journey, home: String? = WatchTown.reference): JourneyPlan {
     fun shown(name: String): String = if (name.isBlank()) name else stopNameParts(name, home).title
     val rides = planOf(journey.legs).map { it.copy(from = shown(it.from), to = shown(it.to), direction = it.direction?.let(::shown)) }
-    return JourneyPlan(rides, walkMinutesOf(walkingBefore(journey.legs, journey.legs.size)))
+    val endWalks = walkingBefore(journey.legs, journey.legs.size)
+    // The way to the destination for its map (r43wwalk), from where the last ride is left.
+    val mapEnd = endWalks.takeIf { it.isNotEmpty() }?.let { walks ->
+        changeMapOf(journey.legs.getOrNull(journey.legs.size - walks.size - 1)?.takeIf { !it.walking }, walks, null)
+    }
+    return JourneyPlan(rides, walkMinutesOf(endWalks), mapEnd)
+}
+
+/**
+ * rv78: the gap of a change the phone says cannot be made ("late", its change card's "zu
+ * spät"): no minutes, the watch says "zu spät" too (see ratingWordings).
+ */
+const val GAP_LATE = Int.MIN_VALUE
+
+/** The "gap" of a change in [item], or [GAP_LATE] where the phone says it cannot be made; null when unknown. */
+internal fun parseGap(item: JSONObject): Int? = when {
+    item.optBoolean("late", false) -> GAP_LATE
+    item.has("gap") && !item.isNull("gap") -> item.optInt("gap")
+    else -> null
+}
+
+/** Writes [gap] as the phone does: "late" for [GAP_LATE], else its minutes. */
+internal fun JSONObject.putGap(gap: Int?) {
+    when (gap) {
+        null -> Unit
+        GAP_LATE -> put("late", true)
+        else -> put("gap", gap)
+    }
 }

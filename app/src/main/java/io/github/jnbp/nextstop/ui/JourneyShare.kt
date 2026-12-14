@@ -9,13 +9,8 @@ import android.os.Build
 import android.provider.CalendarContract
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
-import java.math.BigDecimal
-import java.math.RoundingMode
 import java.util.Base64
 import java.util.zip.Deflater
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
-import java.util.Locale
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.Backend
@@ -55,20 +50,41 @@ fun journeyLegsText(context: Context, journey: Journey): String = journey.legs.m
     }
 }.joinToString("\n")
 
-/** The whole journey as a readable text: day, from and to, times, duration and changes, then its legs. */
-fun journeyText(context: Context, journey: Journey, fromName: String, toName: String): String {
-    val day = journey.departure
-        .atZoneSameInstant(BERLIN)
-        .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(Locale.getDefault()))
-    return listOf(
-        day,
-        context.getString(R.string.calendar_title, fromName, toName),
-        context.getString(R.string.time_range, journey.departure.clock(), journey.arrival.clock()),
-        context.getString(R.string.duration_and_transfers, durationText(context, journey.durationMinutes), journey.transfers),
-        "",
-        journeyLegsText(context, journey),
-    ).joinToString("\n")
-}
+/**
+ * The whole journey as a readable text ("Als Text"): from and to, day and times, duration
+ * and changes, then each ride and walk as a block of its own (see journeyPlainText).
+ */
+fun journeyText(context: Context, journey: Journey, fromName: String, toName: String): String =
+    journeyPlainText(journey, fromName, toName, journeyTextWords(context), context.resources.configuration.locales[0])
+
+/** The words of [journeyPlainText] in the language of the app. */
+internal fun journeyTextWords(context: Context): JourneyTextWords = JourneyTextWords(
+    title = context.getString(R.string.calendar_title),
+    datePattern = context.getString(R.string.share_text_date_pattern),
+    timeRange = context.getString(R.string.time_range),
+    minutes = context.getString(R.string.share_text_minutes),
+    hours = context.getString(R.string.share_text_hours),
+    hoursMinutes = context.getString(R.string.share_text_hours_minutes),
+    noChange = context.getString(R.string.share_text_no_change),
+    oneChange = context.getString(R.string.share_text_one_change),
+    changes = context.getString(R.string.share_text_changes),
+    direction = context.getString(R.string.direction),
+    departs = context.getString(R.string.share_text_departs),
+    arrives = context.getString(R.string.share_text_arrives),
+    platform = context.getString(R.string.platform),
+    bay = context.getString(R.string.platform_bay),
+    position = context.getString(R.string.walk_target_pos),
+    walkToStop = context.getString(R.string.share_text_walk_to_stop),
+    walkToLine = context.getString(R.string.share_text_walk_to_line),
+    walkToEnd = context.getString(R.string.share_text_walk_to_end),
+    cycleToStop = context.getString(R.string.share_text_cycle_to_stop),
+    cycleToLine = context.getString(R.string.share_text_cycle_to_line),
+    cycleToEnd = context.getString(R.string.share_text_cycle_to_end),
+    staySeated = context.getString(R.string.share_text_stay_seated),
+    cancelled = context.getString(R.string.cancelled),
+    railReplacement = context.getString(R.string.rail_replacement),
+    railReplacementFor = context.getString(R.string.share_text_rail_replacement_for),
+)
 
 /** Opens the share sheet of the system with [journey] as text ("Nur als Text" of [ShareSheet]). */
 internal fun shareConnectionText(context: Context, journey: Journey, fromName: String, toName: String) {
@@ -155,9 +171,9 @@ internal fun shareTripText(context: Context, journey: Journey, now: OffsetDateTi
 // TODO: after "Übernehmen" of a faster connection the shared live link still shows the old
 // journey; offer to share it again then.
 
-/** Opens the share sheet of the system with a live [url], with the line [lead] before it when given. */
+/** Opens the share sheet of the system with a live [url], with the line [lead] before it when given (see linkShareText). */
 internal fun shareLiveLink(context: Context, url: String, lead: String? = null) {
-    val text = listOfNotNull(lead, context.getString(R.string.live_link_text, url)).joinToString("\n")
+    val text = linkShareText(lead, context.getString(R.string.live_link_text), url)
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, text)
@@ -269,11 +285,13 @@ fun liveLink(
 /** A coordinate to 3 decimals, about 100 m: a saved place shows where it is, not which door. */
 private fun coarse(value: Double): Double = Math.round(value * 1000.0) / 1000.0
 
-private fun liveLeg(leg: Leg): LiveLeg {
+internal fun liveLeg(leg: Leg): LiveLeg {
     val start = leg.fromPlace?.position ?: leg.path.firstOrNull()
     val end = leg.toPlace?.position ?: leg.path.lastOrNull()
     // Trips of the backends with a tag (VBB HAFAS "vbb~", public-transport-enabler "pte~") are
-    // unknown to the live page, which asks BVG REST or Transitous: such a leg goes without live data.
+    // unknown to the live page, which asks BVG REST or Transitous: such a leg goes without its trip.
+    // rv96: from a stop with a VBB number the page looks for its trip at the BVG by stop, minute
+    // and line (findableRide in web/shared/core.js, as the route page; see pageFindsTrip).
     val trip = leg.tripId?.takeIf { !leg.walking && Backend.entries.none { b -> b.tag.isNotEmpty() && it.startsWith(b.tag) } }
     return LiveLeg(
         provider = trip?.let { if (it.startsWith(TRANSITOUS_PREFIX)) "tr" else "bvg" },
@@ -312,25 +330,39 @@ const val DEFAULT_SITE_ADDRESS = "https://nextstop.bapo.me"
 // The folders of the two pages on the site (web/live, web/route) and the link format they read.
 private const val LIVE_PAGE = "live"
 private const val ROUTE_PAGE = "route"
-// v1: base64url JSON (still read by the pages); v2: the JSON raw-deflated, then base64url.
-private const val LINK_VERSION = 2
+// v1: base64url JSON; v2: the JSON raw-deflated, then base64url (both still read by the pages);
+// v3: the JSON without keys (liveLinkCompactJson), raw-deflated with [LINK_DICTIONARY];
+// v4, route links only: the much shorter JSON of [routeLinkJson], raw-deflated with [LINK_DICTIONARY_4].
+private const val LIVE_LINK_VERSION = 3
+internal const val ROUTE_LINK_VERSION = 4
 
 /** The address of the web pages for the [setting] as typed: the setting, or [DEFAULT_SITE_ADDRESS] when it is blank. */
 internal fun siteAddress(setting: String): String = setting.trim().ifEmpty { DEFAULT_SITE_ADDRESS }
 
 /**
  * The link to [page] ("live" or "route") of the site at [base] with [json] in its fragment, in the
- * form the pages read (readFragment in web/live/app.js, readRoute in web/route/app.js):
- * `<site>/<page>/#v=2&l=<language>&d=<base64url of the raw-deflated JSON>`, without "l" when
- * [language] is no language code. Null when [base] is no web address.
+ * form the pages read (readLinkFragment in web/shared/core.js): `<site>/<page>/#<version><language><data>`,
+ * the [version] 3 (live links) or 4 (route links), the language "d" (German), "e" (English) or "0"
+ * (another or none), the data the base64url of [json] raw-deflated with the dictionary of the
+ * version ([LINK_DICTIONARY], [LINK_DICTIONARY_4]). As short as it can be: a link of more than
+ * about 1000 characters is folded away behind "Mehr lesen" in WhatsApp. Null when [base] is no web address.
  */
-internal fun siteLink(base: String, page: String, json: String, language: String? = null): String? {
+internal fun siteLink(
+    base: String,
+    page: String,
+    json: String,
+    language: String? = null,
+    version: Int = if (page == ROUTE_PAGE) ROUTE_LINK_VERSION else LIVE_LINK_VERSION,
+): String? {
     val root = liveBase(base) ?: return null
-    val lang = language?.lowercase()?.takeIf { it.matches(LANGUAGE_CODE) }
-    return "$root/$page/#v=$LINK_VERSION" + (lang?.let { "&l=$it" } ?: "") + "&d=" + base64Url(deflateRaw(json))
+    val lang = when (language?.lowercase()) {
+        "de" -> 'd'
+        "en" -> 'e'
+        else -> '0'
+    }
+    val dictionary = if (version >= 4) LINK_DICTIONARY_4 else LINK_DICTIONARY
+    return "$root/$page/#$version$lang" + base64Url(deflateRaw(json, dictionary))
 }
-
-private val LANGUAGE_CODE = Regex("[a-z]{2,3}")
 
 /** The address of the web pages as typed, made a plain https root without a trailing "/live" or "/route". */
 internal fun liveBase(base: String): String? {
@@ -348,8 +380,10 @@ internal fun liveBase(base: String): String? {
  * The route link of [journey] to [destination] on the route page at [base] (the address from
  * the settings): the connection step by step for someone else to travel, with platforms, stop
  * positions, the station exits and entrances of the walks, where to board, and the ways of the
- * legs. Null when [base] is no web address. Carries no name; the start is in it as the journey
- * has it (which is the current position when the search started there, as in the live link).
+ * walks (and of rides the page cannot ask for, coarse where it can find their trip at the BVG,
+ * see [pageFindsTrip]; it asks for the others itself). Null when [base]
+ * is no web address. Carries no name; the start is in it as the journey has it (which is the
+ * current position when the search started there, as in the live link), to about 10 m.
  */
 fun routeLink(context: Context, base: String, journey: Journey, destination: String, now: OffsetDateTime): String? {
     val root = liveBase(base) ?: return null
@@ -424,7 +458,16 @@ private fun routeLeg(leg: Leg, board: Pair<String, Boolean>?): RouteLeg {
         board = board?.first,
         boardEstimated = board?.second ?: false,
         cancelled = !walk && leg.cancelled,
-        shape = routeShape(leg.path, if (walk) WALK_SHAPE_TOLERANCE_M else RIDE_SHAPE_TOLERANCE_M),
+        // The way of a ride with a trip is left out: the page asks for the trip anyway and draws its way.
+        // A ride the page can find at the BVG by its stop gets a coarse way only, for the time
+        // until then (or a page that cannot); others keep theirs.
+        shape = when {
+            walk -> routeShape(leg.path, WALK_SHAPE_TOLERANCE_M, WALK_SHAPE_MAX_POINTS)
+            trip != null -> null
+            pageFindsTrip(line = leg.line ?: leg.product, fromId = leg.fromPlace?.id) ->
+                routeShape(leg.path, FOUND_RIDE_SHAPE_TOLERANCE_M, FOUND_RIDE_SHAPE_MAX_POINTS)
+            else -> routeShape(leg.path, RIDE_SHAPE_TOLERANCE_M)
+        },
     )
 }
 
@@ -432,7 +475,7 @@ private fun routeLeg(leg: Leg, board: Pair<String, Boolean>?): RouteLeg {
 internal fun shareRouteLink(context: Context, url: String, destination: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.route_link_text, destination, url))
+        .putExtra(Intent.EXTRA_TEXT, linkShareText(null, context.getString(R.string.route_link_text, destination), url))
     try {
         context.startActivity(Intent.createChooser(send, context.getString(R.string.share_chooser)))
     } catch (e: ActivityNotFoundException) {
@@ -476,13 +519,14 @@ internal data class LiveLeg(
 )
 
 /**
- * The journey as compact JSON for the fragment of the live link (format v2, read by expandLive in
- * web/live/app.js, which documents the keys; encodeLive there writes exactly the same JSON):
- * {n, b, c, s:[[name,id,lat,lon]], r:[{f,t,d,a,dd,ad,p,i,l,r,w}], o, e, z:[name,lat,lon], k}.
- * Times are seconds after the first departure [b], each stop is written once, positions have 4
- * decimals, and a walk between two legs is only its two times on the leg after it ([w]; [e] for
- * the walk to the destination). The start of a first walk is never written: it starts at the
- * stop it leads to, named [origin] when given.
+ * The journey as compact JSON for the fragment of the live link (format v3, read by expandLive3
+ * in web/live/app.js, which documents it; encodeLive3 there writes exactly the same JSON): an
+ * array without keys, [n, b, c, s, r, o, e, z, k], with 0 for what is not there and nothing at
+ * the end of an array that is not there. Times are whole minutes, each after the time written
+ * before it; each stop is written once, its position in steps of 1e-4 degrees (about 10 m) after
+ * the stop written before it; and a walk between two legs is only its two times on the leg after
+ * it ([e] for the walk to the destination). The start of a first walk is never written: it starts
+ * at the stop it leads to, named [origin] when given.
  */
 internal fun liveLinkCompactJson(
     name: String?,
@@ -492,26 +536,14 @@ internal fun liveLinkCompactJson(
     origin: String? = null,
     destinationKind: String? = null,
 ): String {
-    val base = legs.first().from.time ?: created
-    fun at(place: LivePlace): String = ((place.time ?: base) - base).toString()
-    fun position(value: Double?): String? = value?.takeIf { it.isFinite() }?.let { jsonNumber(it, 4) }
-    val stops = mutableListOf<String>()
-    val keys = HashMap<String, Int>()
+    val base = epochMinute(legs.first().from.time ?: created)
+    val clock = LinkClock(base)
+    val stops = LinkStops(LIVE_GRID)
     fun stopIndex(place: LivePlace): String {
         val id = place.id?.takeIf { it.isNotEmpty() }
-        val lat = position(place.latitude)
-        val lon = position(place.longitude)
-        val where = if (lat != null && lon != null) "$lat,$lon" else ""
-        val key = if (id != null) "i:$id|${place.name}" else "n:${place.name}|$where"
-        keys[key]?.let { return it.toString() }
-        val entry = mutableListOf(jsonString(place.name))
-        when {
-            lat != null && lon != null -> entry += listOf(id?.let { jsonString(it) } ?: "null", lat, lon)
-            id != null -> entry += jsonString(id)
-        }
-        stops += entry.joinToString(",", "[", "]")
-        keys[key] = stops.size - 1
-        return (stops.size - 1).toString()
+        val at = gridPosition(place.latitude, place.longitude, LIVE_GRID)
+        val key = if (id != null) "i:$id|${place.name}" else "n:${place.name}|${at?.let { "${it.first},${it.second}" } ?: ""}"
+        return stops.add(key, place.name, id, place.latitude, place.longitude).toString()
     }
     // The same stop: the same id where both have one, else the same name.
     fun same(a: LivePlace, b: LivePlace): Boolean =
@@ -525,49 +557,48 @@ internal fun liveLinkCompactJson(
         if (leg.walk) {
             val linksFrom = i == 0 || (prev != null && !prev.walk && same(prev.to, leg.from))
             if (next != null && !next.walk && linksFrom && same(leg.to, next.from)) {
-                walkBefore = "[${at(leg.from)},${at(leg.to)}]"
+                walkBefore = "[${clock.next(leg.from.time)},${clock.next(leg.to.time)}]"
             } else if (next == null && prev != null && !prev.walk && same(prev.to, leg.from)) {
-                end = "[${at(leg.from)},${at(leg.to)}]"
+                end = "[${clock.next(leg.from.time)},${clock.next(leg.to.time)}]"
             } else {
-                rides += jsonObject(
-                    "k" to "1",
-                    // The start of the trip is never in the link: a first walk starts where it leads.
-                    "f" to stopIndex(if (i == 0) leg.to else leg.from),
-                    "t" to stopIndex(leg.to),
-                    "d" to at(leg.from),
-                    "a" to at(leg.to),
-                )
+                // The start of the trip is never in the link: a first walk starts where it leads.
+                val from = stopIndex(if (i == 0) leg.to else leg.from)
+                val to = stopIndex(leg.to)
+                rides += linkArray(listOf(from, to, clock.next(leg.from.time), clock.next(leg.to.time), "-1"))
             }
             return@forEachIndexed
         }
-        rides += jsonObject(
-            "f" to stopIndex(leg.from),
-            "t" to stopIndex(leg.to),
-            "d" to at(leg.from),
-            "a" to at(leg.to),
-            "dd" to leg.from.delayMinutes.takeIf { it != 0L }?.toString(),
-            "ad" to leg.to.delayMinutes.takeIf { it != 0L }?.toString(),
-            "p" to leg.provider?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-            "i" to leg.trip?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-            "l" to leg.line?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-            "r" to leg.direction?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-            "w" to walkBefore,
+        val from = stopIndex(leg.from)
+        val to = stopIndex(leg.to)
+        rides += linkArray(
+            listOf(
+                from,
+                to,
+                clock.next(leg.from.time),
+                clock.next(leg.to.time),
+                providerCode(leg.provider),
+                linkText(leg.trip),
+                linkText(leg.line),
+                linkText(leg.direction),
+                leg.from.delayMinutes.toString(),
+                leg.to.delayMinutes.toString(),
+                walkBefore ?: "0",
+            ),
         )
         walkBefore = null
     }
-    val destLat = position(destination.latitude)
-    val destLon = position(destination.longitude)
-    val z = listOf(jsonString(destination.name)) + if (destLat != null && destLon != null) listOf(destLat, destLon) else emptyList()
-    return jsonObject(
-        "n" to name?.trim()?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-        "b" to base.toString(),
-        "c" to (created - base).toString(),
-        "s" to stops.joinToString(",", "[", "]"),
-        "r" to rides.joinToString(",", "[", "]"),
-        "o" to origin?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-        "e" to end,
-        "z" to z.joinToString(",", "[", "]"),
-        "k" to destinationKind?.takeIf { it == "h" || it == "w" }?.let { jsonString(it) },
+    return linkArray(
+        listOf(
+            linkText(name?.trim()),
+            base.toString(),
+            (epochMinute(created) - base).toString(),
+            stops.entries.joinToString(",", "[", "]"),
+            rides.joinToString(",", "[", "]"),
+            linkText(origin),
+            end ?: "0",
+            stops.destination(destination.name, destination.latitude, destination.longitude),
+            destinationKind?.takeIf { it == "h" || it == "w" }?.let { jsonString(it) } ?: "0",
+        ),
     )
 }
 
@@ -595,7 +626,9 @@ internal data class RoutePlace(
  * A leg of the route link: a ride with [provider] "bvg" or "tr" and its [trip], or a walk with
  * its [meters]. [stopCount] counts the stops in between, [board] says where to board for the
  * change after it ("f" front, "m" middle, "r" rear; [boardEstimated] when guessed from the map),
- * [shape] is its way as an encoded polyline (precision 5), null when it is a straight line.
+ * [shape] is its way as an encoded polyline (precision 5): for v4 ([routeShape]) only the points
+ * between its two ends, which the page draws from [from] to [to]; for v3 the whole way. Null when
+ * it is a straight line or the page draws it from the trip.
  */
 internal data class RouteLeg(
     val provider: String?,
@@ -617,10 +650,18 @@ internal data class RouteLeg(
 )
 
 /**
- * The connection as compact JSON for the fragment of the route link (format v1, read by
- * web/route/app.js, the same key order as its encodeRoute):
- * {legs:[{p, trip, line, prod, dir, from:{name,id,lat,lon,dep,dd,pl,pos,exit,entr}, to:{…,arr,ad,…},
- * walk, bike, m, n, b, be, x, poly}], dest:{name,lat,lon}, t}. No name of the person who shares it.
+ * The connection as compact JSON for the fragment of the route link (format v4, read by
+ * expandRoute4 in web/route/app.js, which documents it; encodeRoute4 there writes exactly the
+ * same JSON): an array without keys, [b, c, s, l, z], packed as the live link
+ * ([liveLinkCompactJson]) with positions in steps of 1e-4 degrees. A ride is
+ * [f, t, d, a, p, trip, line, prod, dir, poly, dd, ad, plFrom, plTo, n + 1, b, flags, posFrom, posTo]
+ * (flags: 1 the boarding place is estimated, 2 cancelled), a walk [f, t, d, a, -1 (-2 by bike), m,
+ * poly, exit, entr, posTo]; a way [poly] holds the points between its two stops ([routeShape]),
+ * the first after the position of its stop [f] ([rebasePolyline], in steps of 1e-5 degrees). [z]
+ * is left out when the destination is where the last leg ends, by the same name. No name of the
+ * person who shares it. [version] 3 writes the format before (positions in steps of 1e-5
+ * degrees, always a destination), which the page still reads; only the tests write it, and its
+ * ways must then be given whole (as v3 had them), not as [routeShape] makes them for v4.
  */
 internal fun routeLinkJson(
     legs: List<RouteLeg>,
@@ -628,48 +669,81 @@ internal fun routeLinkJson(
     latitude: Double?,
     longitude: Double?,
     created: Long,
+    version: Int = ROUTE_LINK_VERSION,
 ): String {
-    fun text(value: String?) = value?.trim()?.takeIf { it.isNotEmpty() }?.let { jsonString(it) }
-    fun place(place: RoutePlace, timeKey: String, delayKey: String): String = jsonObject(
-        "name" to jsonString(place.name),
-        "id" to text(place.id),
-        "lat" to place.latitude?.takeIf { it.isFinite() }?.let { jsonNumber(it) },
-        "lon" to place.longitude?.takeIf { it.isFinite() }?.let { jsonNumber(it) },
-        timeKey to place.time?.toString(),
-        delayKey to place.delayMinutes.takeIf { it != 0L }?.toString(),
-        "pl" to text(place.platform),
-        "pos" to text(place.spot),
-        "exit" to text(place.exit),
-        "entr" to text(place.entrance),
-    )
-    val legList = legs.joinToString(",", "[", "]") { leg ->
-        jsonObject(
-            "p" to leg.provider?.let { jsonString(it) },
-            "trip" to leg.trip?.let { jsonString(it) },
-            "line" to text(leg.line),
-            "prod" to text(leg.product),
-            "dir" to text(leg.direction),
-            "from" to place(leg.from, "dep", "dd"),
-            "to" to place(leg.to, "arr", "ad"),
-            "walk" to if (leg.walk) "true" else null,
-            "bike" to if (leg.walk && leg.bike) "true" else null,
-            "m" to leg.meters?.takeIf { it > 0 }?.toString(),
-            "n" to leg.stopCount?.takeIf { it >= 0 }?.toString(),
-            "b" to leg.board?.takeIf { it == "f" || it == "m" || it == "r" }?.let { jsonString(it) },
-            "be" to if (leg.board != null && leg.boardEstimated) "true" else null,
-            "x" to if (leg.cancelled) "true" else null,
-            "poly" to leg.shape?.takeIf { it.isNotEmpty() }?.let { jsonString(it) },
-        )
+    val grid = if (version >= 4) LIVE_GRID else ROUTE_GRID
+    // The steps of a way (1e-5 degrees) in one step of the stop positions.
+    val shapeSteps = Math.round(ROUTE_GRID / grid)
+    val base = epochMinute(legs.firstOrNull()?.from?.time ?: created)
+    val clock = LinkClock(base)
+    val stops = LinkStops(grid)
+    // Only the very same place is written once: the same name, id and position.
+    fun stopIndex(place: RoutePlace): String {
+        val id = place.id?.trim()?.takeIf { it.isNotEmpty() }
+        val at = gridPosition(place.latitude, place.longitude, grid)
+        val key = "$id|${place.name}|${at?.let { "${it.first},${it.second}" } ?: ""}"
+        return stops.add(key, place.name, id, place.latitude, place.longitude).toString()
     }
-    return jsonObject(
-        "legs" to legList,
-        "dest" to jsonObject(
-            "name" to jsonString(destination),
-            "lat" to latitude?.takeIf { it.isFinite() }?.let { jsonNumber(it) },
-            "lon" to longitude?.takeIf { it.isFinite() }?.let { jsonNumber(it) },
-        ),
-        "t" to created.toString(),
+    val legList = legs.map { leg ->
+        val from = stopIndex(leg.from)
+        val to = stopIndex(leg.to)
+        val dep = clock.next(leg.from.time)
+        val arr = clock.next(leg.to.time)
+        // A way starts after the stop it leaves from: its first point is a few metres from it.
+        val shape = linkText(
+            leg.shape?.let {
+                stops.positionOf(from.toInt())?.let { at -> rebasePolyline(it.trim(), -at.first * shapeSteps, -at.second * shapeSteps) } ?: it
+            },
+        )
+        if (leg.walk) {
+            linkArray(
+                listOf(
+                    from, to, dep, arr, if (leg.bike) "-2" else "-1",
+                    leg.meters?.takeIf { it > 0 }?.toString() ?: "0",
+                    shape,
+                    linkText(leg.from.exit),
+                    linkText(leg.to.entrance),
+                    linkText(leg.to.spot),
+                ),
+            )
+        } else {
+            val board = leg.board?.takeIf { it == "f" || it == "m" || it == "r" }
+            val flags = (if (board != null && leg.boardEstimated) 1 else 0) + (if (leg.cancelled) 2 else 0)
+            linkArray(
+                listOf(
+                    from, to, dep, arr,
+                    providerCode(leg.provider),
+                    linkText(leg.trip),
+                    linkText(leg.line),
+                    linkText(leg.product),
+                    linkText(leg.direction),
+                    shape,
+                    leg.from.delayMinutes.toString(),
+                    leg.to.delayMinutes.toString(),
+                    linkText(leg.from.platform),
+                    linkText(leg.to.platform),
+                    leg.stopCount?.takeIf { it >= 0 }?.let { (it + 1).toString() } ?: "0",
+                    board?.let { jsonString(it) } ?: "0",
+                    flags.toString(),
+                    linkText(leg.from.spot),
+                    linkText(leg.to.spot),
+                ),
+            )
+        }
+    }
+    val head = listOf(
+        base.toString(),
+        (epochMinute(created) - base).toString(),
+        stops.entries.joinToString(",", "[", "]"),
+        legList.joinToString(",", "[", "]"),
     )
+    if (version < 4) return (head + stops.destination(destination, latitude, longitude)).joinToString(",", "[", "]")
+    // No destination when it is the end of the last leg, by its name.
+    val end = legs.lastOrNull()?.to
+    val at = gridPosition(latitude, longitude, grid)
+    val endAt = end?.let { gridPosition(it.latitude, it.longitude, grid) }
+    val atEnd = end != null && destination == end.name && at == endAt
+    return linkArray(head + (if (atEnd) "0" else stops.destination(destination, latitude, longitude)))
 }
 
 /** [points] (latitude, longitude) as a Google encoded polyline with [precision] decimals (decodePolyline in web/shared/core.js). */
@@ -740,29 +814,61 @@ internal fun simplifyPath(points: List<Pair<Double, Double>>, toleranceMeters: D
 }
 
 // How closely the shared ways follow those of the app, in metres: fewer points, a shorter link.
-// A ride keeps its curves round (a curve of 300 m radius bends by about 23 degrees per point at
-// most); 25 m made the lines angular next to other apps.
-internal const val WALK_SHAPE_TOLERANCE_M = 4.0
+// A walk within 6 m stays on its pavement on the map (4 m until v3). A ride keeps its curves round
+// (a curve of 300 m radius bends by about 23 degrees per point at most); 25 m made the lines
+// angular next to other apps. Only rides the page cannot ask for have a way in the link.
+internal const val WALK_SHAPE_TOLERANCE_M = 6.0
 internal const val RIDE_SHAPE_TOLERANCE_M = 6.0
+
+// A ride without a trip from a stop with a VBB number: the route page looks for its trip at the
+// BVG by stop, minute and line (findableRide in web/route/app.js) and then draws the trip's own
+// way, so the link needs only a rough one, for the moment until then and for a page that cannot
+// (no answer, an older page). 100 m stays on the right side of the city on the whole-route map
+// and makes a link with such rides about as long as one with trips (LinkLengthTest).
+internal const val FOUND_RIDE_SHAPE_TOLERANCE_M = 100.0
+internal const val FOUND_RIDE_SHAPE_MAX_POINTS = 24
+
+private val VBB_STOP_NUMBER = Regex("9\\d{8}")
+
+/**
+ * Whether the route page can find the trip of a ride without one (a trip of a tagged backend,
+ * "vbb~" or "pte~"): it leaves from a stop with a VBB number ([fromId], as the link writes it),
+ * which the BVG knows by the same number, and has a [line] to match. As findableRide in
+ * web/route/app.js.
+ */
+internal fun pageFindsTrip(line: String?, fromId: String?): Boolean =
+    !line.isNullOrBlank() && fromId != null && VBB_STOP_NUMBER.matches(fromId)
 
 // Points of one way at most; beyond it the tolerance grows in small steps. Some 2 kB for a long ride.
 internal const val ROUTE_SHAPE_MAX_POINTS = 300
+// Points of a walk at most: a long walk stays a few hundred characters.
+internal const val WALK_SHAPE_MAX_POINTS = 80
 
 /**
- * The way of a leg for the route link: simplified to [toleranceMeters] (more if it still has more
- * than [maxPoints] points) and encoded; null for a straight line or no way, which the page draws
- * between the two ends itself.
+ * The way of a leg for the route link v4: simplified to [toleranceMeters] (more if it still has
+ * more than [maxPoints] points), then only the points between its two ends, encoded (the page
+ * draws it from the stop where it starts through them to the stop where it ends); null for a
+ * straight line or no way.
  */
 internal fun routeShape(points: List<Pair<Double, Double>>, toleranceMeters: Double, maxPoints: Int = ROUTE_SHAPE_MAX_POINTS): String? {
+    val simple = simplifiedWay(points, toleranceMeters, maxPoints) ?: return null
+    return encodePolyline(simple.subList(1, simple.size - 1))
+}
+
+/**
+ * [points] simplified to [toleranceMeters], more while they still have more than [maxPoints]
+ * points; null when fewer than three are left (a straight line).
+ */
+internal fun simplifiedWay(points: List<Pair<Double, Double>>, toleranceMeters: Double, maxPoints: Int = ROUTE_SHAPE_MAX_POINTS): List<Pair<Double, Double>>? {
     val clean = points.filter { it.first.isFinite() && it.second.isFinite() && Math.abs(it.first) <= 90 && Math.abs(it.second) <= 180 }
     if (clean.size < 3) return null
     var tolerance = toleranceMeters
     var simple = simplifyPath(clean, tolerance)
-    while (simple.size > maxPoints && tolerance < 5000) {
+    while (simple.size > Math.max(3, maxPoints) && tolerance < 5000) {
         tolerance *= 1.5
         simple = simplifyPath(clean, tolerance)
     }
-    return if (simple.size < 3) null else encodePolyline(simple)
+    return if (simple.size < 3) null else simple
 }
 
 /** UTF-8 [text] as base64url without padding, safe in a URL fragment. */
@@ -772,12 +878,14 @@ internal fun base64Url(text: String): String = base64Url(text.toByteArray(Charse
 internal fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 
 /**
- * UTF-8 [text] as raw deflate data (RFC 1951, no zlib header), as the pages unpack it with
- * DecompressionStream("deflate-raw"). A JSON of some 4 kB shrinks to about a quarter.
+ * UTF-8 [text] as raw deflate data (RFC 1951, no zlib header), with the preset [dictionary] when
+ * given (as readLinkFragment in web/shared/core.js unpacks it: DecompressionStream("deflate-raw")
+ * after a stored block of the dictionary). A JSON of some 4 kB shrinks to about a quarter.
  */
-internal fun deflateRaw(text: String): ByteArray {
+internal fun deflateRaw(text: String, dictionary: String? = null): ByteArray {
     val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
     try {
+        dictionary?.let { deflater.setDictionary(it.toByteArray(Charsets.UTF_8)) }
         deflater.setInput(text.toByteArray(Charsets.UTF_8))
         deflater.finish()
         val out = ByteArrayOutputStream()
@@ -792,12 +900,169 @@ internal fun deflateRaw(text: String): ByteArray {
     }
 }
 
-private fun jsonObject(vararg entries: Pair<String, String?>): String =
-    entries.filter { it.second != null }.joinToString(",", "{", "}") { (key, value) -> jsonString(key) + ":" + value }
+/* ---------- Packing of v3 links ---------- */
 
-/** A coordinate rounded to [decimals] (5: about a metre, 4: about 10 m), without trailing zeros. */
-private fun jsonNumber(value: Double, decimals: Int = 5): String =
-    BigDecimal.valueOf(value).setScale(decimals, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+// The grids of the positions in v3 and v4 links: 1e-4 degrees (about 10 m) in the live link and
+// the route link v4, 1e-5 (about 1 m) in the route link v3 and in the ways.
+private const val LIVE_GRID = 1e4
+private const val ROUTE_GRID = 1e5
+
+private fun epochMinute(seconds: Long): Long = Math.floorDiv(seconds, 60L)
+
+/** [latitude] and [longitude] in whole steps of 1/[grid] degree; null without a usable position. */
+private fun gridPosition(latitude: Double?, longitude: Double?, grid: Double): Pair<Long, Long>? =
+    if (latitude == null || longitude == null || !latitude.isFinite() || !longitude.isFinite()) {
+        null
+    } else {
+        Math.round(latitude * grid) to Math.round(longitude * grid)
+    }
+
+/** The times of a v3 link: whole minutes, each after the one written before it, the first after [base]. */
+private class LinkClock(private val base: Long) {
+    private var last = 0L
+
+    fun next(epochSeconds: Long?): String {
+        val time = (epochSeconds?.let(::epochMinute) ?: base) - base
+        val step = time - last
+        last = time
+        return step.toString()
+    }
+}
+
+/**
+ * The stops of a v3 link, each once as [name, id or 0, lat, lon] (positions in steps of 1/[grid]
+ * degree after the stop written before it), [name, id] or [name] without a position.
+ */
+private class LinkStops(private val grid: Double) {
+    val entries = mutableListOf<String>()
+    private val positions = mutableListOf<Pair<Long, Long>?>()
+    private val indexes = HashMap<String, Int>()
+    private var lastLat = 0L
+    private var lastLon = 0L
+
+    fun add(key: String, name: String, id: String?, latitude: Double?, longitude: Double?): Int {
+        indexes[key]?.let { return it }
+        val at = gridPosition(latitude, longitude, grid)
+        val entry = mutableListOf(jsonString(name))
+        if (at != null) {
+            entry += listOf(id?.let { jsonString(it) } ?: "0", (at.first - lastLat).toString(), (at.second - lastLon).toString())
+            lastLat = at.first
+            lastLon = at.second
+        } else if (id != null) {
+            entry += jsonString(id)
+        }
+        entries += entry.joinToString(",", "[", "]")
+        positions += at
+        indexes[key] = entries.size - 1
+        return entries.size - 1
+    }
+
+    /** The position of the stop at [index] in steps of the grid; null without one. */
+    fun positionOf(index: Int): Pair<Long, Long>? = positions.getOrNull(index)
+
+    /** The destination after all stops: [name, lat, lon] with its position after the last stop, or [name]. */
+    fun destination(name: String, latitude: Double?, longitude: Double?): String {
+        val at = gridPosition(latitude, longitude, grid) ?: return "[${jsonString(name)}]"
+        return "[${jsonString(name)},${at.first - lastLat},${at.second - lastLon}]"
+    }
+}
+
+/**
+ * The encoded polyline [shape] with its first point moved by [latitude] and [longitude] steps (of
+ * its precision); the rest stays, as each point after the first is written after the one before
+ * it. rebasePolyline in web/shared/core.js moves it back. [shape] as it is when it cannot be read.
+ */
+internal fun rebasePolyline(shape: String, latitude: Long, longitude: Long): String {
+    var index = 0
+    fun next(): Long? {
+        var result = 0L
+        var shift = 0
+        while (true) {
+            if (index >= shape.length || shift > 30) return null
+            val b = shape[index++].code - 63
+            if (b < 0 || b > 63) return null
+            result = result or ((b and 0x1f).toLong() shl shift)
+            shift += 5
+            if (b < 0x20) break
+        }
+        return if (result and 1L != 0L) (result shr 1).inv() else result shr 1
+    }
+    val lat = next() ?: return shape
+    val lon = next() ?: return shape
+    return encodePolylineSteps(lat + latitude, lon + longitude) + shape.substring(index)
+}
+
+/** Whole steps as the values of an encoded polyline, one after the other. */
+private fun encodePolylineSteps(vararg values: Long): String {
+    val out = StringBuilder()
+    for (value in values) {
+        var v = if (value < 0) (value shl 1).inv() else value shl 1
+        while (v >= 0x20) {
+            out.append(((0x20L or (v and 0x1f)) + 63).toInt().toChar())
+            v = v shr 5
+        }
+        out.append((v + 63).toInt().toChar())
+    }
+    return out.toString()
+}
+
+/** "bvg" 1, "tr" 2, else 0. */
+private fun providerCode(provider: String?): String = when (provider) {
+    "bvg" -> "1"
+    "tr" -> "2"
+    else -> "0"
+}
+
+/** A text of a v3 link: trimmed and quoted, "0" when empty. */
+private fun linkText(value: String?): String = value?.trim()?.takeIf { it.isNotEmpty() }?.let { jsonString(it) } ?: "0"
+
+/** A JSON array of the [items] (JSON values) without the zeros at its end: they are what is not there. */
+private fun linkArray(items: List<String>): String {
+    var size = items.size
+    while (size > 0 && items[size - 1] == "0") size--
+    return items.subList(0, size).joinToString(",", "[", "]")
+}
+
+/**
+ * The preset dictionary of the deflate data of v3 links (LINK_DICTIONARY in web/shared/core.js,
+ * byte for byte): words that links often have, so that even their first use costs a few bits.
+ * The most common come last, nearest to the data. Changing it breaks every link made before: a
+ * new dictionary needs a new format version.
+ */
+internal val LINK_DICTIONARY: String = listOf(
+    // HAFAS trip ids of the long form
+    "#VN#1#ST#", "#PI#0#ZI#", "#TA#0#DA#", "#1S#", "#1T#", "#LS#", "#LT#", "#PU#86#RT#1#CA#", "#ZE#", "#ZB#", "#PC#",
+    "#FR#", "#FT#", "#TO#", "#TT#",
+    // trains and towns
+    "ICE ", "IC ", "EC ", "FLX ", "FEX", "RB", "RE", "Hamburg", "München", "Leipzig", "Dresden", "Hannover",
+    "Frankfurt (Main)", "Köln", "Cottbus", "Frankfurt (Oder)", "Potsdam", "Brandenburg", "Oranienburg", "Bernau",
+    "Erkner", "Königs Wusterhausen", "Strausberg", "Hennigsdorf", "Teltow", "Blankenfelde", "Ahrensfelde",
+    "Wartenberg", "Spandau", "Wannsee", "Pankow", "Rudow", "Wittenau", "Krumme Lanke", "Ruhleben", "Hönow",
+    // stations and words of stop names
+    "Hermannstr.", "Osloer Str.", "Warschauer Str.", "Flughafen BER", "Gesundbrunnen", "Südkreuz", "Ostkreuz",
+    "Westkreuz", "Ostbahnhof", "Zoologischer Garten", "Alexanderplatz", "Friedrichstr.", "Hauptbahnhof", "Bahnhof",
+    "Rathaus ", "Kirche", "Chaussee", "Ring", "Nord", "Süd", "Ost", "West", "Stadt", "Mitte", "Center", "Schule",
+    "Park", "Weg", "Allee", "allee", "damm", "brücke", "berg", "dorf", "felde", "Hbf", "(tief)", "Platz", "platz",
+    "straße", "Str.", "str. ", ", 1", "Berlin", "Bus ", "Tram ", "M1",
+    // products, platforms and exits of the route link
+    "express", "regional", "ferry", "coach", "tram", "bus", "subway", "suburban", "Gleis ", "Pos. ",
+    // Transitous ids
+    "de-DELFI_de:12", "_de-DELFI_", "de-DELFI_de:11000:900", "::1", "::2",
+    // BVG HAFAS trip ids
+    "|86|", "\"1|",
+    // the frame of the JSON
+    "]],[[", "\"],[\"", ",-1,", ",0,\"", "\",\"", "\",0,", "[[\"", "\",", ",[0,", "S+U ", "U ", "S ",
+).joinToString("")
+
+/**
+ * The preset dictionary of v4 route links (LINK_DICTIONARY_4 in web/shared/core.js, byte for
+ * byte): [LINK_DICTIONARY] and after it the frames of rides that route links write most, picked
+ * one by one for the shortest links of the sample connections in web/test/fixtures/route-samples.json.
+ * It can never change either: a new dictionary needs a new format version.
+ */
+internal val LINK_DICTIONARY_4: String = LINK_DICTIONARY + listOf(
+    ",\"tram\",\"", ",\"bus\",\"", ",\"suburban\",\"S ", ",\"subway\",\"U ", "\",0,0,0,", ",\"regional\",\"",
+).joinToString("")
 
 private fun jsonString(value: String): String {
     val out = StringBuilder("\"")

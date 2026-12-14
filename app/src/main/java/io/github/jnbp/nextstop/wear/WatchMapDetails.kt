@@ -21,6 +21,7 @@ import io.github.jnbp.nextstop.ui.detailMinZoom
 import io.github.jnbp.nextstop.ui.drawEntranceSign
 import io.github.jnbp.nextstop.ui.drawLiftSign
 import io.github.jnbp.nextstop.ui.drawPositionPin
+import io.github.jnbp.nextstop.ui.mapOsmLines
 import io.github.jnbp.nextstop.ui.mergeNearSymbols
 
 /*
@@ -77,7 +78,7 @@ internal object WatchMapDetails {
             val at = pixel(position.position)
             if (!inView(at)) continue
             if (zoom >= POSITION_PILL_ZOOM && position.pos != null) {
-                val lines = if (zoom >= POSITION_LINES_ZOOM) position.lines else emptyList()
+                val lines = if (zoom >= POSITION_LINES_ZOOM) mapOsmLines(position.lines) else emptyList()
                 drawPositionPin(canvas, at.first, at.second, PositionPin(position.position, position.pos, lines, POSITION_GROUND), density * 0.85f)
             } else {
                 dot(canvas, at, density)

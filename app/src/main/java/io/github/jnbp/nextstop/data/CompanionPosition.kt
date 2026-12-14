@@ -79,7 +79,44 @@ data class PositionFix(
      * saying otherwise (see [boardedByTimes]). On board ([FixKind.OnRide]) as its live times go.
      */
     val byTimes: Boolean = false,
-)
+    /**
+     * Speed alone is thin evidence (a position that jumps in a station hall comes with a speed):
+     * [speedCount] fixes in a row so far, each accurate and fast, that speak for being on board
+     * the ride [speedLeg] at or before its boarding stop (see [SPEED_FIXES]). -1 / 0 for none.
+     */
+    val speedLeg: Int = -1,
+    val speedCount: Int = 0,
+    /**
+     * The ride the traveller stood at the boarding stop of ([FixKind.AtBoarding]), kept over
+     * fixes off every way since: whoever waited there did not board it at an earlier stop. -1 for none.
+     */
+    val waitedLeg: Int = -1,
+    /**
+     * The ride on board off its planned way (see RideDiversion): watched while it lasts, and
+     * [diverted] once the vehicle is taken to be on a diversion. Null on the way.
+     */
+    val diversion: DiversionState? = null,
+    /**
+     * rv81: the ride the times have under way (left at least [NOT_ON_GRACE_SECONDS] ago) that an
+     * accurate fix off its way says the traveller is not on (walking to its station, say), kept
+     * over fixes until one places them on it, at its stop or later. -1 for none.
+     */
+    val notOnLeg: Int = -1,
+    /** rv81: an accurate, fresh fix off the ways of every ride (kind [FixKind.Off]): the traveller is somewhere else. */
+    val offWays: Boolean = false,
+    /** rv81: such fixes in a row while the ride [offLeg] is under way by its times (see [NOT_ON_FIXES]). */
+    val offLeg: Int = -1,
+    val offCount: Int = 0,
+    /** rv81: not a position but the traveller's own word (see TripProgressPin); null for a real fix. */
+    val pinned: ProgressKind? = null,
+    /** rv81: counts up when the traveller's word changes, so the screens that collect the fix compose anew; means nothing else. */
+    val pinStamp: Int = 0,
+    /** rv81: on board ([FixKind.OnRide]) by the times alone: near the ride's way, not moving with it, not seen on it before. */
+    val timesOnly: Boolean = false,
+) {
+    /** On board a ride that left its planned way (a diversion): its times are uncertain. */
+    val diverted: Boolean get() = diversion?.diverted == true && legIndex == diversion.legIndex
+}
 
 /**
  * The latest position of the device on the followed trip, for every place that shows its next
@@ -99,6 +136,18 @@ object CompanionPosition {
      * evidence that they went elsewhere.
      */
     fun fixFor(journey: Journey, nowMillis: Long = System.currentTimeMillis()): PositionFix? {
+        // rv81: the traveller's own word wins until the position confirms a later step (see TripProgressPin).
+        val pin = TripProgressPin.pin.value ?: return detectedFor(journey, nowMillis)
+        val real = detectedFor(journey, nowMillis)
+        if (pinExpired(pin, journey, nowMillis) || confirmsLater(real, pin)) {
+            if (pin.journeyId == journey.id) TripProgressPin.clear()
+            return real
+        }
+        return pinnedFix(journey, pin, real, nowMillis)
+    }
+
+    /** The fix for [journey] by detection alone, without the traveller's pin (see [fixFor]). */
+    private fun detectedFor(journey: Journey, nowMillis: Long): PositionFix? {
         val current = fix.value ?: return null
         if (current.journeyId != journey.id) return null
         if (current.atMillis - nowMillis > FIX_MAX_AGE_MILLIS) return null
@@ -111,8 +160,20 @@ object CompanionPosition {
         return current
     }
 
+    /**
+     * rv81: the latest position of the device that says where the traveller is (accurate and
+     * fresh, see [noEvidence]), for the map's walk under way; null for none. In memory only.
+     */
+    @Volatile
+    var spot: PositionSample? = null
+
+    /** [spot] where it is at most [FIX_MAX_AGE_MILLIS] old at [nowMillis]. */
+    fun freshSpot(nowMillis: Long = System.currentTimeMillis()): Pair<Double, Double>? =
+        spot?.takeIf { nowMillis - it.atMillis in 0..FIX_MAX_AGE_MILLIS }?.spot
+
     fun clear() {
         fix.value = null
+        spot = null
     }
 }
 
@@ -214,6 +275,51 @@ fun heldOnFoot(journey: Journey, last: PositionFix, nowMillis: Long): Boolean {
     return nowMillis < leg.departure.toInstant().toEpochMilli() + BOARDED_GRACE_SECONDS * 1000
 }
 
+// rv81: a ride is taken as left without the traveller by an accurate fix off its way this long (s) after its departure at the earliest.
+const val NOT_ON_GRACE_SECONDS = 30L
+
+// rv81: after an accurate fix off every way, the times alone put nobody on a ride within this long (ms).
+const val OFF_WAYS_HOLD_MILLIS = 180_000L
+
+/**
+ * This fix with [PositionFix.notOnLeg] and [PositionFix.offWays] (rv81): a fix that places the
+ * traveller on a ride, at its stop or later than the ride kept clears it; [NOT_ON_FIXES] accurate,
+ * fresh fixes in a row of kind [FixKind.Off] on foot or still set it to the ride the times have
+ * under way ([riding], left [NOT_ON_GRACE_SECONDS] ago at least, its way known by more than its
+ * two ends, so a bus drawn as a straight line is never taken as left by a position off that
+ * line), unless an earlier one is kept from [prev]. One stray fix says nothing.
+ */
+internal fun PositionFix.withNotOn(legs: List<Leg>, riding: Int?, prev: PositionFix?, sample: PositionSample, now: OffsetDateTime): PositionFix {
+    val kept = prev?.takeIf { it.journeyId == journeyId }?.notOnLeg ?: -1
+    val evidence = !noEvidence(sample) && sample.accuracy <= POOR_ACCURACY_METERS
+    val still = sample.speed == null || sample.speed < 3.0f
+    val off = kind == FixKind.Off && evidence && still
+    // Off the way of the ride under way, left a while ago, its way known by more than its two ends.
+    val offRide = riding?.takeIf {
+        off && it in legs.indices && !now.isBefore(legs[it].departure.plusSeconds(NOT_ON_GRACE_SECONDS)) && rideWay(legs[it]).size >= 3
+    }
+    val count = when {
+        offRide == null -> 0
+        prev != null && prev.journeyId == journeyId && prev.offLeg == offRide && sample.atMillis - prev.atMillis in 1..NOT_ON_GAP_MILLIS -> prev.offCount + 1
+        else -> 1
+    }
+    val notOn = when {
+        kind != FixKind.Off && legIndex >= 0 && kept >= 0 && legIndex >= kept -> -1
+        kept >= 0 -> kept
+        offRide != null && count >= NOT_ON_FIXES -> offRide
+        else -> -1
+    }
+    val offLeg = offRide ?: -1
+    if (notOn == notOnLeg && off == offWays && offLeg == this.offLeg && count == offCount) return this
+    return copy(notOnLeg = notOn, offWays = off, offLeg = offLeg, offCount = count)
+}
+
+// rv81: accurate fixes in a row, on foot or still, off the way of a ride under way, that take it as gone without the traveller ...
+const val NOT_ON_FIXES = 3
+
+// ... each no more than this (ms) after the one before.
+private const val NOT_ON_GAP_MILLIS = 90_000L
+
 /** A fix older than this is not used any more. */
 const val FIX_MAX_AGE_MILLIS = 90_000L
 
@@ -286,6 +392,30 @@ private const val AHEAD_GAP_MILLIS = 90_000L
 
 /** Fixes in a row that put the traveller on a ride ahead of its live departure (#216). */
 const val AHEAD_FIXES = 3
+
+/**
+ * Fixes in a row, each no less accurate than [POOR_ACCURACY_METERS] and fast, that put the
+ * traveller on board by their speed alone: at the boarding stop of a ride, or toward it on its
+ * vehicle (boarded earlier). One fast sample is what a position jumping about a station gives.
+ */
+const val SPEED_FIXES = 3
+
+// ... no more than this (ms) apart.
+private const val SPEED_GAP_MILLIS = 90_000L
+
+/**
+ * At its boarding stop, speed alone puts nobody on a ride earlier than this (s) before its
+ * departure by its times (live where known, else the timetable): the vehicle does not leave
+ * before. Away from the stop along its way the same holds for whoever waited there.
+ */
+const val SPEED_BEFORE_DEPARTURE_SECONDS = 30L
+
+/**
+ * How many fixes in a row (this one included) speak for being on board by speed alone, with
+ * [before] the count of the fix before for the same ride (0 for none or one too long ago):
+ * one that does not qualify starts the row again.
+ */
+internal fun speedFixes(before: Int, qualifies: Boolean): Int = if (qualifies) before + 1 else 0
 
 // Of two ways about as near, the one of the ride the traveller was on wins within this (m).
 private const val STICKY_WAY_METERS = 40.0
@@ -377,7 +507,11 @@ fun nextStopIndex(leg: Leg, way: List<Pair<Double, Double>>, along: Double): Int
  * kind [FixKind.Off] where nothing matches (it still carries the distance to the next
  * boarding stop).
  */
-fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime, previous: PositionFix?): PositionFix {
+fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime, previous: PositionFix?): PositionFix =
+    withDiversion(journey, sample, now, previous?.takeIf { it.journeyId == journey.id }, matchOnWays(journey, sample, now, previous))
+
+/** [matchPosition] by the ways of the rides alone, before a diversion is looked after (see [withDiversion]). */
+internal fun matchOnWays(journey: Journey, sample: PositionSample, now: OffsetDateTime, previous: PositionFix?): PositionFix {
     val legs = journey.plausible().legs
     val rides = legs.indices.filter { !legs[it].walking && !legs[it].cancelled }
     val riding = rides.firstOrNull { !now.isBefore(legs[it].departure) && now.isBefore(legs[it].arrival) }
@@ -386,7 +520,10 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
     val prev = previous?.takeIf { it.journeyId == journey.id }
     // A position that says nothing (old, or vague and still, as underground) changes nothing of
     // a wait or a walk to the next ride: the last usable fix stands (#224, see fixFor).
-    if (prev != null && noEvidence(sample) && (prev.kind == FixKind.AtBoarding || prev.kind == FixKind.Alighted)) return prev
+    // (It ends a row of fast fixes all the same.)
+    if (prev != null && noEvidence(sample) && (prev.kind == FixKind.AtBoarding || prev.kind == FixKind.Alighted)) {
+        return if (prev.speedCount == 0) prev else prev.copy(speedLeg = -1, speedCount = 0)
+    }
     // On board by the times since the last usable fix (#224): the ride is the one the traveller was on.
     val boarded = prev?.let { boardedByTimes(journey, it, sample.atMillis) }
     // The ride the traveller got off, by the fixes before: the times no longer count for it.
@@ -411,8 +548,24 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
     val matches = mutableListOf<Match>()
     // A ride followed ahead of its live departure (#216), kept on the fix returned: (leg, along, count).
     var aheadSeen: Triple<Int, Double, Int>? = null
-    fun PositionFix.tracked(): PositionFix =
-        aheadSeen?.let { (leg, along, count) -> copy(aheadLeg = leg, aheadAlong = along, aheadCount = count) } ?: this
+    // Fast, accurate fixes in a row per ride, for boarding by speed alone ([SPEED_FIXES]).
+    val accurate = sample.accuracy <= POOR_ACCURACY_METERS
+    val speedSeen = mutableMapOf<Int, Int>()
+    fun speedRow(index: Int, qualifies: Boolean): Int {
+        val before = prev?.takeIf { it.speedLeg == index && sample.atMillis - it.atMillis in 1..SPEED_GAP_MILLIS }?.speedCount ?: 0
+        return speedFixes(before, qualifies).also { speedSeen[index] = it }
+    }
+    fun PositionFix.tracked(): PositionFix {
+        val ahead = (aheadSeen?.let { (leg, along, count) -> copy(aheadLeg = leg, aheadAlong = along, aheadCount = count) } ?: this)
+            .withNotOn(legs, riding, prev, sample, now)
+        val row = speedSeen[legIndex]?.let { legIndex to it } ?: speedSeen.maxByOrNull { it.value }?.toPair()
+        val waited = when (kind) {
+            FixKind.AtBoarding -> legIndex
+            FixKind.Off -> prev?.waitedLeg ?: -1
+            else -> -1
+        }
+        return if (row == null && waited == -1) ahead else ahead.copy(speedLeg = row?.first ?: -1, speedCount = row?.second ?: 0, waitedLeg = waited)
+    }
     for (index in candidates) {
         val leg = legs[index]
         val way = rideWay(leg)
@@ -427,10 +580,18 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
         val left = leftRide != null && index <= leftRide
         val timeSaysOn = index == riding
         // The times alone put the traveller on board only where the position does not speak against it.
-        val trustTimes = timeSaysOn && !waited && !left
+        // rv81: nor right after an accurate fix off every way (on foot beside the line, walking to
+        // its station), nor on a ride an accurate fix had them off after it left (see notOnLeg).
+        val seenElsewhere = prev != null && !moving && (
+            prev.notOnLeg == index || (prev.offWays && sample.atMillis - prev.atMillis in 0..OFF_WAYS_HOLD_MILLIS)
+            )
+        val trustTimes = timeSaysOn && !waited && !left && !seenElsewhere
         // Away from its start on a ride that has not left yet: impossible, whatever way lies
         // nearest (#170: the next ride leaves the station back along the same track) ...
-        val beforeLive = along > AT_STOP_METERS && leg.departure.isAfter(now.plusMinutes(DEPART_GRACE_MINUTES))
+        // (Whoever stood waiting at its stop is not carried off by a fast sample before it leaves.)
+        val stoodHere = waited || prev?.waitedLeg == index && !wasOn
+        val beforeLive = along > AT_STOP_METERS &&
+            leg.departure.isAfter(if (stoodHere) now.plusSeconds(SPEED_BEFORE_DEPARTURE_SECONDS) else now.plusMinutes(DEPART_GRACE_MINUTES))
         // ... unless the traveller is on it already, ahead of live times that lag behind ...
         val keptAhead = wasOn && prev?.aheadOfLive == true
         var boardedAhead = false
@@ -454,7 +615,13 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
         val kind = when {
             toEnd <= AT_END_METERS && along > AT_STOP_METERS -> if (left && !moving) FixKind.Alighted else FixKind.AtEnd
             along <= AT_STOP_METERS && (speed == null || speed < STANDING_SPEED) -> FixKind.AtBoarding
-            along <= AT_STOP_METERS -> if (wasOn || moving) FixKind.OnRide else FixKind.AtBoarding
+            // At the stop, not on board before: speed alone needs fixes in a row, and the departure near.
+            along <= AT_STOP_METERS -> when {
+                wasOn -> FixKind.OnRide
+                speedRow(index, moving && accurate) >= SPEED_FIXES &&
+                    !leg.departure.isAfter(now.plusSeconds(SPEED_BEFORE_DEPARTURE_SECONDS)) -> FixKind.OnRide
+                else -> FixKind.AtBoarding
+            }
             moving || wasOn || trustTimes || overdue || boardedAhead -> FixKind.OnRide
             else -> null
         } ?: continue
@@ -470,6 +637,7 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
                     atMillis = sample.atMillis,
                     speed = speed,
                     aheadOfLive = kind == FixKind.OnRide && (boardedAhead || keptAhead),
+                    timesOnly = kind == FixKind.OnRide && !moving && !wasOn && !overdue && !boardedAhead,
                 ),
                 off,
                 byTimesOnly = kind == FixKind.OnRide && !moving && !wasOn && !overdue,
@@ -516,9 +684,13 @@ fun matchPosition(journey: Journey, sample: PositionSample, now: OffsetDateTime,
         // When the traveller gets to the boarding stop at this speed.
         val there = speed?.takeIf { it > 0f }?.let { now.plusSeconds((boardMeters / it).toLong()) }
         val dwellFits = there != null && !there.isBefore(departure.minusMinutes(EARLY_DWELL_MINUTES))
-        if (soon && dwellFits && !cycling && speed != null && speed >= VEHICLE_SPEED && boardMeters <= EARLY_MAX_METERS &&
-            (closer || prev?.kind == FixKind.OnBoardEarly && prev.legIndex == upcoming)
-        ) {
+        // Speed alone again: fixes in a row, accurate, away from the stop, and not for whoever
+        // stood waiting at that very stop (a position jumping about the station).
+        val kept = prev?.kind == FixKind.OnBoardEarly && prev.legIndex == upcoming
+        val stoodThere = prev?.waitedLeg == upcoming || prev?.kind == FixKind.AtBoarding && prev.legIndex == upcoming
+        val fast = speed != null && speed >= VEHICLE_SPEED
+        val row = speedRow(upcoming, fast && accurate && closer && !stoodThere && boardMeters > AT_STOP_METERS)
+        if (soon && dwellFits && !cycling && fast && boardMeters <= EARLY_MAX_METERS && (kept || row >= SPEED_FIXES)) {
             return PositionFix(journey.id, upcoming, FixKind.OnBoardEarly, 0.0, wayMeters(rideWay(legs[upcoming])), 0, sample.atMillis, speed, boardMeters).tracked()
         }
     }

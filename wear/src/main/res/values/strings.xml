@@ -94,10 +94,10 @@
     <string name="install_on_phone">Install on phone</string>
     <string name="look_at_phone">Look at your phone</string>
     <string name="comfort_chip">Change: %s</string>
-    <string name="comfort_relaxed">relaxed</string>
-    <string name="comfort_normal">normal</string>
-    <string name="comfort_risky">tight</string>
-    <string name="comfort_very_risky">sprint</string>
+    <string name="comfort_relaxed">Relaxed</string>
+    <string name="comfort_normal">Normal</string>
+    <string name="comfort_risky">Tight</string>
+    <string name="comfort_very_risky">Sprint</string>
     <string name="start">Start</string>
     <string name="get_off_at_time">Get off: %1$s · %2$s</string>
     <string name="change_label">Change</string>
@@ -139,7 +139,7 @@
     <!-- The map of the stops nearby. -->
     <string name="map">Map</string>
     <string name="map_hint">Tap a stop</string>
-    <string name="map_attribution" translatable="false">© OSM</string>
+    <string name="map_attribution" translatable="false">© OpenStreetMap</string>
     <string name="rating_gap">%1$s · %2$d′ to change</string>
     <string name="rating_gap_span">%1$s · %2$s to change</string>
     <string name="map_finding_position">Finding your position…</string>
@@ -180,7 +180,7 @@
     <string name="about_title">About Next Stop</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_open_source">Open source · GPL-3.0</string>
-    <string name="about_on_phone">Licenses and data sources are in the settings on your phone.</string>
+    <string name="about_on_phone">Map: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors (ODbL). Licenses and all data sources are in the settings on your phone.</string>
     <!-- Start page (live departures, favourites) and the ride page of a trip. -->
     <string name="all_departures">All departures</string>
     <string name="other_stop">Other stop ›</string>

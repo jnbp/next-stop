@@ -36,4 +36,13 @@ class ChangeWordsTest {
         // A word that only starts like it stays.
         assertEquals("Ausgangsstraße", doorLabelWithoutWord("Ausgangsstraße"))
     }
+
+    @Test
+    fun aDoorWithoutANameIsNotAnnounced() {
+        assertEquals("B", doorNameToSay("B"))
+        assertEquals("Europaplatz", doorNameToSay("Eingang Europaplatz"))
+        assertEquals(null, doorNameToSay(null))
+        assertEquals(null, doorNameToSay("Ausgang"))
+        assertEquals(null, doorNameToSay("  "))
+    }
 }

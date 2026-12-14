@@ -30,6 +30,8 @@ data class KeptPage(
     val selectedId: String?,
     val detailPage: Boolean,
     val planning: Boolean,
+    /** True when [selectedId] is the app's own pick (kept in view after another level), not the user's (r43 review). */
+    val autoPicked: Boolean = false,
 ) {
     /** The journey the page is about: the followed trip, else the picked connection. */
     val openJourney: Journey?
@@ -94,6 +96,7 @@ fun keptPageJson(page: KeptPage): String {
     page.selectedId?.let { json.put("selectedId", it) }
     json.put("detailPage", page.detailPage)
     json.put("planning", page.planning)
+    if (page.autoPicked) json.put("autoPicked", true)
     return json.toString()
 }
 
@@ -119,6 +122,7 @@ fun keptPageOf(text: String): KeptPage? = try {
             selectedId = str(json, "selectedId"),
             detailPage = json.optBoolean("detailPage"),
             planning = json.optBoolean("planning"),
+            autoPicked = json.optBoolean("autoPicked"),
         )
     }
 } catch (e: Exception) {
@@ -249,6 +253,8 @@ private fun warningJson(warning: Warning): JSONObject = JSONObject()
     })
     .putOpt("stop", warning.stop?.let { keptStopJson(it) })
     .putOpt("code", warning.code)
+    .putOpt("original", warning.original)
+    .putOpt("originalLanguage", warning.originalLanguage)
 
 private fun warningOf(json: JSONObject): Warning = Warning(
     summary = json.getString("summary"),
@@ -261,6 +267,8 @@ private fun warningOf(json: JSONObject): Warning = Warning(
     }.orEmpty(),
     stop = json.optJSONObject("stop")?.let { keptStopOf(it) },
     code = str(json, "code"),
+    original = str(json, "original"),
+    originalLanguage = str(json, "originalLanguage"),
 )
 
 private fun stopoverJson(stop: Stopover): JSONObject = JSONObject()
@@ -329,6 +337,7 @@ private fun legJson(leg: Leg): JSONObject = JSONObject()
     .putOpt("boarding", leg.boardingSpot?.let { walkTargetJson(it) })
     .putOpt("alighting", leg.alightingSpot?.let { walkTargetJson(it) })
     .put("additional", leg.additional)
+    .putOpt("replaces", leg.replaces)
     .putOpt("walkMeters", leg.walkMeters)
     .put("arrEst", leg.arrivalEstimated)
     .put("stayOnBoard", leg.stayOnBoard)
@@ -369,6 +378,7 @@ private fun legOf(json: JSONObject): Leg = Leg(
     boardingSpot = walkTargetOf(json.optJSONObject("boarding")),
     alightingSpot = walkTargetOf(json.optJSONObject("alighting")),
     additional = json.optBoolean("additional"),
+    replaces = str(json, "replaces"),
     walkMeters = int(json, "walkMeters"),
     arrivalEstimated = json.optBoolean("arrEst"),
     stayOnBoard = json.optBoolean("stayOnBoard"),
@@ -389,7 +399,8 @@ private fun legOf(json: JSONObject): Leg = Leg(
 
 /** [journey] as JSON, with its refresh handles. */
 fun keptJourneyJson(journey: Journey): JSONObject = JSONObject()
-    .put("legs", JSONArray().apply { journey.legs.forEach { put(legJson(it)) } })
+    // rv108 review: a train kept while its kind was asked for keeps the timetable's name, never its number alone (see withSettledKinds).
+    .put("legs", JSONArray().apply { withSettledKinds(journey) { false }.legs.forEach { put(legJson(it)) } })
     .putOpt("refreshToken", journey.refreshToken)
     .putOpt("split", journey.split?.let {
         JSONObject().put("headLegs", it.headLegs).putOpt("headToken", it.headToken).putOpt("tailToken", it.tailToken)
@@ -399,6 +410,7 @@ fun keptJourneyJson(journey: Journey): JSONObject = JSONObject()
         JSONObject().put("place", keptStopJson(it.place)).put("minutes", it.minutes).putOpt("afterLegs", it.afterLegs)
     })
     .putOpt("foundLevel", journey.foundLevel?.name)
+    .putOpt("userSwap", if (journey.userSwap) true else null)
     .putOpt("keptId", journey.keptId?.let { JSONObject().put("id", it.id).put("rides", it.rides).putOpt("loose", if (it.loose) true else null) })
 
 /** The journey of [json], or null without legs. */
@@ -418,8 +430,16 @@ fun keptJourneyOf(json: JSONObject): Journey? {
             JourneyVia(keptStopOf(it.getJSONObject("place")), it.optInt("minutes"), int(it, "afterLegs"))
         },
         foundLevel = str(json, "foundLevel")?.let { name -> TransferComfort.entries.firstOrNull { it.name == name } },
+        userSwap = json.optBoolean("userSwap"),
         keptId = json.optJSONObject("keptId")?.let { kept ->
             str(kept, "id")?.let { id -> str(kept, "rides")?.let { rides -> KeptJourneyId(id, rides, loose = kept.optBoolean("loose")) } }
         },
     )
 }
+
+/**
+ * rv116: [page] without a simulated trip of the developer options (see TripSimulation): it ends
+ * with the process and never comes back as the followed trip; the rest of the page is kept.
+ */
+fun withoutSimulation(page: KeptPage?): KeptPage? =
+    if (page != null && simulatedJourney(page.followed)) page.copy(followed = null, tripOpen = false) else page

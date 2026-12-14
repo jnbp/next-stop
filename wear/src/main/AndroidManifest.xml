@@ -112,7 +112,7 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@drawable/tile_preview" />
+                android:resource="@drawable/tile_preview_next" />
         </service>
 
         <service
@@ -127,7 +127,103 @@
             </intent-filter>
             <meta-data
                 android:name="androidx.wear.tiles.PREVIEW"
-                android:resource="@drawable/tile_preview" />
+                android:resource="@drawable/tile_preview_favorite" />
+        </service>
+
+        <!-- r34tiles: the next step of the trip, big, with a ring (tile/CapsuleTiles.kt). -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.LiveTripTileService"
+            android:description="@string/r34_live_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r34_live_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_live" />
+        </service>
+
+        <!-- r34tiles: when to leave for home (or the destination chosen for it). -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.HomeTileService"
+            android:description="@string/r34_home_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r34_home_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_home" />
+        </service>
+
+        <!-- r34tiles: the nearest stop with three departures. -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.NearbyTileService"
+            android:description="@string/r34_nearby_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r34_nearby_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_nearby" />
+        </service>
+
+        <!-- r34tiles: the next appointment with a place (from the phone's calendar). -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.AppointmentTileService"
+            android:description="@string/r34_appointment_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r34_appointment_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_appointment" />
+        </service>
+
+        <!-- r35stoer: the disruptions on the user's own ways, as the phone found them. -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.DisruptionTileService"
+            android:description="@string/r35stoer_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r35stoer_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_disruptions" />
+        </service>
+
+        <!-- r34tiles: trip, appointment, way to work or home, or nearby (data/AutoChoice.kt). -->
+        <service
+            android:name="io.github.jnbp.nextstop.wear.tile.AutoTileService"
+            android:description="@string/r34_auto_tile_description"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/r34_auto_tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/tile_preview_auto" />
         </service>
 
         <!--
@@ -135,12 +231,12 @@
             moves on by itself and is pushed by the trip, the places and the nearest stop; the
             periods below are the system's safety net (0: never). ICON is MONOCHROMATIC_IMAGE.
         -->
-        <!-- Automatic: departures nearby, the companion while a trip runs (the class name of 0.1). -->
+        <!-- Automatic: the companion while a trip runs, an appointment soon, the way between home and work, else departures nearby (r34tiles; the class name of 0.1). -->
         <service
             android:name="io.github.jnbp.nextstop.wear.complication.NextComplicationService"
             android:exported="true"
             android:icon="@drawable/ic_launcher_monochrome"
-            android:label="@string/complication_label"
+            android:label="@string/r34_complication_label"
             android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
             <intent-filter>
                 <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />

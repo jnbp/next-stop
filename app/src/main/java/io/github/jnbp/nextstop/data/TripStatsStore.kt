@@ -34,6 +34,8 @@ object TripStats {
      * [tripRecordOf]). Called from every place a trip ends; the same journey is kept once.
      */
     fun ended(context: Context, journey: Journey?, now: OffsetDateTime = OffsetDateTime.now()) {
+        // rv116: a simulated trip (see TripSimulation) is no trip of the traveller's statistics.
+        if (simulatedJourney(journey)) return
         journey ?: return
         val record = tripRecordOf(journey, now) ?: return
         book.add(text(context), record)

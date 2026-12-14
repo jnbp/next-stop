@@ -81,6 +81,13 @@ object TripOngoing {
             getOff = context.getString(R.string.r6ideas_ongoing_get_off),
             change = context.getString(R.string.r6ideas_ongoing_change),
             leave = context.getString(R.string.leave_short),
+            platform = plausibleWatchPlatform(trip.platform, trip.product)?.takeIf { trip.kind == StepKind.Board && !trip.leave }?.let { (shown, numbered) ->
+                when {
+                    !numbered -> shown
+                    isBayProduct(trip.product) -> context.getString(R.string.platform_bay, shown)
+                    else -> context.getString(R.string.platform, shown)
+                }
+            },
         )
         val status = Status.Builder()
             .addTemplate("#status#")

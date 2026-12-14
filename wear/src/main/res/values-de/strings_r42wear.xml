@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r42wear: TalkBack für die kleine Figur der Umstiegsstufe einer Verbindung auf ihrer Karte, z. B. "Umstieg Knapp" -->
+    <string name="r42wear_level_spoken">Umstieg %1$s</string>
+</resources>

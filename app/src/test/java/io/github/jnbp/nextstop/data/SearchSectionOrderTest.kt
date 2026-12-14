@@ -82,7 +82,7 @@ class SearchSectionOrderTest {
 
     @Test
     fun peopleComeRightAfterTheOwnPositionThenKnownThenStationsThenPlaces() {
-        // Joel's order while typing (#208): contacts and appointments first, then stations, then places;
+        // The owner's order while typing (#208): contacts and appointments first, then stations, then places;
         // the own position stays the fixed first row, history and favourites follow the people.
         assertEquals(
             listOf(
@@ -128,5 +128,22 @@ class SearchSectionOrderTest {
         val regional = stop("Erkner", 52.4207, 13.7522, "regional", "suburban")
         assertEquals(listOf(regional), searchSections(emptyList(), listOf(regional)).local)
         assertTrue(isLongDistanceStation(mainStation))
+    }
+
+    @Test
+    fun aFarMainStationTypedInFullComesFirstInLongDistance() {
+        // rv99: "Leipzig Hauptbahnhof" typed: the local search finds the main stations of the own
+        // region for "Hauptbahnhof", the far search Leipzig's. Leipzig's names every word, so it
+        // comes first (drawn upwards: right next to the field), the others keep their order below.
+        val ownMain = stop("S+U Berlin Hauptbahnhof", 52.5251, 13.3694, "express", "suburban", "subway")
+        val nearTown = stop("S Potsdam Hauptbahnhof", 52.3917, 13.0667, "express", "suburban")
+        val leipzig = stop("Leipzig, Hauptbahnhof", 51.3455, 12.3821, "express", "regional", "suburban")
+        val sections = searchSections(emptyList(), listOf(ownMain, nearTown), far = listOf(leipzig), near = here, query = "Leipzig Hauptbahnhof")
+        assertEquals(listOf(leipzig, ownMain, nearTown), sections.longDistance)
+        // "Hbf" typed short finds the long word too.
+        assertEquals(leipzig, searchSections(emptyList(), listOf(ownMain), far = listOf(leipzig), query = "leipzig hbf").longDistance.first())
+        // Without a query, or where none names every word, the order of before stays.
+        assertEquals(listOf(ownMain, nearTown, leipzig), searchSections(emptyList(), listOf(ownMain, nearTown), far = listOf(leipzig), near = here).longDistance)
+        assertEquals(listOf(ownMain, nearTown, leipzig), searchSections(emptyList(), listOf(ownMain, nearTown), far = listOf(leipzig), near = here, query = "Hauptbahnhof").longDistance)
     }
 }

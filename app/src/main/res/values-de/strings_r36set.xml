@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings › relaxed buffer: back to the default minutes. -->
+    <string name="r36set_relaxed_default">Standard (%1$d Min.)</string>
+    <!-- Settings › bottom: reset every setting (never favourites, places, routes or history). -->
+    <string name="r36set_reset_group">Zurücksetzen</string>
+    <string name="r36set_reset_title">Alle Einstellungen zurücksetzen</string>
+    <string name="r36set_reset_text">Zurück zu den Standardwerten; Favoriten, Orte, Wege und Verlauf bleiben.</string>
+    <string name="r36set_reset_confirm">Alle Einstellungen auf Standard zurücksetzen? Favoriten, Orte, Wege und Verlauf bleiben erhalten.</string>
+    <string name="r36set_reset_yes">Zurücksetzen</string>
+</resources>

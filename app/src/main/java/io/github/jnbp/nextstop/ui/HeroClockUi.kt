@@ -11,7 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import io.github.jnbp.nextstop.data.estimatedClockText
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import io.github.jnbp.nextstop.R
@@ -43,7 +45,8 @@ internal fun HeroClockText(step: TripStep, fontSize: TextUnit, prefixSize: TextU
     val spoken = about + stringResource(if (arrival) R.string.r6c_hero_spoken_arrival else R.string.r6c_hero_spoken_departure, clock)
     Row(modifier = Modifier.clearAndSetSemantics { contentDescription = spoken }) {
         Text(
-            text = about + stringResource(if (arrival) R.string.r6c_hero_at_arrival else R.string.r6c_hero_at_departure),
+            // rv110: an estimate is marked at its clock time ("an ~15:17"), as everywhere; read out with "ca.".
+            text = stringResource(if (arrival) R.string.r6c_hero_at_arrival else R.string.r6c_hero_at_departure),
             color = ink,
             fontWeight = FontWeight.Bold,
             fontSize = prefixSize,
@@ -51,8 +54,9 @@ internal fun HeroClockText(step: TripStep, fontSize: TextUnit, prefixSize: TextU
             modifier = Modifier.alignByBaseline().padding(end = 3.dp),
         )
         Text(
-            text = clock,
+            text = if (step.estimated) estimatedClockText(clock) else clock,
             color = ink,
+            fontStyle = if (step.estimated) FontStyle.Italic else null,
             fontWeight = FontWeight.ExtraBold,
             fontSize = fontSize,
             maxLines = 1,

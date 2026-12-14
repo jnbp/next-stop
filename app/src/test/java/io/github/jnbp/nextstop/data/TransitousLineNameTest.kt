@@ -39,13 +39,16 @@ class TransitousLineNameTest {
     fun aLongDistanceTrainShowsItsTrainNumberNotItsLineNumber() {
         fun ice(route: String?, trip: String?, display: String? = null) =
             composeLineName("HIGHSPEED_RAIL", route, trip, display, null, null, "DB Fernverkehr AG")
-        assertEquals("ICE 621", ice("41", "621"))
+        // rv108: where no field names the kind, the train number alone (no "ICE" made up from the mode).
+        assertEquals("621", ice("41", "621"))
         assertEquals("ICE 621", ice("ICE 41", "621"))
         assertEquals("ICE 621", ice("ICE 41", "621", display = "ICE 41"))
-        assertEquals("ICE 1092", ice("12", "1092"))
+        assertEquals("1092", ice("12", "1092"))
+        assertEquals("ICE 621", ice("41", "ICE 621", display = "ICE 621"))
         assertEquals("IC 2433", composeLineName("LONG_DISTANCE", "IC 32", "2433", null, null, null, "DB Fernverkehr AG"))
-        // Without a train number the line stays.
-        assertEquals("ICE 41", ice("41", null))
+        // Without a train number the line stays (rv108: without a made-up kind).
+        assertEquals("41", ice("41", null))
+        assertEquals("ICE 41", ice("41", null, display = "ICE 41"))
         // The route and the trip one number: as it was.
         assertEquals("ICE 621", ice("ICE", "621"))
     }
@@ -81,7 +84,7 @@ class TransitousLineNameTest {
             assertEquals("FLX 1234", motis("FLX 1234", "1234", agency, "LONG_DISTANCE"))
             assertEquals("ES 9551", motis("ES 9551", "9551", agency))
         }
-        // The German default stays for a bare number of DB Fernverkehr.
-        assertEquals("ICE 9552", motis("9552", "9552", "DB Fernverkehr AG"))
+        // rv108: no kind made up from the mode: a bare number of DB Fernverkehr stays a number.
+        assertEquals("9552", motis("9552", "9552", "DB Fernverkehr AG"))
     }
 }

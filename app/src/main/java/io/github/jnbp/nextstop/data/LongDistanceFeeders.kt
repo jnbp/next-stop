@@ -17,8 +17,8 @@ import java.time.OffsetDateTime
  * last long-distance train late enough for one (see [longFeederEarliestDeparture]). The same
  * trains with that feeder become a journey of their own (see [longFeederVariants]) when the app
  * rates it at the chosen level. The rating rules are the same as for every journey; the tighter
- * original stays in the list, and the selection drops it where it is the same trains arriving in
- * the same minute (see withoutTightTwins) or hides it at the chosen level as before.
+ * original stays in the list, and the selection hides it at the chosen level as before or where
+ * another column beats it (r44: no exemption for journeys the app puts together).
  */
 
 /** Which end of the long-distance trains a feeder is looked for at. */

@@ -33,6 +33,7 @@ fun EntranceModeRow(shape: Shape, modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(stringResource(R.string.entrance_mode_title))
             .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

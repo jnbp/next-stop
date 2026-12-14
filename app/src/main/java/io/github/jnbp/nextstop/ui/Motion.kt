@@ -179,19 +179,29 @@ fun SkeletonLine(modifier: Modifier = Modifier) {
 }
 
 /**
- * How far the things drawn over the map in Compose (the own position, saved places) have
- * come in: 0 until the map starts to come in, then up to 1 with it, so nothing stands on the
- * loading ground before the map. At once with animations off.
+ * How far the things drawn over the map in Compose (the own position, saved places, the
+ * buttons of the map) have come in: 0 while the map is still under its loading ground (its
+ * first coming in, or a map made anew or woken from a rest when coming back to a page, see
+ * [mapMarksShown]), then up to 1 as the map comes in, so nothing stands on the loading ground
+ * or an empty map. Gone at once when the map is covered again; at once with animations off.
  */
 @androidx.compose.runtime.Composable
 fun rememberMapInAlpha(): androidx.compose.runtime.State<Float> {
     val animate = rememberAnimationsOn()
-    return androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (Startup.mapIn) 1f else 0f,
-        animationSpec = if (animate) androidx.compose.animation.core.tween<Float>(420, delayMillis = 120) else androidx.compose.animation.core.snap<Float>(),
-        label = "map-in",
-    )
+    val inNow = mapMarksShown(mapIn = Startup.mapIn, covered = MapCover.covered)
+    val alpha = remember { Animatable(if (inNow) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(inNow, animate) {
+        when {
+            !inNow -> alpha.snapTo(0f)
+            animate -> alpha.animateTo(1f, tween(MAP_MARKS_FADE_MILLIS, delayMillis = MAP_MARKS_DELAY_MILLIS))
+            else -> alpha.snapTo(1f)
+        }
+    }
+    return alpha.asState()
 }
+
+private const val MAP_MARKS_FADE_MILLIS = 420
+private const val MAP_MARKS_DELAY_MILLIS = 120
 
 /**
  * Lets an element take its new size softly when what it holds changes (a row more or less, a

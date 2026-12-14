@@ -82,6 +82,12 @@ class KeptJourneyTest {
     }
 
     @Test
+    fun theAppsOwnPickComesBackAsItsOwn() {
+        assertEquals(false, keptPageOf(keptPageJson(page))!!.autoPicked)
+        assertEquals(true, keptPageOf(keptPageJson(page.copy(autoPicked = true)))!!.autoPicked)
+    }
+
+    @Test
     fun brokenOrForeignFileGivesNothing() {
         assertNull(keptPageOf("not json"))
         assertNull(keptPageOf("{\"v\":7,\"savedAt\":1}"))

@@ -10,13 +10,18 @@ private val PLATFORM_TRAILING_BRACKET = Regex("""^(.*\S)\s*\(([^()]+)\)$""")
 
 /**
  * [platform] without a line in brackets at its end where that is [line] ("1 (U7)" for the U7 is
- * "1"); other brackets ("3 (Ost)") stay. Null for no platform.
+ * "1"), also where the brackets name more lines of that platform ("2 (U1/U3)" for the U3 is "2",
+ * r45fb: the line was said twice); other brackets ("3 (Ost)") stay. Null for no platform.
  */
 fun platformWithoutLine(platform: String?, line: String?): String? {
     val trimmed = platform?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val match = PLATFORM_TRAILING_BRACKET.matchEntire(trimmed) ?: return trimmed
-    return if (sameLine(match.groupValues[2], line)) match.groupValues[1].trim() else trimmed
+    val named = match.groupValues[2].split(PLATFORM_LINE_SEPARATORS).any { sameLine(it, line) }
+    return if (named) match.groupValues[1].trim() else trimmed
 }
+
+// Between the lines in the brackets of a platform: "U1/U3", "U1, U3".
+private val PLATFORM_LINE_SEPARATORS = Regex("""\s*[/,;+&]\s*""")
 
 private fun sameLine(a: String, b: String?): Boolean {
     if (b == null) return false
@@ -57,4 +62,34 @@ fun plausibleWatchPlatform(platform: String?, product: String?): Pair<String, Bo
     if (WATCH_LETTERED.matches(core)) return core to true
     if (core.all { it.isDigit() || it.isWhitespace() || it == '_' || it == '-' }) return null
     return raw to false
+}
+
+/**
+ * The platform of the timetable when the run leaves from another one ([platform] is not
+ * [planned]): the "statt Gl. 1" of a change of platform (r30wear). Null where either is
+ * missing or they are the same (ignoring case and blanks).
+ */
+fun platformChange(platform: String?, planned: String?): String? {
+    val now = platform?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val before = planned?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (now.equals(before, ignoreCase = true)) null else before
+}
+
+/**
+ * The platform the same step of a trip had before its platform changed, so the live trip can
+ * say "Gl. 2 statt Gl. 1" (the trip state carries only the current platform): the platform of
+ * [before] when [after] is the same step (kind, ride, line, place) with another platform;
+ * [known] (the one remembered so far) while the step stays the same and its platform does not
+ * go back to it; null for another step or trip.
+ */
+fun tripPlatformChange(before: TripSnapshot?, after: TripSnapshot, known: String?): String? {
+    if (before == null || !after.active || before.tripKey != after.tripKey) return null
+    val sameStep = before.kind == after.kind && before.planIndex == after.planIndex &&
+        before.line == after.line && before.place == after.place
+    if (!sameStep) return null
+    val changed = platformChange(after.platform, before.platform)
+    // The first platform stays the one named, also after a second change.
+    val from = known ?: changed ?: return null
+    // Back to the platform it had first: no change any more.
+    return if (platformChange(after.platform, from) == null) null else from
 }

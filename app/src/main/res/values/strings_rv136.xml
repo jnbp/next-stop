@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv136_start_hint_lead">Start:</string>
+    <string name="rv136_start_take_stop">Use the stop %1$s as the start</string>
+    <string name="rv136_start_take_here">Use my location as the start</string>
+    <!-- rv136: the label of the share targets (at most 12 characters, see ShareForwardTest). -->
+    <string name="share_import_label">Import</string>
+</resources>

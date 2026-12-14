@@ -22,6 +22,7 @@ import io.github.jnbp.nextstop.data.LiftStatus
 import io.github.jnbp.nextstop.data.PassageKind
 import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.WalkDetails
+import io.github.jnbp.nextstop.data.WalkSegmentKind
 import io.github.jnbp.nextstop.data.WalkTargetKind
 import io.github.jnbp.nextstop.data.walkDetails
 import io.github.jnbp.nextstop.ui.theme.AppColors
@@ -44,11 +45,14 @@ fun walkSummaryText(
     minutes: Long?,
     brokenLifts: List<Pair<Double, Double>> = emptyList(),
     targetName: String? = null,
+    wayParts: List<Pair<Double, WalkSegmentKind>> = emptyList(),
 ): String? {
-    val items = ArrayList<String>()
+    // What the way passes, by where on it (0 start, 1 end): the passages and, for a way through
+    // a station, its underpasses, passages, bridges, steps and ramps (see io.github.jnbp.nextstop.data.wayParts).
+    val ordered = ArrayList<Pair<Double, String>>()
     for (passage in details.passages) {
-        items.add(
-            when (passage.kind) {
+        ordered.add(
+            passage.along to when (passage.kind) {
                 PassageKind.Entrance -> {
                     // OSM names often say "Eingang Europaplatz" themselves: the word is ours, by the direction.
                     val label = passage.label?.let { doorName(it) }?.takeIf { it.isNotBlank() }
@@ -77,6 +81,20 @@ fun walkSummaryText(
             },
         )
     }
+    // Steps the passages name already (up to an exit) are not named twice.
+    val stairsNamed = details.passages.any { it.kind == PassageKind.Stairs }
+    for ((along, kind) in wayParts) {
+        val text = when (kind) {
+            WalkSegmentKind.Tunnel -> context.getString(R.string.r30w_tunnel)
+            WalkSegmentKind.Corridor -> context.getString(R.string.r30w_corridor)
+            WalkSegmentKind.Bridge -> context.getString(R.string.r30w_bridge)
+            WalkSegmentKind.Ramp -> context.getString(R.string.r30w_ramp)
+            WalkSegmentKind.Steps -> if (stairsNamed) null else context.getString(R.string.walk_sum_stairs)
+            else -> null
+        } ?: continue
+        ordered.add(along to text)
+    }
+    val items = ordered.sortedBy { it.first }.map { it.second }
     val parts = ArrayList<String>()
     for ((item, count) in collapseRuns(items)) {
         parts.add(if (count > 1) context.getString(R.string.walk_sum_times, count, item) else item)
@@ -158,15 +176,9 @@ fun rememberBrokenLifts(details: WalkDetails): List<Pair<Double, Double>> {
     return broken
 }
 
-/** The details along [walk] as it is drawn now (its way on foot where known, to its target). */
-fun walkFocusDetails(walk: Leg): WalkDetails {
-    val path = FootPaths.pathFor(walk)
-    val target = walk.walkTarget
-    val points = target?.position?.let { if (path.lastOrNull() != it) path + it else path } ?: path
-    return walkDetails(
-        points,
-        targetPos = target?.takeIf { it.kind == WalkTargetKind.StopPosition }?.label,
-        entrance = target?.takeIf { it.kind == WalkTargetKind.Entrance },
-        exit = walk.walkExit,
-    )
-}
+/**
+ * The details along [walk] of [journey] as the big map shows it: those of its way (see
+ * focusedWalkWay), the same as the small map it was opened from has.
+ */
+fun walkFocusDetails(walk: Leg, journey: io.github.jnbp.nextstop.data.Journey? = null): WalkDetails =
+    walkShapeOf(focusedWalkWay(walk, journey?.legs)).details

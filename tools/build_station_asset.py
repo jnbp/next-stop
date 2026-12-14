@@ -77,6 +77,10 @@ TOUCH_METERS = 4.0
 # Points of different ways this close count as joined (OSM data has small gaps).
 JOIN_METERS = 1.5
 LINE_RE = re.compile(r"^[SU]\d{1,2}$")
+# --generic-change-positions: boarding positions for any region (see change_positions). Line
+# names as other networks write them ("S12", "RE11", "R80", "IR15", "M2", "CFL-60", "10").
+GENERIC_CHANGES = False
+GENERIC_LINE_RE = re.compile(r"^[A-Z]{0,4}-?\d{1,3}[A-Z+]?$")
 VBB_RE = re.compile(r"(?<!\d)900(\d{6})(?!\d)")
 EARTH = 6371000.0
 
@@ -631,7 +635,12 @@ def route_visits(data, station_by_key):
         tags = route["tags"]
         line = (tags.get("ref") or "").replace(" ", "").upper()
         kind = route_kind(tags)
-        if kind not in ("S", "U", "L") or not LINE_RE.match(line):
+        if GENERIC_CHANGES:
+            # Regional trains too; long-distance trains are left out (their length and the
+            # place they stop at along the platform change from run to run).
+            if kind not in ("S", "U", "L", "R") or not GENERIC_LINE_RE.match(line):
+                continue
+        elif kind not in ("S", "U", "L") or not LINE_RE.match(line):
             continue
         # A Stadtbahn with U lines (Stuttgart, the Ruhr) is U for the app.
         product = KIND_TO_PRODUCT[kind]
@@ -1008,6 +1017,19 @@ def record_id(station):
         return "900000" + station["vbb"][0][3:]
     if station["dhid"] and rg.dhid_state(station["dhid"][0]) not in ("11", "12"):
         return station["dhid"][0]
+    if GENERIC_CHANGES and station.get("name"):
+        # Outside Germany: the stop place id of the country where OpenStreetMap has one, else
+        # the UIC number, else the OpenStreetMap object. The app matches such a record by the
+        # names of its stations (ChangePositions: "the names are used where an id is not a VBB
+        # number"), so the id only has to tell the stations of the dataset apart.
+        tags = station.get("tags") or {}
+        ifopt = (tags.get("ref:IFOPT") or "").split(";")[0].strip()
+        if ifopt:
+            return ifopt
+        uic = (tags.get("uic_ref") or "").split(";")[0].strip()
+        if uic:
+            return "uic:" + uic
+        return "osm:%s/%d" % (station["type"], station["id"])
     return None
 
 
@@ -2479,6 +2501,10 @@ def parse_args(argv):
     parser.add_argument("--name", help="file name part for --bbox (osm-NAME.json)")
     parser.add_argument("--out-dir", help="where the assets go (default: the app's assets for berlin, "
                                           "else tools/osm-packs)")
+    parser.add_argument("--generic-change-positions", action="store_true",
+                        help="boarding positions for regions outside Germany too: stations without a VBB number or "
+                             "DHID get another id (ref:IFOPT, UIC number or the OpenStreetMap object) and are matched "
+                             "by name in the app, and regional lines count besides S- and U-Bahn (see docs/regions.md)")
     parser.add_argument("--split-regions", action="store_true",
                         help="also write one asset per German state into --packs-dir and print the sizes")
     parser.add_argument("--packs-dir", default=os.path.join(PACKS, "states"),
@@ -2494,7 +2520,9 @@ def parse_bbox(text):
 
 
 def main(argv=None):
+    global GENERIC_CHANGES
     args = parse_args(argv)
+    GENERIC_CHANGES = bool(args.generic_change_positions)
     name, box, state_code = region_spec(args)
     out_dir = os.path.abspath(args.out_dir) if args.out_dir else (ASSETS if name == "berlin" else PACKS)
     station_out, change_out = asset_names(name, out_dir)

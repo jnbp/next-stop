@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r44: settings, connections: a journey that is only the fallback of a better one (rule 3). -->
+    <string name="r44_fold_title">Gleiche Wege zusammenfassen</string>
+    <string name="r44_fold_text">Bei Knapp und Sprint steht eine Verbindung, die nur das ist, was du bekommst, wenn ein Umstieg einer besseren nicht klappt (derselbe Weg mit der nächsten Fahrt), nicht als eigene Spalte. Ist der Umstieg knapp, steht bei der besseren klein unter der Ankunft, wann du dann ankommst („sonst 20:42“). Bei Normal steht auch dieselbe Verbindung mit einer Fahrt früher los (entspannterer Umstieg, gleiche Ankunft) nicht als eigene Spalte: bei der späteren steht klein unter der Ankunft, wann du dafür losgehst („Relaxed: 14:26 los“). Wenn aus, hat jede Variante ihre eigene Spalte.</string>
+    <!-- Connection details: per change. -->
+    <string name="r44_detail_fallback">Falls der Umstieg nicht klappt: an %1$s</string>
+    <!-- A column that shows the fallback because the change of the better one is missed (station, line, time). -->
+    <string name="r44_slot_note">Umstieg in %1$s verpasst, weiter mit %2$s um %3$s</string>
+</resources>

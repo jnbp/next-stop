@@ -22,9 +22,10 @@ private val POSTCODE = Regex("^\\d{5}\\b")
  * that street address. For a house address (a street with a house number) a stop is never
  * taken for it, only an address at that number or, failing that, the best address in that
  * street. Without such a result the street address itself is taken. Null when
- * nothing was found; a failed request counts as nothing found for that form.
+ * nothing was found; a failed request counts as nothing found for that form, and tells
+ * [onFailure] (rv79 review: the appointment tile kept a network error as "place not found").
  */
-suspend fun TransitSource.resolvePlace(text: String): Stop? {
+suspend fun TransitSource.resolvePlace(text: String, onFailure: (() -> Unit)? = null): Stop? {
     val parts = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
     if (parts.isEmpty()) return null
     // A last part without digits after at least two others is the country.
@@ -43,6 +44,7 @@ suspend fun TransitSource.resolvePlace(text: String): Stop? {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            onFailure?.invoke()
             emptyList()
         }
     }

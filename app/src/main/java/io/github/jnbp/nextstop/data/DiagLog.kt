@@ -161,14 +161,21 @@ object DiagLog {
     }
 
     @PublishedApi
-    internal fun record(level: Char, tag: String, message: String, error: Throwable?) {
+    internal fun record(level: Char, tag: String, text: String, error: Throwable?) {
+        // No access key in any line, whatever built it (see LogSecrets): an error may name a whole address.
+        val message = LogSecrets.scrub(text)
+        val said = error?.toString()
+        val saidSafe = said?.let { LogSecrets.scrub(it) }
+        // The trace handed on names the causes too: one that names a key takes the trace away.
+        val causeNamesKey = error != null && generateSequence(error.cause) { it.cause }.take(8).any { val text = it.toString(); LogSecrets.scrub(text) != text }
         // A debug event is kept only with the verbose recording; without it, it only went to Logcat.
         if (level != 'D' || verbose) {
-            ring.add(System.currentTimeMillis(), level, tag, if (error == null) message else "$message: $error")
+            ring.add(System.currentTimeMillis(), level, tag, if (saidSafe == null) message else "$message: $saidSafe")
         }
         val out = sink ?: return
         try {
-            out.write(level, tag, message, error)
+            // An error that names a key is handed on as its scrubbed text only, without its trace.
+            if (said == saidSafe && !causeNamesKey) out.write(level, tag, message, error) else out.write(level, tag, "$message: $saidSafe", null)
         } catch (e: RuntimeException) {
             // No log of the system (tests on the JVM): the ring has the event.
         }

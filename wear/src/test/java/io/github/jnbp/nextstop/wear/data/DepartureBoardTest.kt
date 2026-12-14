@@ -64,13 +64,27 @@ class DepartureBoardTest {
         listOf(
             departure("S1", additional = true, platform = "2"),
             departure("S1", minutes = 5, additional = true),
-            departure("S1", additional = true, direction = "S Oranienburg"),
+            departure("S1", additional = true, direction = "Example Nord", platform = null),
             departure("S2", additional = true),
         ).forEach { extra ->
             val board = mergeReplacements(listOf(cancelled, extra))
             assertEquals(2, board.size)
             assertNull(board.first { it.additional }.replaces)
         }
+    }
+
+    @Test
+    fun anExtraRunThatEndsEarlierStandsInFromTheSamePlatformOrOnARing() {
+        // The same platform (written otherwise), another destination.
+        val cancelled = departure("S1", cancelled = true, platform = "Gl. 1")
+        val short = departure("S1", minutes = 1, additional = true, direction = "Example Halt", platform = "1")
+        assertEquals("S1", mergeReplacements(listOf(cancelled, short)).single().replaces)
+        // "S41 Ring 22:15 fällt aus" without a platform and the extra S41 to a station on the ring.
+        val ring = departure("S41", cancelled = true, direction = "Ring", platform = null)
+        val extra = departure("S41", minutes = 1, additional = true, direction = "Example Halt", platform = "11")
+        assertEquals(true, ringRun(ring))
+        assertEquals("S41", mergeReplacements(listOf(ring, extra)).single().replaces)
+        assertEquals(2, mergeReplacements(listOf(ring, departure("S41", minutes = 6, additional = true, direction = "Example Halt", platform = "11"))).size)
     }
 
     @Test

@@ -159,9 +159,23 @@ suspend fun nationwideDisruptions(
             }
         }
     }
-    val berlin = currentDisruptions(source, extra)
+    val berlin = currentDisruptions(source, extra, hubs = berlinOverviewWanted(anchors))
     mergeDisruptions(listOf(berlin) + regions.map { it.await() } + listOf(AlertHarvest.current()))
 }
+
+/**
+ * rv130 (owner abroad: "Meine Wege" spoke of Berlin): whether the overview asks the large stations
+ * of Berlin (HUB_STOPS): only where none of [anchors] (where the user is, home) is known, as
+ * before, or one of them lies near enough for Berlin's notices to fall into its region (the
+ * region of the page reaches WAYS_REGION_METERS around an anchor). In Budapest or Lisbon the
+ * notices come from the large stations around the user and home (regionDisruptions) and from the
+ * journeys loaded lately, not from ten requests to Berlin that the region would throw away.
+ */
+fun berlinOverviewWanted(anchors: List<Pair<Double, Double>>): Boolean =
+    anchors.isEmpty() || anchors.any { spotMeters(it, BERLIN_MIDDLE) <= BERLIN_OVERVIEW_REACH_METERS }
+
+// How far from the middle of Berlin a place still gets the notices of its large stations: their reach and the region's radius.
+private const val BERLIN_OVERVIEW_REACH_METERS = 70_000.0
 
 // The middle of Berlin, and how far from it the large stations of the overview reach.
 private val BERLIN_MIDDLE = 52.5200 to 13.4050

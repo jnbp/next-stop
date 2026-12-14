@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv99: the main button of a journey's page once its first ride has left (it can no longer be caught from the start): following it from on board. -->
+    <string name="rv99_already_aboard">Already aboard</string>
+    <!-- rv99 review: Plan B shows a tighter level than the one chosen for the connections, as nothing is at that level: chosen level, shown level (level words). -->
+    <string name="rv99_plan_b_stand_in">No other ways at %1$s – showing %2$s</string>
+</resources>

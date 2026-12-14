@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r48tile: complications never show a bare clock time. -->
+    <string name="r48tile_hours_short">%dh</string>
+    <string name="r48tile_comp_appointment">Termin</string>
+    <string name="r48tile_departure_spoken">%1$s Richtung %2$s, Abfahrt %3$s</string>
+</resources>

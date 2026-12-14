@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="rv160_disruptions">
+        <item quantity="one">%d Störung</item>
+        <item quantity="other">%d Störungen</item>
+    </plurals>
+    <plurals name="rv160_notices">
+        <item quantity="one">%d Hinweis</item>
+        <item quantity="other">%d Hinweise</item>
+    </plurals>
+    <string name="rv160_flag_disruption">Störung</string>
+    <string name="rv160_flag_notice">Hinweis</string>
+    <string name="rv160_flag_open">Hinweis dieser Fahrt zeigen</string>
+    <string name="rv160_flag_jump">Hinweis bei der Fahrt zeigen, wo er steht</string>
+    <string name="rv160_summary_jump">Zur Fahrt mit dem Hinweis</string>
+    <string name="rv160_kw_replacement">Ersatzverkehr</string>
+    <string name="rv160_kw_cancellations">Ausfälle</string>
+    <string name="rv160_kw_detour">Umleitung</string>
+    <string name="rv160_kw_closure">Sperrung</string>
+    <string name="rv160_kw_delays">Verspätungen</string>
+    <string name="rv160_kw_construction">Bauarbeiten</string>
+    <string name="rv160_kw_emergency">Einsatz</string>
+    <string name="rv160_kw_strike">Streik</string>
+    <string name="rv160_kw_lift">Aufzug</string>
+</resources>

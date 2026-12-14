@@ -22,6 +22,9 @@ private const val SIGNS_FADE_MILLIS = 320
  */
 @Composable
 fun StopSignsIntro(map: MapLibreMap?, styleTick: Int, hasSigns: Boolean) {
+    // rv163: the signs fade by the zoom (their layers' opacity, see ZoomTiers.kt); here only the
+    // style's placement fade follows the animations and the battery saver (see MapMotion).
+    MapPlacementFade(map, styleTick)
     val animate = rememberAnimationsOn()
     val signsThere by rememberUpdatedState(hasSigns)
     LaunchedEffect(map, styleTick) {
@@ -51,5 +54,21 @@ fun StopSignsIntro(map: MapLibreMap?, styleTick: Int, hasSigns: Boolean) {
                 // A style that is gone needs nothing.
             }
         }
+    }
+}
+
+
+/**
+ * rv150/rv163: sets the style's placement fade (symbols that give way to each other, see
+ * MapMotion.kt) as the animations and the battery saver are now, again whenever they change.
+ */
+@Composable
+private fun MapPlacementFade(map: MapLibreMap?, styleTick: Int) {
+    val animate = rememberAnimationsOn()
+    val saving = BatterySaver.active
+    LaunchedEffect(map, styleTick, animate, saving) {
+        val readyMap = map ?: return@LaunchedEffect
+        if (!MapAlive.alive(readyMap)) return@LaunchedEffect
+        readyMap.style?.takeIf { it.isFullyLoaded }?.let { applyMapTransition(it, MapMotion.transitionLevel(animate)) }
     }
 }

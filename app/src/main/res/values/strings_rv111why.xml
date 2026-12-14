@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv111: a tap on an estimated time ("~09:20") opens a small sheet that says why it is estimated. -->
+    <string name="rv111_why_action">Why estimated?</string>
+    <!-- Title of the sheet; %1$s is the estimated time with its mark, e.g. "~09:20". -->
+    <string name="rv111_why_title">Why %1$s?</string>
+
+    <!-- %1$s stop before, %2$s its delay, %3$s the delay the live data gives here, %4$s minutes of timetable between, %5$s the delay the app keeps. -->
+    <string name="rv111_implausible">At %1$s the live data said %2$s, here only %3$s. No bus or train makes up that much in %4$s minutes of timetable, so the app carries the delay on: %5$s.</string>
+    <!-- As rv111_implausible, where the delay at the stop before (%2$s) is itself the app's estimate. -->
+    <string name="rv111_implausible_from_estimate">At %1$s the app already had to estimate the delay: %2$s. The live data gives only %3$s here. No bus or train makes up that much in %4$s minutes of timetable, so the app carries the delay on: %5$s.</string>
+    <string name="rv111_implausible_too_soon">The live data would have this stop reached less than half a minute after %1$s, whose time the app already had to estimate. So it keeps %2$s here as well.</string>
+    <!-- %1$s the stop before, %2$s minutes of timetable to here. -->
+    <string name="rv111_after_timetable">There is no live data for %1$s, the stop before, only the timetable. The live time here would be reached faster than the %2$s minutes of the run allow, so the app counts with the time the run needs.</string>
+    <!-- %1$s the stop of the change saved, %2$s the line. -->
+    <string name="rv111_stay_seated">You stay seated at %1$s instead of changing into the next %2$s. The app doesn\'t know the times of your own vehicle from there, so it shows those of the %2$s behind you. You\'ll be there no later.</string>
+    <string name="rv111_stay_seated_no_line">You stay seated at %1$s instead of changing into the next vehicle of the same line. The app doesn\'t know the times of your own vehicle from there, so it shows those of the one behind you. You\'ll be there no later.</string>
+    <!-- %1$s the next ride, %2$s its departure. -->
+    <string name="rv111_before_next_ride">Newer times would have you arrive after your next ride, %1$s, has left. The app shows the arrival at its departure, %2$s, at the latest.</string>
+    <string name="rv111_walk_after_ride">This walk starts when your %1$s arrives, and that arrival is estimated. Its times move along with it.</string>
+    <string name="rv111_walk_after_ride_no_line">This walk starts when your ride before arrives, and that arrival is estimated. Its times move along with it.</string>
+    <string name="rv111_walk_from_now">You are on foot now, so this walk is counted from now.</string>
+    <string name="rv111_left">Your location shows you have left this part already. So it ended now for you, whatever its live time says.</string>
+    <string name="rv111_ended_before_next">You are on %1$s already, so this part ended before it left. Its live time can\'t have been right.</string>
+    <!-- %1$s the line, %2$s its departure. -->
+    <string name="rv111_overdue">Your %1$s was due at %2$s and hasn\'t left with you yet. The app expects it any moment.</string>
+    <string name="rv111_overdue_no_line">Your ride was due at %1$s and hasn\'t left with you yet. The app expects it any moment.</string>
+    <string name="rv111_position_no_realtime">There is no live data for this ride, only the timetable. So the app works the time out from your location.</string>
+    <!-- %1$s the live time that does not fit. -->
+    <string name="rv111_position_live_off">The live time (%1$s) doesn\'t fit where you are. So the app works the time out from your location.</string>
+    <string name="rv111_position_ahead_of_live">Your vehicle is ahead of its live times. So the app works the time out from your location.</string>
+    <string name="rv111_position_diverted">Your ride has left its usual route, so every time is a guess. The app works it out from your location.</string>
+    <string name="rv111_position_final">In the last minutes your location knows best, so the app works the time out from where you are.</string>
+    <string name="rv111_position_plain">The app works this time out from your location, as it is more than a minute off the live data.</string>
+    <!-- %1$s stop passed, %2$s next stop, %3$s distance left, e.g. "1.2 km". -->
+    <string name="rv111_position_between">You are between %1$s and %2$s, %3$s from your stop.</string>
+    <string name="rv111_position_ahead">Next stop %1$s, %2$s to go to your stop.</string>
+    <string name="rv111_position_left">%1$s to go to your stop.</string>
+    <string name="rv111_position_passed">The operator reports %1$s, but that time has passed and your location says you are still on your way. So the app works the time out from where you are.</string>
+    <string name="rv111_generic">The live data for this ride is missing here or can\'t be right, so the app estimated this time.</string>
+    <string name="rv111_generic_live">The app estimated this time, mostly from your location: there is no live data for it, or it can\'t be right.</string>
+
+    <string name="rv111_fact_planned">Timetable %1$s</string>
+    <string name="rv111_fact_reported">operator reports %1$s</string>
+    <string name="rv111_fact_no_live">no live time from the operator</string>
+    <string name="rv111_fact_now">now %1$s</string>
+    <string name="rv111_fact_provider_delay">live forecast %1$s</string>
+    <string name="rv111_fact_kept_delay">estimated %1$s</string>
+    <!-- %1$s how long ago, e.g. "20 s". -->
+    <string name="rv111_fact_fix">Location %1$s ago</string>
+    <string name="rv111_fact_fix_now">Location just now</string>
+    <!-- %1$s the stop, %2$s the departure of the vehicle behind there. -->
+    <string name="rv111_fact_behind">Vehicle behind leaves %1$s at %2$s</string>
+    <string name="rv111_fact_next_leaves">%1$s leaves at %2$s</string>
+
+    <string name="rv111_until_live">As soon as live data comes in that can be right, the real time shows here.</string>
+    <string name="rv111_until_own_vehicle">As soon as the times of your own vehicle are known, they show here.</string>
+    <string name="rv111_until_position">Worked out again with every new location. Once the live data fits again, the live time shows here.</string>
+    <string name="rv111_until_ride_arrives">Once the real arrival of the ride is known, the walk moves with it.</string>
+    <string name="rv111_until_departs">Once the ride leaves, the time follows it.</string>
+</resources>

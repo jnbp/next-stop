@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The transfers of a connection in its peek card; its duration stands in the head. -->
+    <string name="r30s_peek_transfers">Transfers: %1$d</string>
+</resources>

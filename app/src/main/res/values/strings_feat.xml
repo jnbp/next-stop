@@ -131,7 +131,6 @@
     <!-- Disruptions on the main maps. -->
     <string name="map_notices_title">Disruptions on the map</string>
     <string name="map_notices_text">A warning sign at stops a known disruption is about: lifts, moved stops, stops a notice names. Notices of a whole line without a place get none.</string>
-    <string name="map_notice_hide">Hide on map</string>
     <plurals name="map_notices_here">
         <item quantity="one">%1$d disruption here</item>
         <item quantity="other">%1$d disruptions here</item>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv118map: the search of the countries on the page "Regions & data" -->
+    <string name="rv118_regions_search_hint">Search a country or region</string>
+    <string name="rv118_regions_search_none">No country or region matches “%1$s”.</string>
+    <!-- rv118map: at the top of Germany's operators and data sources -->
+    <string name="rv118_de_wide_title">All of Germany: long-distance, regional and local</string>
+    <string name="rv118_de_wide_text">The timetables of every operator, DB Fernverkehr and DB Regio included, come through DELFI, the nationwide data set at Transitous.</string>
+    <string name="rv118_de_wide_live_partly">Live times: long-distance yes, regional and local in part.</string>
+    <string name="rv118_de_wide_live_all">Live times: long-distance, regional and local.</string>
+    <string name="rv118_de_wide_live_long">Live times: long-distance.</string>
+</resources>

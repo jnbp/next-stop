@@ -159,6 +159,8 @@ fun shortcutPick(
         now.isBefore(startedAt.plusSeconds(QUIET_START_SECONDS))
     val threshold = shortcutThresholdSeconds(rules.everyMinute, rules.thresholdMinutes)
     val minGain = if (quiet) maxOf(threshold, QUIET_START_GAIN_SECONDS) else threshold
+    val ownRides = ownRidesFrom(shown, point)
+    val planLegs = planLegsAt(shown, point)
     return options
         .asSequence()
         .filter { !it.cancelled && it.rides.isNotEmpty() && !it.departure.isBefore(point.time.minusSeconds(GET_OFF_MARGIN_SECONDS)) }
@@ -167,10 +169,15 @@ fun shortcutPick(
         .filter { option -> rules.everyMinute || !rules.sameComfort || optionBoardings(point, option) <= ahead }
         .mapNotNull { option ->
             val action = shortcutAction(shown, point, option) ?: return@mapNotNull null
-            val own = onOwnBasis(shown, point, option)
+            // One basis (rv81, see SuggestionRule.kt): the own vehicle's current realtime, and a
+            // timetable-only run of a line the plan rides late taken as late as the plan.
+            val own = onPlanBasis(ownRides, onOwnBasis(shown, point, option))
             // Every change from where the traveller is on as the level allows, from when the own vehicle gets there.
             if (!reachableAt(ownPoint, own, level)) return@mapNotNull null
-            ShortcutPick(option, gainSeconds(shown, own), action, own.arrival)
+            val gain = gainSeconds(shown, own)
+            // Meaningfully different and really better: no re-split of one line, the gain on one basis.
+            if (suggestionVerdict(planLegs, suggestedLegsAt(point, option), gain, minGain) != SuggestionVerdict.Ok) return@mapNotNull null
+            ShortcutPick(option, gain, action, own.arrival)
         }
         .filter { pick ->
             pick.gainSeconds >= minGain &&
@@ -179,6 +186,15 @@ fun shortcutPick(
         }
         .sortedWith(compareByDescending<ShortcutPick> { it.gainSeconds }.thenBy { it.option.transfers })
         .firstOrNull()
+}
+
+/**
+ * The legs of the plan [journey] from [point] on, as a suggestion from there is compared with
+ * them (see [joinedAtPoint]): from the last ride kept on (the ride on board whole).
+ */
+fun planLegsAt(journey: Journey, point: ReplanPoint): List<Leg> {
+    val lastRide = point.kept.indexOfLast { !it.walking }
+    return journey.legs.drop(if (lastRide < 0) point.kept.size else lastRide)
 }
 
 /** The rides boarded on [legs]. */

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The setting whether the nearest stop is marked on the map when the app opens. -->
+    <string name="r40ui_preselect_stop_title">Preselect a stop when opening</string>
+    <string name="r40ui_preselect_stop_text">The nearest stop is marked on the map when you open the app. Off, no stop is marked until you tap one.</string>
+</resources>

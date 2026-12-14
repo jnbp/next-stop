@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv133import: why a file gave no trip, said specifically. -->
+    <string name="trip_import_pdf_no_trip">In diesem Ticket wurde keine Fahrt erkannt. Du kannst die Verbindung selbst suchen.</string>
+    <string name="trip_import_pdf_broken">Dieses PDF ist beschädigt oder zu aufwendig und lässt sich nicht lesen.</string>
+    <string name="trip_import_too_large">Diese Datei ist zu groß für einen Import.</string>
+</resources>

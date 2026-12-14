@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: the chart selection of the open search as JSON (see SelectionCapture.kt). -->
+    <string name="r47fix_selection_copy">Diagramm-Auswahl kopieren</string>
+    <string name="r47fix_selection_copy_text">Alle Verbindungen der offenen Suche mit Zeiten, Linien und Fahrten, die Abfahrtstafeln, die Einstellungen und warum jede Spalte gezeigt oder ausgeblendet wird, als JSON in die Zwischenablage. Es wird nichts gesendet.</string>
+    <string name="r47fix_selection_copied">Diagramm-Auswahl kopiert</string>
+    <string name="r47fix_selection_none">Noch keine Suche angezeigt</string>
+    <string name="r47fix_selection_copied_less">Diagramm-Auswahl kopiert, wegen der Größe ohne einige Details</string>
+    <string name="r47fix_selection_too_large">Die Suche ist zu groß für die Zwischenablage</string>
+    <string name="r47fix_selection_failed">Die Diagramm-Auswahl konnte nicht kopiert werden</string>
+</resources>

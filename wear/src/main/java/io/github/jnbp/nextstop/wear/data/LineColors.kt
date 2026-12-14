@@ -65,13 +65,19 @@ fun onLineArgb(argb: Long): Long {
     val opaque = argb or 0xFF000000
     if (opaque == LINE_COLORS["U4"]) return 0xFF000000
     if (opaque in SUBWAY_SIGN_COLORS) return 0xFFFFFFFF
-    fun linear(channel: Long): Double {
-        val c = (channel and 0xFF) / 255.0
-        return if (c <= 0.04045) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
-    }
-    val luminance = 0.2126 * linear(argb shr 16) + 0.7152 * linear(argb shr 8) + 0.0722 * linear(argb)
-    return if (luminance > 0.45) 0xFF16130A else 0xFFFFFFFF
+    // Every other ground: the one rule of the phone and the watch (see inkOnArgb).
+    return inkOnArgb(opaque)
 }
+
+/**
+ * The track under a bar drawn in [inkArgb] on a line colour (r31wear: the progress on the trip
+ * card): the same ink, faint. Bar and track take the ink of the ground ([onLineArgb]), dark on
+ * light line colours as the U4's yellow, white on dark ones, as the phone draws on line colours.
+ */
+fun onLineTrackArgb(inkArgb: Long): Long = (inkArgb and 0x00FFFFFFL) or ON_LINE_TRACK_ALPHA
+
+// How strong the track under a bar on a line colour is (about 30 %).
+private const val ON_LINE_TRACK_ALPHA = 0x4D000000L
 
 /**
  * Whole minutes from [now] until [time], never below zero: the full minutes left, as the phone

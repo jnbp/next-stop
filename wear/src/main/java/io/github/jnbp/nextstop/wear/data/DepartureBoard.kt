@@ -57,10 +57,26 @@ fun mergeReplacements(departures: List<Departure>): List<Departure> {
     return merged.filterIndexed { index, _ -> index !in replaced && index !in doubled }
 }
 
-/** True when [extra] (an additional run) stands in for [regular], a cancelled run. */
+private val RING_WORD = Regex("(^|[^\\p{L}])ring(bahn)?($|[^\\p{L}])", RegexOption.IGNORE_CASE)
+private val PLATFORM_WORD = Regex("^(gleis|gl\\.?|platform|bstg\\.?|bahnsteig|steig)(?![a-z])\\s*")
+
+/** True for a run around a ring: its direction says so ("Ring", "Ringbahn S41"). */
+internal fun ringRun(run: Departure): Boolean = RING_WORD.containsMatchIn(run.direction)
+
+/** A platform without its word, blanks and case ("Gl. 7" is "7"); null for none. */
+private fun platformOf(run: Departure): String? =
+    run.platform?.trim()?.lowercase()?.replace(PLATFORM_WORD, "")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() }
+
+/**
+ * True when [extra] (an additional run) stands in for [regular], a cancelled run: the same way,
+ * or another destination (a run that ends earlier) from the very same platform or in the place
+ * of a ring train. As on the phone (standsIn), without the places the watch does not have.
+ */
 private fun replaces(extra: Departure, regular: Departure): Boolean {
     if (!regular.cancelled || regular.additional) return false
-    return sameRun(extra, regular, REPLACEMENT_WINDOW_MINUTES)
+    if (sameRun(extra, regular, REPLACEMENT_WINDOW_MINUTES)) return true
+    val onePlatform = platformOf(extra) != null && platformOf(extra) == platformOf(regular)
+    return (onePlatform || ringRun(regular) && !ringRun(extra)) && sameRun(extra, regular, REPLACEMENT_WINDOW_MINUTES, anyWay = true)
 }
 
 /** True when [extra] (an additional run that goes) is the same train as [regular], a regular run that goes too. */
@@ -70,11 +86,17 @@ private fun doubles(extra: Departure, regular: Departure): Boolean {
     return sameRun(extra, regular, windowMinutes = 0)
 }
 
-/** Same line, way, platform and planned minute (within [windowMinutes]); the watch shows one stop at a time. */
-private fun sameRun(extra: Departure, regular: Departure, windowMinutes: Long): Boolean {
+/**
+ * Same line, way (unless [anyWay]) and planned minute (within [windowMinutes]), and the same
+ * platform where both name one (a cancelled run often has none any more); the watch shows one
+ * stop at a time.
+ */
+private fun sameRun(extra: Departure, regular: Departure, windowMinutes: Long, anyWay: Boolean = false): Boolean {
     if (!extra.line.equals(regular.line, ignoreCase = true) || extra.product != regular.product) return false
-    if (!extra.direction.trim().equals(regular.direction.trim(), ignoreCase = true)) return false
-    if (extra.platform?.trim().orEmpty() != regular.platform?.trim().orEmpty()) return false
+    if (!anyWay && !extra.direction.trim().equals(regular.direction.trim(), ignoreCase = true)) return false
+    val first = platformOf(extra)
+    val second = platformOf(regular)
+    if (first != null && second != null && first != second) return false
     val a = (extra.plannedTime ?: extra.time)?.div(60_000) ?: return false
     val b = (regular.plannedTime ?: regular.time)?.div(60_000) ?: return false
     return kotlin.math.abs(a - b) <= windowMinutes
@@ -169,3 +191,14 @@ private val NAME_LINE_SUFFIX = Regex("(\\s+(s|u|re|rb)\\d+)+$")
  */
 fun departureBoard(departures: List<Departure>): List<Departure> =
     inDepartureOrder(withoutDoubleRides(mergeReplacements(departures)))
+
+/**
+ * The disruption a departure board shows at its top (r30wear): the first of the providers'
+ * warnings of [departures] (each text once, in the order of the board) and how many other ones
+ * there are; null where none came.
+ */
+fun boardDisruption(departures: List<Departure>): Pair<String, Int>? {
+    val texts = departures.flatMap { it.warnings }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val first = texts.firstOrNull() ?: return null
+    return first to texts.size - 1
+}

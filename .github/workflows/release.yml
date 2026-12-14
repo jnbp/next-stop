@@ -1,0 +1,263 @@
+# Release of Next Stop when a version tag (v0.4.0, ...) is pushed. Two independent jobs:
+#
+# - "github": the phone APK (flavour "github") and the watch APK, both signed with the GitHub
+#   release key, attached to the GitHub release of the tag with their SHA-256
+#   (docs/github-release.md). The GitHub phone app pairs only with the GitHub watch app.
+# - "play": the phone bundle (flavour "play") and the watch bundle, signed with the Play upload
+#   key and uploaded to Google Play as a DRAFT, on the internal test unless the repository
+#   variable PLAY_TRACK names another track (docs/play-upload.md): nothing is rolled out and
+#   nothing is sent for review; the owner does that in the Play Console. Runs only when its
+#   secrets exist; without them the job is skipped and the GitHub job is not affected.
+#
+# No build gets built-in keys (docs/keys.md). Every third-party action is pinned to a commit.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      name: ${{ steps.read.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        name: The tag names the version of both apps
+        run: |
+          read -r name code wear_name wear_code <<< "$(python3 tools/play_release.py versions)"
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$tag" != "$name" ] || [ "$tag" != "$wear_name" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName (phone $name, watch $wear_name)"
+            exit 1
+          fi
+          if [ "$wear_code" -ne $((1000000 + code)) ]; then
+            echo "::error::The watch's versionCode ($wear_code) must be 1000000 + the phone's ($code)"
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Unit tests of the release tools
+        run: python3 -m unittest tools/test_play_release.py
+
+  github:
+    name: GitHub release (APKs)
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The signing secrets are there
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Repository secrets missing:$missing (docs/play-upload.md, part B)"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build the GitHub phone APK and the watch APK
+        # No NEXTSTOP_* keys are passed on purpose (see the top of this file).
+        run: ./gradlew --no-daemon --stacktrace :app:assembleGithubRelease :wear:assembleRelease
+
+      - name: Sign both APKs and compute their SHA-256
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          keystore="$RUNNER_TEMP/github-release.jks"
+          # The keystore exists only for this step, outside the checkout, and is removed at its end.
+          trap 'rm -f "$keystore" "$RUNNER_TEMP"/aligned-*.apk' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$keystore"
+          tools="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          mkdir -p dist
+          sign() {
+            "$tools/zipalign" -p -f 4 "$1" "$RUNNER_TEMP/aligned-$2"
+            "$tools/apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+              --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD --out "dist/$2" "$RUNNER_TEMP/aligned-$2"
+            "$tools/apksigner" verify --print-certs "dist/$2"
+            (cd dist && sha256sum "$2" > "$2.sha256")
+          }
+          sign app/build/outputs/apk/github/release/app-github-release-unsigned.apk "next-stop-$VERSION.apk"
+          sign wear/build/outputs/apk/release/wear-release-unsigned.apk "next-stop-wear-$VERSION.apk"
+          cat dist/*.sha256
+
+      - name: Remove the keystore (also after a failure or a cancel)
+        if: always()
+        run: rm -f "$RUNNER_TEMP/github-release.jks" "$RUNNER_TEMP"/aligned-*.apk
+
+      - name: Attach the APKs to the release of the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          files="dist/next-stop-$VERSION.apk dist/next-stop-$VERSION.apk.sha256 dist/next-stop-wear-$VERSION.apk dist/next-stop-wear-$VERSION.apk.sha256"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            # A draft from the template: the owner writes the notes and publishes it (as the
+            # latest release, which is the one the app's update check reads).
+            # docs/release-notes-<version>.md (German and English) fills in the changes.
+            python3 tools/play_release.py github-notes --version "$VERSION" --out "$RUNNER_TEMP/notes.md"
+            gh release create "$GITHUB_REF_NAME" $files --draft --title "Next Stop $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" --repo "$GITHUB_REPOSITORY"
+          fi
+
+  play-ready:
+    name: Are the Play secrets there?
+    needs: version
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in PLAY_SERVICE_ACCOUNT_JSON PLAY_UPLOAD_KEYSTORE_BASE64 PLAY_UPLOAD_KEYSTORE_PASSWORD PLAY_UPLOAD_KEY_ALIAS PLAY_UPLOAD_KEY_PASSWORD; do
+            [ -n "$(printenv "$name")" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::No upload to Google Play: secrets missing:$missing (docs/play-upload.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  play:
+    name: Google Play (draft)
+    needs: [version, play-ready]
+    if: needs.play-ready.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      PACKAGE: io.github.jnbp.nextstop
+      # The track of the draft: the internal test unless the repository variable PLAY_TRACK
+      # names another one (alpha, beta, production or a closed test's name; the app is not in
+      # production yet); the watch goes to the matching Wear OS track (tools/play_release.py
+      # wear-track: internal -> wear:qa, production -> wear:production).
+      PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Release notes (German and English) from fastlane/metadata
+        run: python3 tools/play_release.py whatsnew --out "$RUNNER_TEMP/whatsnew"
+
+      - id: wear
+        name: The Wear OS track that belongs to the phone's track
+        run: |
+          set -eu
+          track="$(python3 tools/play_release.py wear-track "$PLAY_TRACK")"
+          echo "track=$track" >> "$GITHUB_OUTPUT"
+          echo "phone: $PLAY_TRACK, watch: $track"
+
+      - name: The version codes are new on Google Play
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 tools/play_release.py check-version-codes --package "$PACKAGE"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Build the Play bundles of phone and watch
+        run: ./gradlew --no-daemon --stacktrace :app:bundlePlayRelease :wear:bundleRelease
+
+      - name: Sign both bundles with the upload key
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -eu
+          keystore="$RUNNER_TEMP/play-upload.jks"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$PLAY_UPLOAD_KEYSTORE_BASE64" | base64 -d > "$keystore"
+          mkdir -p "$RUNNER_TEMP/play"
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab "$RUNNER_TEMP/play/phone.aab"
+          cp wear/build/outputs/bundle/release/wear-release.aab "$RUNNER_TEMP/play/wear.aab"
+          for aab in "$RUNNER_TEMP/play/phone.aab" "$RUNNER_TEMP/play/wear.aab"; do
+            jarsigner -keystore "$keystore" -storepass:env PLAY_UPLOAD_KEYSTORE_PASSWORD \
+              -keypass:env PLAY_UPLOAD_KEY_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
+              "$aab" "$PLAY_UPLOAD_KEY_ALIAS"
+            # jarsigner -verify also exits 0 for an unsigned file: the bundle must say it is verified.
+            if ! jarsigner -verify "$aab" | grep -q "^jar verified\.$"; then
+              echo "::error::$(basename "$aab") is not signed"
+              exit 1
+            fi
+          done
+
+      - name: Remove the keystore (also after a failure or a cancel)
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-upload.jks"
+
+      - name: Upload the phone bundle as a draft
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE }}
+          releaseFiles: ${{ runner.temp }}/play/phone.aab
+          releaseName: ${{ needs.version.outputs.name }}
+          track: ${{ env.PLAY_TRACK }}
+          status: draft
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew
+
+      - name: Upload the watch bundle as a draft (Wear OS track)
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ env.PACKAGE }}
+          releaseFiles: ${{ runner.temp }}/play/wear.aab
+          releaseName: ${{ needs.version.outputs.name }} (Wear OS)
+          track: ${{ steps.wear.outputs.track }}
+          status: draft
+          whatsNewDirectory: ${{ runner.temp }}/whatsnew

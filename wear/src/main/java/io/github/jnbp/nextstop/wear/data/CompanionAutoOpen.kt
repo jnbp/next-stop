@@ -187,6 +187,12 @@ object CompanionAutoOpen {
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
             .setContentTitle(context.getString(R.string.trip_started_title))
             .setContentText(context.getString(R.string.trip_started_text))
+            // r30wear: the badge of the first line as the picture, the accent as the colour.
+            .setColor(WatchStore.accent.value.toInt())
+            .apply {
+                val trip = WatchStore.trip.value
+                trip.line?.let { line -> lineBadgeBitmap(context, line, trip.product, trip.color)?.let { setLargeIcon(it) } }
+            }
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

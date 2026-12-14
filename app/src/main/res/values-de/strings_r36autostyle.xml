@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r36autostyle_advanced">Erweitert</string>
+    <string name="r36autostyle_text">Automatisch wechselt mit dem hellen oder dunklen Design deines Handys.</string>
+    <string name="r36autostyle_light">Bei hellem Design</string>
+    <string name="r36autostyle_dark">Bei dunklem Design</string>
+</resources>

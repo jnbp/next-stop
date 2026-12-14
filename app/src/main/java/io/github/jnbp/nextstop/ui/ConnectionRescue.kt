@@ -55,6 +55,7 @@ object ConnectionRescue {
         state.value = null
         notices.clear()
         RescueInBackground.searches.clear()
+        GpsReplanCheck.clear()
     }
 
     /** "Take the S7 at 16:06?" for [found]. */

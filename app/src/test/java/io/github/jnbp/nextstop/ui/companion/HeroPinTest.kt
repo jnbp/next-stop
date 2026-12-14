@@ -50,7 +50,7 @@ class HeroPinTest {
 
     @Test
     fun theBoxIsDrawnOnlyAboveTheSheet() {
-        // Hero corners (Joel 19.11.): the sheet's top edge at 400: the whole box (100..200) and its shadow are drawn.
+        // Hero corners (the owner 19.11.): the sheet's top edge at 400: the whole box (100..200) and its shadow are drawn.
         assertEquals(300f, heroClipBottom(heroTop = 100f, sheetTop = 400f)!!, 0.0001f)
         // Pulled up over half of the box: drawn down to the sheet's edge only.
         assertEquals(50f, heroClipBottom(heroTop = 100f, sheetTop = 150f)!!, 0.0001f)

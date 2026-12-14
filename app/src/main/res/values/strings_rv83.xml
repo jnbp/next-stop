@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv83: regions and data (docs/regions.md): the detected region, the coverage map, the page "Regions & data", the line on the start page. -->
+    <string name="rv83_regions_entry">Regions &amp; data</string>
+    <string name="rv83_regions_intro">What data there is where, what is on this phone and what loads by itself.</string>
+    <string name="rv83_none_detected">No region detected yet</string>
+    <string name="rv83_none_detected_text">As soon as the app knows where you are, it shows your region here. You can also pick it yourself.</string>
+    <string name="rv83_choose">Choose yourself</string>
+    <string name="rv83_part_realtime">live times</string>
+    <string name="rv83_part_some_realtime">live times in parts</string>
+    <string name="rv83_part_platforms">platforms</string>
+    <string name="rv83_part_walks">change walks</string>
+    <string name="rv83_no_pack_here">There is no station data to download for this region yet.</string>
+    <string name="rv83_continue">you can go on, it keeps loading</string>
+    <string name="rv83_map_title">Coverage</string>
+    <string name="rv83_map_desc">Map of the data coverage worldwide, coloured by data level. The list below has the same regions.</string>
+    <string name="rv83_map_desc_setup">Map of the data coverage worldwide, coloured by data level. Your region and its data are named above.</string>
+    <string name="rv83_map_hint">Tap an area for its data and size.</string>
+    <string name="rv83_legend_loaded">On this phone</string>
+    <string name="rv83_downloaded">Downloaded</string>
+    <string name="rv83_delete_all_title">Delete all regions?</string>
+    <string name="rv83_hint_loading">Loading station data for %1$s · %2$d %%</string>
+    <string name="rv83_hint_no_data">No station data for %1$s on this phone</string>
+</resources>

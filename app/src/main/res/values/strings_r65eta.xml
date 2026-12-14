@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The small extra line under the arrival on the phone's live trip (variant A). -->
+    <string name="r65_eta_by_gps">by GPS approx. %1$s</string>
+    <string name="r65_eta_timetable">Timetable %1$s</string>
+    <string name="r65_eta_live_lags">Live %1$s lags behind</string>
+    <string name="r65_eta_live_off">Live %1$s doesn\'t match the position</string>
+    <string name="r65_eta_diversion">Diversion – time uncertain</string>
+    <string name="r65_eta_live">Live %1$s</string>
+    <!-- Replanning the way on from the GPS arrival. -->
+    <string name="r65_replan_gps">Recalculate connection (from approx. %1$s by GPS)</string>
+    <string name="r65_replan_gps_text">Searches ways from %1$s to the destination. Nothing changes until you pick one.</string>
+    <string name="r65_replan_auto_title">Check connection automatically by GPS arrival</string>
+    <string name="r65_replan_auto_text">When GPS says you\'ll reach a change at least 2 minutes later than shown, the live trip looks for connections from there once and offers them quietly. It never switches by itself.</string>
+    <string name="r65_replan_gps_checked">Connections from approx. %1$s (by GPS) checked</string>
+</resources>

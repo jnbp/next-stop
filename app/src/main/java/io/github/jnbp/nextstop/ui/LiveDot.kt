@@ -84,20 +84,13 @@ fun livePulseReach(phase: Float): Float {
     return LIVE_PULSE_REACH_DP * eased
 }
 
+/** rv137 review: the strength [beat] of the ring at [tierShare] of the badges' own (their pop at a crossing of the zoom). */
+fun livePulseTierOpacity(beat: Float, tierShare: Float): Float = beat * tierShare.coerceIn(0f, 1f)
+
 /** How strong the ring of the pulse is at [phase]: it fades out as it grows. */
 fun livePulseOpacity(phase: Float): Float {
     val p = phase.coerceIn(0f, 1f)
     return LIVE_PULSE_OPACITY * (1f - p)
-}
-
-/**
- * Where the middle of the live dot lies from the middle of a badge with a text of [length]
- * characters, in dp, right and down positive: at its upper right corner, a little inside.
- */
-fun liveDotOffset(length: Int): FloatArray {
-    val halfWidth = (length.coerceAtLeast(1) * BADGE_CHAR_DP + BADGE_SIDE_DP) / 2.0
-    val halfHeight = BADGE_HEIGHT_DP / 2.0
-    return floatArrayOf((halfWidth - LIVE_DOT_INSET_DP).toFloat(), (-halfHeight + LIVE_DOT_INSET_DP).toFloat())
 }
 
 /** How far the live dot, white outline included, reaches beyond the corner of its badge, in dp. */

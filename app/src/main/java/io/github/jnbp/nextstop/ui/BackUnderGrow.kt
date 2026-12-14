@@ -50,3 +50,61 @@ internal fun backLeftSeen(active: Boolean, closed: Boolean, seenBefore: Boolean)
  * so it must not stand there whole again for those last frames.
  */
 internal fun backLeftHidden(active: Boolean, seen: Boolean): Boolean = !active && seen
+
+/**
+ * Read while drawing: the page in front was closed by a back gesture that was let go
+ * ([leftByBack]), it is closed ([open] false) and the gesture's fade is over ([active] false),
+ * so nothing of it is drawn until the transition has taken it away, whatever its composed look
+ * still says. [backLeftHidden] decides the same while composing and so only from the next
+ * composition on; the preview resets its fade to 1 and its progress to 0 as soon as the
+ * gesture is over, and a frame drawn with those values and the look composed under the gesture
+ * (or with a look composed without it) showed the page whole again for a frame.
+ */
+internal fun backLeftGone(leftByBack: Boolean, open: Boolean, active: Boolean): Boolean = leftByBack && !open && !active
+
+/** The look the page in front was composed with (see the page of a journey in Connections.kt). */
+internal enum class BackPageLook {
+    /** Under the gesture: shrinking, at the opacity of its fade. */
+    Front,
+
+    /** Hidden while composing (see [backLeftHidden]). */
+    Hidden,
+
+    /** As at rest (or closing by the arrow): whole. */
+    Plain,
+}
+
+/**
+ * The opacity the page in front is drawn with, for the back probe: by the [look] it was
+ * composed with, the [fade] of the gesture as it is now, and [gone] (see [backLeftGone]; false
+ * for what it would be without that check).
+ */
+internal fun backPageAlpha(look: BackPageLook, fade: Float, gone: Boolean): Float = when {
+    gone -> 0f
+    look == BackPageLook.Front -> fade.coerceIn(0f, 1f)
+    look == BackPageLook.Hidden -> 0f
+    else -> 1f
+}
+
+/**
+ * Counts the frames in which a page that a back gesture let go of shows again: drawn at least
+ * [BACK_FLASH_STEP] more opaque than it already was at its least since it was let go.
+ */
+internal class BackFlashCount {
+    private var least = Float.NaN
+
+    /** Frames that flashed so far. */
+    var flashes = 0
+        private set
+
+    /** One frame drawn at [alpha]; true if it flashed. */
+    fun frame(alpha: Float): Boolean {
+        val flashed = !least.isNaN() && alpha - least >= BACK_FLASH_STEP
+        if (flashed) flashes++
+        least = if (least.isNaN()) alpha else minOf(least, alpha)
+        return flashed
+    }
+}
+
+/** A page let go of that comes back by this much of its opacity in one frame flashed. */
+internal const val BACK_FLASH_STEP = 0.3f

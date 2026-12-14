@@ -28,10 +28,10 @@ class ConnectionPickerSettingTest {
     }
 
     @Test
-    fun theDefaultOfBothIsOnlyTheNextOneUnfolded() {
-        // #203: the pickers and the walk maps, where nothing (or nothing known) is stored.
-        assertEquals(PickerMode.NextOpen, PickerMode.fromStored(null))
-        assertEquals(PickerMode.NextOpen, PickerMode.fromStored("Unknown"))
+    fun theDefaultsWhereNothingIsStored() {
+        // rv132: the pickers (Plan B) always folded; #203: the walk maps only the next one unfolded.
+        assertEquals(PickerMode.Folded, PickerMode.fromStored(null))
+        assertEquals(PickerMode.Folded, PickerMode.fromStored("Unknown"))
         assertEquals(PickerMode.NextOpen, walkMapModeOf(null, null))
     }
 }

@@ -7,6 +7,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingTimelineComplicationDataSourceService
 import io.github.jnbp.nextstop.wear.R
 import io.github.jnbp.nextstop.wear.data.WatchStore
+import io.github.jnbp.nextstop.wear.ui.clock
 
 /*
  * The services the watch faces bind to, one per complication (each has its entry in the
@@ -35,12 +36,13 @@ abstract class TransitComplicationService : SuspendingTimelineComplicationDataSo
     /** A preview of a departure of [line] towards [towards] leaving in a few minutes. */
     protected fun departurePreview(line: String, towards: String, stop: String): Slide {
         val time = System.currentTimeMillis() + PREVIEW_MINUTES * 60_000L
+        val slot = departureSlot(line)
         return Slide(
-            text = COUNTDOWN,
-            title = line,
+            text = slot.text,
+            title = slot.title,
             longText = "$line ${getString(R.string.towards_arrow, towards)} · $COUNTDOWN",
             longTitle = stop,
-            description = "$line $towards",
+            description = getString(R.string.r48tile_departure_spoken, line, towards, clock(time)),
             countdownTo = time,
             ringWindow = RING_WINDOW_MILLIS,
         )

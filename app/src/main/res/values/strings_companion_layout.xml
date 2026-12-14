@@ -31,15 +31,9 @@
     <string name="companion_source_live">By live data</string>
     <string name="companion_source_timetable">By timetable</string>
     <string name="companion_source_standing">Jam · standing for %1$d′</string>
-    <string name="companion_reach_safe">safe · %1$d′</string>
-    <string name="companion_reach_tight">tight · %1$d′</string>
     <string name="companion_reach_late">too late</string>
     <string name="companion_then">then %1$s %2$s</string>
     <string name="companion_walk_show">%1$d′ walk · show</string>
-    <plurals name="companion_more_stops">
-        <item quantity="one">%d more stop</item>
-        <item quantity="other">%d more stops</item>
-    </plurals>
     <plurals name="companion_stops_left">
         <item quantity="one">%d stop to go</item>
         <item quantity="other">%d stops to go</item>

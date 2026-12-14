@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r33wear: a tapped departure unfolds in place: its position on a map and the route of its line -->
+    <!-- The first action of an unfolded departure: a map of where exactly it leaves. -->
+    <string name="r33wear_departure_position">Departure position</string>
+    <!-- The second action of an unfolded departure: the stops of its run as a list. -->
+    <string name="r33wear_line_course">Line route</string>
+    <!-- What a tap on a departure or on a stop of the line route does, for TalkBack. -->
+    <string name="r33wear_show_actions">Show actions</string>
+    <string name="r33wear_hide_actions">Hide actions</string>
+    <!-- Line route: the stop the departure of the board leaves from, with its platform where known ("Departs here · Pos. 11"). -->
+    <string name="r33wear_departs_here">Departs here</string>
+    <string name="r33wear_departs_here_at">Departs here · %s</string>
+    <!-- Line route: a stop the run does not serve. -->
+    <string name="r33wear_stop_skipped">not served</string>
+    <!-- Line route while it loads, and when neither the phone nor the watch could load it. -->
+    <string name="r33wear_course_loading">Loading line route…</string>
+    <string name="r33wear_course_failed">Line route not available</string>
+    <!-- Line route: the third action of a stop: its departure board. -->
+    <string name="r33wear_stop_departures">Departures</string>
+    <!-- Departure position: the map shows the stop, not its exact stop position. -->
+    <string name="r33wear_spot_stop_only">Exact position unknown: stop shown</string>
+    <!-- Departure position: the map for TalkBack ("Departure position of M41, Pos. 11"). -->
+    <string name="r33wear_spot_described">Departure position of %s</string>
+    <!-- Departure position: the user's way to it, in minutes and metres ("6′ on foot · 420 m"). -->
+    <string name="r33wear_spot_walk">%1$d′ on foot · %2$d m</string>
+    <!-- Departure position without a stop or position to show. -->
+    <string name="r33wear_spot_none">No position known for this departure</string>
+</resources>

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.jnbp.nextstop.data.Departure
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.withLeadWalkOnTime
 import io.github.jnbp.nextstop.data.PRODUCT_KEYS
 import io.github.jnbp.nextstop.data.PlaceIcon
 import io.github.jnbp.nextstop.data.Stop
@@ -212,7 +213,9 @@ data class WidgetConnection(
     val key: String,
 )
 
-internal fun widgetConnection(from: Stop, to: Stop, journey: Journey): WidgetConnection {
+internal fun widgetConnection(from: Stop, to: Stop, found: Journey): WidgetConnection {
+    // The time to set off follows the first ride's live departure (see withLeadWalkOnTime).
+    val journey = found.withLeadWalkOnTime()
     val first = journey.legs.first()
     val ride = journey.rides.firstOrNull()
     return WidgetConnection(
@@ -230,8 +233,11 @@ internal fun widgetConnection(from: Stop, to: Stop, journey: Journey): WidgetCon
     )
 }
 
-/** Why the automatic widget shows what it shows. */
-enum class AutoReason { Trip, Appointment, ToWork, ToHome, Nearby }
+/**
+ * Why the automatic widget shows what it shows (see decideAuto). The names are stored in the
+ * snapshot: new ones go at the end.
+ */
+enum class AutoReason { Trip, Appointment, ToWork, ToHome, Nearby, Habit, AtStop, NearHome }
 
 /**
  * The appointment a widget shows, with the way there once one was found. [place] is what its

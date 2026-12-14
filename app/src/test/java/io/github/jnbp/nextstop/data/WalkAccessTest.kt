@@ -82,6 +82,56 @@ class WalkAccessTest {
     }
 
     @Test
+    fun aDoorLearnedSinceReplacesTheKeptOne() {
+        ExitMemory.clear()
+        val exitC = door("C", 40.0, -60.0)
+        val known = walk(listOf(exitA.position, way.last()), exit = exitA)
+        val fresh = walk(listOf(exitC.position, way.last()), exit = exitC)
+        // Not learned: the known way and exit stay, as one.
+        assertSame(exitA, WalkAccess.keptWay(fresh, known).walkExit)
+        ExitMemory.learn(ExitMemory.key(way.first(), way.last(), leaving = true), exitC.position)
+        val kept = WalkAccess.keptWay(fresh, known)
+        assertSame(exitC, kept.walkExit)
+        assertEquals(fresh.path, kept.path)
+        // A walk with a provider's own way keeps it.
+        val routed = walk(way, exit = exitA)
+        assertSame(exitA, WalkAccess.keptWay(fresh, routed).walkExit)
+        ExitMemory.clear()
+    }
+
+    @Test
+    fun aDoorLearnedSinceDoesNotChangeAWalkUnderWay() {
+        ExitMemory.clear()
+        val exitC = door("C", 40.0, -60.0)
+        val known = walk(listOf(exitA.position, way.last()), exit = exitA)
+        val fresh = walk(listOf(exitC.position, way.last()), exit = exitC)
+        ExitMemory.learn(ExitMemory.key(way.first(), way.last(), leaving = true), exitC.position)
+        // Before the walk: the shorter door. Once it has begun, the door the traveller was sent to stays.
+        assertSame(exitC, WalkAccess.keptWay(fresh, known, now = time.minusMinutes(5)).walkExit)
+        assertSame(exitA, WalkAccess.keptWay(fresh, known, now = time.plusMinutes(1)).walkExit)
+        assertSame(exitA, WalkAccess.keptWays(listOf(fresh), listOf(known), now = time).single().walkExit)
+        ExitMemory.clear()
+    }
+
+    @Test
+    fun aKeptWalkLeadsToTheStopPositionTheFreshRideNames() {
+        // The walk was led to "Pos. 2"; the fresh ride is boarded at "Pos. 1": one position for both.
+        val pos1 = WalkTarget(WalkTargetKind.StopPosition, "1", p(0.0, 120.0).first, p(0.0, 120.0).second)
+        val pos2 = WalkTarget(WalkTargetKind.StopPosition, "2", p(0.0, 95.0).first, p(0.0, 95.0).second)
+        val knownWalk = walk(listOf(way.first(), pos2.position)).copy(walkTarget = pos2)
+        val bus = knownWalk.copy(walking = false, product = "bus", line = "204", path = listOf(pos2.position, way.last()), walkTarget = null)
+        val freshWalk = walk(listOf(way.first(), way.first()))
+        val kept = WalkAccess.keptWays(listOf(freshWalk, bus.copy(boardingSpot = pos1, path = emptyList())), listOf(knownWalk, bus.copy(boardingSpot = pos2)))
+        assertSame(pos1, kept[0].walkTarget)
+        assertEquals(pos1.position, kept[0].path.last())
+        assertSame(pos1, kept[1].boardingSpot)
+        // The same position on both sides: everything as kept.
+        val same = WalkAccess.keptWays(listOf(freshWalk, bus.copy(boardingSpot = pos2)), listOf(knownWalk, bus.copy(boardingSpot = pos2)))
+        assertSame(pos2, same[0].walkTarget)
+        assertEquals(knownWalk.path, same[0].path)
+    }
+
+    @Test
     fun leavingByTheExitNamesNoOtherDoorAndNothingInTheStreet() {
         val inside = WalkPassage(PassageKind.Escalator, null, p(20.0, 0.0).first, p(20.0, 0.0).second, 0.1)
         val a = WalkPassage(PassageKind.Entrance, "A", exitA.latitude, exitA.longitude, 0.3, leaving = true)

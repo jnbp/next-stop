@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv62: in place of a last walk that only leads into the station the last ride arrives at -->
+    <string name="rv62_in_station">Im Bahnhof %1$d′</string>
+</resources>

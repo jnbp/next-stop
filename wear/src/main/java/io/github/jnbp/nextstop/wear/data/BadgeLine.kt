@@ -12,7 +12,9 @@ package io.github.jnbp.nextstop.wear.data
  * ellipsis.
  */
 fun badgeLine(line: String?): String? {
-    val short = line?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() } ?: return null
+    val spaced = line?.trim()?.replace(Regex("\\s+"), " ")?.takeIf { it.isNotEmpty() } ?: return null
+    // Without the word for the product, like the phone's badges ("Tram 17" as "17", r30wear).
+    val short = withoutProductWord(spaced)
     // Every FlixBus alike, whatever its length: "Flix 260", "Flix N1334", "Flix".
     FLIX_BUS.matchEntire(short)?.let { bus ->
         val code = bus.groupValues[1]
@@ -29,6 +31,50 @@ fun badgeLine(line: String?): String? {
         if (code.any { it.isDigit() } && code.length <= BADGE_MAX_CHARS) return code
     }
     return short.take(BADGE_MAX_CHARS - 1).trimEnd() + "…"
+}
+
+// The words for a product in front of a line name (twin of the phone's data/Products.kt).
+private val PRODUCT_PREFIXES = setOf(
+    "bus", "tram", "str", "strab", "straßenbahn", "strassenbahn", "fähre", "faehre", "ferry",
+)
+
+// A short line name after such a word: with a digit and up to six characters, or two to four capitals.
+private val PREFIXED_LINE = Regex("^(?=.*\\d)[\\p{L}\\d/.-]{1,6}$|^[\\p{Lu}]{2,4}$")
+
+/**
+ * [name] without the word for its product in front: "Tram 50" and "STR 50" as "50", "Bus 585"
+ * as "585", "Bus M48" as "M48"; "Bus" alone, "S1", "ICE 27" or "FlixBus 260" stay. Twin of the
+ * phone's withoutProductWord (data/Products.kt): change both together.
+ */
+fun withoutProductWord(name: String): String {
+    val trimmed = name.trim()
+    val blank = trimmed.indexOfFirst { it.isWhitespace() }
+    if (blank <= 0) return trimmed
+    val word = trimmed.substring(0, blank)
+    if (word.lowercase() !in PRODUCT_PREFIXES) return trimmed
+    val rest = trimmed.substring(blank).trim()
+    return if (PREFIXED_LINE.matches(rest)) rest else trimmed
+}
+
+/**
+ * How many of the badges of [widths] fit one row of [available] width with [gap] between them,
+ * where a chip "+N" for the rest ([plusWidth] of N) must fit too whenever any is left out. At
+ * least none; all of them when they fit without a chip. Pure, for BadgeRow and its tests.
+ */
+fun badgesThatFit(widths: List<Float>, available: Float, gap: Float, plusWidth: (Int) -> Float): Int {
+    var used = 0f
+    for ((index, width) in widths.withIndex()) {
+        used += (if (index > 0) gap else 0f) + width
+        if (used > available) break
+        if (index == widths.lastIndex) return widths.size
+    }
+    // Not all fit: the most that still leave room for "+N" behind them.
+    for (shown in widths.size - 1 downTo 0) {
+        val badges = widths.take(shown).sum() + gap * (shown - 1).coerceAtLeast(0)
+        val chip = plusWidth(widths.size - shown) + if (shown > 0) gap else 0f
+        if (badges + chip <= available) return shown
+    }
+    return 0
 }
 
 /** The most characters of a line name on a badge (see [badgeLine]). */
@@ -118,4 +164,28 @@ fun withoutTrainNumberZeros(line: String?): String? {
     val match = line?.trim()?.let { ZEROED_TRAIN_NUMBER.matchEntire(it) } ?: return line
     if (match.groupValues[1] !in ZERO_FREE_KINDS) return line
     return "${match.groupValues[1]} ${match.groupValues[2]}"
+}
+
+/**
+ * The widths of the parts of a journey's colour band (r30wear) as shares of the whole: each
+ * leg by its [minutes] (at least one), every ride ([ride] true) at least [minShare] so its line
+ * name fits, the walks giving up what the rides need. Sums to 1 (empty for no legs).
+ */
+fun bandShares(minutes: List<Long>, ride: List<Boolean>, minShare: Float): List<Float> {
+    if (minutes.isEmpty()) return emptyList()
+    val raw = minutes.map { it.coerceAtLeast(1L).toFloat() }
+    val total = raw.sum()
+    val shares = raw.map { it / total }.toMutableList()
+    val rides = ride.count { it }
+    val floor = minOf(minShare, 1f / rides.coerceAtLeast(1))
+    // Rides below the floor are raised to it; everything else shrinks in proportion to make room.
+    val raised = shares.indices.filter { ride.getOrElse(it) { false } && shares[it] < floor }
+    if (raised.isEmpty()) return shares
+    val need = raised.sumOf { (floor - shares[it]).toDouble() }.toFloat()
+    val others = shares.indices.filter { it !in raised }
+    val pool = others.sumOf { shares[it].toDouble() }.toFloat()
+    raised.forEach { shares[it] = floor }
+    others.forEach { shares[it] = if (pool > 0f) shares[it] * (pool - need).coerceAtLeast(0f) / pool else 0f }
+    val sum = shares.sum()
+    return if (sum > 0f) shares.map { it / sum } else shares
 }

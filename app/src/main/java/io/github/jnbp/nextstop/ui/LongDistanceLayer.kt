@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.LONG_DISTANCE_MAIN
 import io.github.jnbp.nextstop.data.LongDistanceNetwork
+import io.github.jnbp.nextstop.data.RailFill
 import io.github.jnbp.nextstop.data.NetworkLine
 import io.github.jnbp.nextstop.data.TransitousSource
 import io.github.jnbp.nextstop.data.longDistanceKeyRank
@@ -83,19 +84,8 @@ fun installLongDistanceLayer(style: Style, below: String?) {
                     Expression.stop(LONG_DISTANCE_GONE, 1.6f),
                 ),
             ),
-            // Fades in and out by the zoom, the other lines only from about a state on.
-            PropertyFactory.lineOpacity(
-                Expression.interpolate(
-                    Expression.linear(),
-                    Expression.zoom(),
-                    Expression.stop(LONG_DISTANCE_MIN_ZOOM, 0f),
-                    Expression.stop(LONG_DISTANCE_MIN_ZOOM + 0.6, byRank(0.7f, 0f)),
-                    Expression.stop(OTHER_LINES_FROM, byRank(0.7f, 0f)),
-                    Expression.stop(OTHER_LINES_FROM + 0.6, byRank(0.75f, 0.55f)),
-                    Expression.stop(LONG_DISTANCE_OUT, byRank(0.75f, 0.55f)),
-                    Expression.stop(LONG_DISTANCE_GONE, 0f),
-                ),
-            ),
+            // Fades in and out by the zoom (rv163, see ZoomTiers.kt), the other lines only from about a state on.
+            PropertyFactory.lineOpacity(longDistanceOpacity()),
             PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
         )
@@ -133,7 +123,11 @@ fun LongDistanceNetworkLayer(map: MapLibreMap?, styleTick: Int) {
         val app = context.applicationContext
         LongDistanceNetwork.load(app, TransitousSource(TransitousSource.userAgent(app)), sampleAllowed = { !BatterySaver.active }) { lines ->
             launch {
-                features = withContext(Dispatchers.Default) { longDistanceFeatures(lines) }
+                features = withContext(Dispatchers.Default) {
+                    // Its railways also draw the air hops of trains no source lent a track (see RailFill).
+                    RailFill.take(lines.map { it.points })
+                    longDistanceFeatures(lines)
+                }
                 DiagLog.i(LOG_TAG) { "network: ${lines.size} ways" }
             }
         }
@@ -145,3 +139,17 @@ fun LongDistanceNetworkLayer(map: MapLibreMap?, styleTick: Int) {
         map?.style?.takeIf { it.isFullyLoaded }?.let { setLongDistanceNetwork(it, network) }
     }
 }
+
+/**
+ * rv163: the opacity of the long-distance lines: the main lines fade in from LONG_DISTANCE_MIN_ZOOM,
+ * the other lines from OTHER_LINES_FROM, all fade out from LONG_DISTANCE_OUT to LONG_DISTANCE_GONE
+ * (as before rv146, see ZoomTiers.kt).
+ */
+internal fun longDistanceOpacity(): Expression = zoomFade(
+    LONG_DISTANCE_MIN_ZOOM to 0f,
+    LONG_DISTANCE_MIN_ZOOM + 0.6 to byRank(0.7f, 0f),
+    OTHER_LINES_FROM to byRank(0.7f, 0f),
+    OTHER_LINES_FROM + 0.6 to byRank(0.75f, 0.55f),
+    LONG_DISTANCE_OUT to byRank(0.75f, 0.55f),
+    LONG_DISTANCE_GONE to 0f,
+)

@@ -33,6 +33,8 @@ import androidx.glance.state.PreferencesGlanceStateDefinition
 import java.time.OffsetDateTime
 import kotlin.reflect.KClass
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.PlannedTrip
+import io.github.jnbp.nextstop.data.PlannedTrips
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.PlaceIcon
 import io.github.jnbp.nextstop.data.Stop
@@ -54,7 +56,11 @@ abstract class NextStopWidget(private val kind: WidgetKind) : GlanceAppWidget() 
     override val sizeMode: SizeMode = SizeMode.Responsive(responsiveSizes(kind))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        if (kind == WidgetKind.Trip || kind == WidgetKind.Auto) loadBoardingData(context)
+        if (kind == WidgetKind.Trip || kind == WidgetKind.Auto) {
+            loadBoardingData(context)
+            // rv88plan: the planned trips, read once per process (the flow follows every change).
+            PlannedTrips.load(context)
+        }
         val state: Preferences = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
         val fetched = state[WidgetKeys.FETCHED_AT] ?: 0L
         // Drawn by the system with old data (after a restart, an update of the app, a new
@@ -74,6 +80,7 @@ abstract class NextStopWidget(private val kind: WidgetKind) : GlanceAppWidget() 
                     snapshot = snapshotFromText(current[WidgetKeys.SNAPSHOT]),
                     now = System.currentTimeMillis(),
                     trip = TripState.journey.value,
+                    planned = widgetPlannedTrip(kind, PlannedTrips.trips.value, OffsetDateTime.now()),
                 )
             }
         }
@@ -87,13 +94,13 @@ abstract class NextStopWidget(private val kind: WidgetKind) : GlanceAppWidget() 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
         val now = System.currentTimeMillis()
         val snapshot = WidgetPreviews.sample(kind, now)
-        val trip = if (kind == WidgetKind.Trip) WidgetPreviews.sampleTrip() else null
+        val trip = if (kind == WidgetKind.Trip || kind == WidgetKind.Auto) WidgetPreviews.sampleTrip() else null
         provideContent {
             CompositionLocalProvider(LocalWidgetPreview provides true) {
                 GlanceTheme {
                     WidgetContent(
                         kind = kind,
-                        config = WidgetConfig(scheme = WidgetScheme.NextStop),
+                        config = WidgetConfig(scheme = WidgetScheme.MaterialYou),
                         snapshot = snapshot,
                         now = now,
                         trip = trip,
@@ -127,33 +134,23 @@ internal fun responsiveSizes(kind: WidgetKind): Set<DpSize> = when (kind) {
 
 /** What every widget draws: the content of its kind on its card. */
 @Composable
-internal fun WidgetContent(kind: WidgetKind, config: WidgetConfig, snapshot: WidgetSnapshot?, now: Long, trip: Journey?) {
+internal fun WidgetContent(kind: WidgetKind, config: WidgetConfig, snapshot: WidgetSnapshot?, now: Long, trip: Journey?, planned: PlannedTrip? = null) {
     val context = LocalContext.current
     val colors = widgetColors(config)
     val layout = widgetLayout(LocalSize.current.width.value, LocalSize.current.height.value)
     val padding = if (layout.compact) 8.dp else 12.dp
     when (kind) {
         WidgetKind.Departures -> WidgetCard(colors, openStopAction(context, snapshot?.board), padding) {
-            DeparturesBody(
-                snapshot?.board,
-                snapshot?.problem,
-                colors,
-                now,
-                layout.rows,
-                layout.wide,
-                showHeader = !layout.compact,
-                compact = layout.compact,
-                positionAt = snapshot?.positionAt,
-            )
+            DeparturesBody(snapshot?.board, snapshot?.problem, colors, now, layout, positionAt = snapshot?.positionAt)
         }
         WidgetKind.Mini -> WidgetCard(colors, openStopAction(context, snapshot?.board), padding = 4.dp) {
-            // From two cells wide on, two departures side by side; from 64 dp high the roomier form.
+            // From two cells wide on, the stop and the direction too; from 64 dp high the roomier form.
             MiniBody(
                 snapshot?.board,
                 snapshot?.problem,
                 colors,
                 now,
-                count = if (LocalSize.current.width.value >= 100f) 2 else 1,
+                wide = LocalSize.current.width.value >= 100f,
                 roomy = LocalSize.current.height.value >= 64f,
             )
         }
@@ -164,19 +161,28 @@ internal fun WidgetContent(kind: WidgetKind, config: WidgetConfig, snapshot: Wid
             WidgetCard(colors, openAppAction(context, trip = true), padding) {
                 TripBody(trip, colors, OffsetDateTime.now(), layout)
             }
+        } else if (planned != null) {
+            // rv88plan: no trip followed, one planned within a day: its countdown.
+            WidgetCard(colors, openPlannedAction(context, planned), padding) { PlannedBody(planned, colors, OffsetDateTime.now(), layout) }
         } else {
             WidgetCard(colors, openAppAction(context), padding) { ConnectionBody(snapshot, colors, now, layout) }
         }
         WidgetKind.Appointment -> WidgetCard(colors, searchAppointmentAction(context, snapshot?.appointment), padding) {
             AppointmentBody(snapshot, colors, now, layout = layout)
         }
-        WidgetKind.Auto -> AutoContent(snapshot, colors, now, trip, layout, padding)
+        WidgetKind.Auto -> if (trip == null && planned != null) {
+            // rv88plan: one planned within two hours comes before the other choices.
+            WidgetCard(colors, openPlannedAction(context, planned), padding) { PlannedBody(planned, colors, OffsetDateTime.now(), layout, auto = true) }
+        } else {
+            AutoContent(snapshot, colors, now, trip, layout, padding)
+        }
     }
 }
 
 /**
  * The automatic widget: the trip while one is followed, else what the last load picked (see
- * WidgetLoader.auto), always with a small caption why.
+ * decideAuto and WidgetLoader.auto), with a small caption why in its first line (a single row
+ * has no room for it: the content alone says enough there).
  */
 @Composable
 private fun AutoContent(snapshot: WidgetSnapshot?, colors: WidgetColors, now: Long, trip: Journey?, layout: WidgetLayout, padding: Dp) {
@@ -189,49 +195,18 @@ private fun AutoContent(snapshot: WidgetSnapshot?, colors: WidgetColors, now: Lo
     }
     val action = when (reason) {
         AutoReason.Trip -> openAppAction(context, trip = true)
-        AutoReason.Nearby -> openStopAction(context, snapshot?.board)
+        AutoReason.Nearby, AutoReason.AtStop, AutoReason.NearHome -> openStopAction(context, snapshot?.board)
         AutoReason.Appointment -> searchAppointmentAction(context, snapshot?.appointment)
-        else -> openAppAction(context)
+        AutoReason.ToWork, AutoReason.ToHome, AutoReason.Habit -> openAppAction(context)
     }
+    val caption = if (layout.compact) null else reasonText(context, reason, snapshot)
     WidgetCard(colors, action, padding) {
-        Column(modifier = GlanceModifier.fillMaxSize()) {
-            // A single row has no room for the caption: the content alone says enough there.
-            if (!layout.compact) {
-                // An appointment with its way gets the same "Start" as the favourite widget,
-                // next to the caption where it always has room; the way to work or home
-                // brings its own in ConnectionBody.
-                val startable = if (trip == null && reason == AutoReason.Appointment) snapshot?.appointment?.connection else null
-                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    ReasonCaption(reason, colors)
-                    if (startable != null) {
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        StartButton(startable, colors, small = true)
-                    } else if (trip == null) {
-                        // Load anew by a tap, without opening the app (see WidgetRefreshAction).
-                        Spacer(modifier = GlanceModifier.defaultWeight())
-                        RefreshMark(colors)
-                    }
-                }
-                Spacer(modifier = GlanceModifier.height(6.dp))
-            }
-            // The caption takes about one row of departures.
-            val inner = if (layout.compact) layout else layout.copy(rows = (layout.rows - 1).coerceAtLeast(1))
-            when {
-                trip != null -> TripBody(trip, colors, OffsetDateTime.now(), inner)
-                reason == AutoReason.Appointment -> AppointmentBody(snapshot, colors, now, layout = inner)
-                reason == AutoReason.ToWork || reason == AutoReason.ToHome -> ConnectionBody(snapshot, colors, now, inner)
-                else -> DeparturesBody(
-                    snapshot?.board,
-                    snapshot?.problem,
-                    colors,
-                    now,
-                    inner.rows,
-                    inner.wide,
-                    showHeader = !inner.compact,
-                    compact = inner.compact,
-                    positionAt = snapshot?.positionAt,
-                )
-            }
+        when {
+            trip != null -> TripBody(trip, colors, OffsetDateTime.now(), layout, caption = caption)
+            reason == AutoReason.Appointment -> AppointmentBody(snapshot, colors, now, layout = layout, caption = caption)
+            reason == AutoReason.ToWork || reason == AutoReason.ToHome || reason == AutoReason.Habit ->
+                ConnectionBody(snapshot, colors, now, layout, caption = caption)
+            else -> DeparturesBody(snapshot?.board, snapshot?.problem, colors, now, layout, positionAt = snapshot?.positionAt, caption = caption)
         }
     }
 }
@@ -264,7 +239,7 @@ class AutoWidgetReceiver : NextStopWidgetReceiver(WidgetKind.Auto)
 internal object WidgetPreviews {
     private const val KEY_PUBLISHED = "previewsPublished"
     // Raise to publish the pictures again after a change of their look.
-    private const val PREVIEW_VERSION = 2
+    private const val PREVIEW_VERSION = 3
 
     /**
      * Publishes the generated previews once per [PREVIEW_VERSION] on Android 15 and later.

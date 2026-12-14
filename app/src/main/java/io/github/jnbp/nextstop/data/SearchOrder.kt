@@ -126,7 +126,7 @@ private fun sameRun(a: Leg, b: Leg): Boolean {
 }
 
 // One station at two providers: as sameStation (VBB number or name), else by position.
-private fun sameRunStation(placeA: Stop?, nameA: String, placeB: Stop?, nameB: String): Boolean {
+internal fun sameRunStation(placeA: Stop?, nameA: String, placeB: Stop?, nameB: String): Boolean {
     if (sameStation(placeA, nameA, placeB, nameB)) return true
     val at = placeA?.position ?: return false
     val other = placeB?.position ?: return false
@@ -266,58 +266,51 @@ private fun lineSequence(rides: List<Leg>): List<String> = rides.map { ride -> r
 
 /**
  * [journeys] without those another one of them makes pointless (see [dominates]); of twins
- * just as good the first stays. A journey whose rest the user swapped ([Journey.split]) always
- * stays. The order is kept.
+ * just as good the first stays. A journey whose rest the user swapped ([Journey.userSwap]) always
+ * stays, and so do those of [keep] (r50: the followed, the open and the selected journey; a
+ * selected column vanished where a twin with more room came in). The order is kept.
  */
-fun withoutDominated(journeys: List<Journey>): List<Journey> {
+fun withoutDominated(journeys: List<Journey>, keep: Set<String> = emptySet()): List<Journey> {
     if (journeys.size < 2) return journeys
     // What [dominates] compares, worked out once per journey instead of once per pair: the
     // pairs grow with the square of the journeys (thousands for a few pages of all levels), and
     // the rides and their line names were made anew for every one of them.
     val facts = journeys.map { DominanceFacts(it) }
+    // Only a journey on the same lines whose first ride leaves while the other one is under way
+    // can dominate it: the pairs are looked at within each set of lines, sorted by that time,
+    // not across the hundreds of journeys that hours of pages load.
+    val sameLines = HashMap<List<String>, MutableList<Int>>()
+    facts.forEachIndexed { index, fact -> if (fact.leaves != null) sameLines.getOrPut(fact.lines) { ArrayList() }.add(index) }
+    for (members in sameLines.values) members.sortBy { facts[it].leaves }
     return journeys.filterIndexed { index, journey ->
-        journey.split != null || journeys.indices.none { other ->
-            other != index &&
-                facts[other].dominates(facts[index]) &&
-                (other < index || !facts[index].dominates(facts[other]))
+        val fact = facts[index]
+        val members = fact.leaves?.let { sameLines.getValue(fact.lines) } ?: return@filterIndexed true
+        if (journey.userSwap || (keep.isNotEmpty() && journey.id in keep)) return@filterIndexed true
+        var low = 0
+        var high = members.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (facts[members[mid]].leaves!! < fact.leaves) low = mid + 1 else high = mid
         }
+        val until = journey.arrival.toInstant()
+        var at = low
+        var dominated = false
+        while (!dominated && at < members.size && !facts[members[at]].leaves!!.isAfter(until)) {
+            val other = members[at++]
+            dominated = other != index && facts[other].dominates(fact) && (other < index || !fact.dominates(facts[other]))
+        }
+        !dominated
     }
-}
-
-/**
- * [journeys] without a tighter twin of another (#130): a journey is left out when another one,
- * not cancelled, rides the same lines in the same order, reaches the destination in the same
- * minute and is of a looser category (see [journeyComfort]), e.g. "knapp" beside "normal". It
- * gets there no sooner and only risks the change; leaving a few minutes later is not worth that
- * (the tighter journeys made in the app are only kept where they arrive earlier, see
- * tighterAlternatives). Journeys without a ride, without a change (always relaxed) or whose rest
- * the user swapped ([Journey.split]) stay. The order is kept.
- */
-fun withoutTightTwins(journeys: List<Journey>): List<Journey> {
-    if (journeys.size < 2) return journeys
-    val keys = journeys.map { journey ->
-        val rides = journey.rides
-        if (rides.isEmpty()) null else lineSequence(rides).joinToString("/") + "@" + journey.arrival.toInstant().epochSecond / 60
-    }
-    val levels = journeys.map { journeyComfort(it).ordinal }
-    // The loosest category of each set of lines and minute of arrival.
-    val loosest = HashMap<String, Int>()
-    journeys.forEachIndexed { index, journey ->
-        val key = keys[index] ?: return@forEachIndexed
-        if (!journey.cancelled) loosest[key] = minOf(loosest[key] ?: Int.MAX_VALUE, levels[index])
-    }
-    val kept = journeys.filterIndexed { index, journey ->
-        val key = keys[index]
-        journey.split != null || key == null || (loosest[key] ?: Int.MAX_VALUE) >= levels[index]
-    }
-    return if (kept.size == journeys.size) journeys else kept
 }
 
 /** What [dominates] asks of one journey, worked out once (see [withoutDominated]). */
 private class DominanceFacts(val journey: Journey) {
     private val rides = journey.rides
-    private val lines = lineSequence(rides)
+    val lines = lineSequence(rides)
     private val spare = leastSpare(journey)
+
+    /** When the first ride leaves; null without a ride (such a journey dominates none and none dominates it). */
+    val leaves: java.time.Instant? = rides.firstOrNull()?.departure?.toInstant()
 
     /** [dominates] of this journey over [worse]. */
     fun dominates(worse: DominanceFacts): Boolean {
@@ -499,5 +492,5 @@ const val ALT_CHANGE_SWITCH = -1
 fun switchToAltChange(journey: Journey, alt: JourneyAltChange): Journey {
     val target = alt.journey
     val others = listOf(journey.copy(altChanges = emptyList())) + journey.altChanges.map { it.journey }
-    return withOffers(target.copy(altChanges = emptyList()), others)
+    return withOffers(target.copy(altChanges = emptyList(), userSwap = true), others)
 }

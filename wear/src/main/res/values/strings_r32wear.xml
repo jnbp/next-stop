@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r32wear: disruption notices in full, animated updates, pull to refresh -->
+    <!-- State of the disruption banner for TalkBack. -->
+    <string name="r32wear_notice_expanded">Expanded</string>
+    <string name="r32wear_notice_collapsed">Collapsed</string>
+    <!-- What a tap on the disruption banner does, for TalkBack. -->
+    <string name="r32wear_notice_show">Show disruption</string>
+    <string name="r32wear_notice_hide">Hide disruption</string>
+    <!-- TalkBack: the banner says how many notices there are. -->
+    <plurals name="r32wear_notice_count">
+        <item quantity="one">%d disruption notice</item>
+        <item quantity="other">%d disruption notices</item>
+    </plurals>
+    <!-- The refresh indicator at the top of a list (pull past the top), for TalkBack. -->
+    <string name="r32wear_refreshing">Refreshing</string>
+</resources>

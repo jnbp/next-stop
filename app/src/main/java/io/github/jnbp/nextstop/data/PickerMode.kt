@@ -9,15 +9,16 @@ package io.github.jnbp.nextstop.data
  * - [AllOpen] ("Alle ausgeklappt"): every picker starts open where its departures are there;
  *   it can be folded by hand, as in [NextOpen] (r7plan). The departures are loaded for one change at a time (the next one, or one picked by
  *   hand); the link of another change loads them there and opens it.
- * - [NextOpen] ("Nur nächstes ausgeklappt", the default since #203): the picker of the next change
+ * - [NextOpen] ("Nur nächstes ausgeklappt", the default from #203 to rv132): the picker of the next change
  *   that matters opens by itself; it can be folded by hand, the others are links.
- * Stored by name; [NextOpen] for none or an unknown one.
+ * Stored by name; [Folded] ("Immer eingeklappt", rv132: the owner 11.12., Plan B always starts
+ * folded) for none or an unknown one (see pickersAfterFoldedDefault for what was stored before).
  */
 enum class PickerMode {
     Folded, AllOpen, NextOpen;
 
     companion object {
-        fun fromStored(name: String?): PickerMode = entries.firstOrNull { it.name == name } ?: NextOpen
+        fun fromStored(name: String?): PickerMode = entries.firstOrNull { it.name == name } ?: Folded
 
         /** The order the settings offer them in: "Eingeklappt", "Nur nächstes ausgeklappt", "Alle ausgeklappt" (#201). */
         val shownOrder: List<PickerMode> = listOf(Folded, NextOpen, AllOpen)
@@ -32,6 +33,15 @@ enum class PickerMode {
         fun ofChoice(index: Int): PickerMode? = shownOrder.getOrNull(index - 1)
     }
 }
+
+/**
+ * rv132 (the owner 11.12.: Plan B always starts folded unless chosen otherwise): once, what stays
+ * stored of "Anschluss unterwegs wählen" when the default turns from [PickerMode.NextOpen] to
+ * [PickerMode.Folded]. The old default is dropped (it was written by "Alle Einstellungen
+ * zurücksetzen" too, so it cannot tell a choice from the default), so it reads as the new one;
+ * "Eingeklappt" and "Alle ausgeklappt", only ever chosen by hand, stay.
+ */
+fun pickersAfterFoldedDefault(stored: String?): String? = stored?.takeIf { it != PickerMode.NextOpen.name }
 
 /**
  * "Minikarte für Fußwege" (#202), the same three ways for the small maps of walks: its stored

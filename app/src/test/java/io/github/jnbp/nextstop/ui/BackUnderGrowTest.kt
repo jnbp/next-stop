@@ -71,4 +71,35 @@ class BackUnderGrowTest {
         seen = backLeftSeen(active = false, closed = true, seenBefore = seen)
         assertEquals(false, backLeftHidden(active = false, seen = seen))
     }
+
+    @Test
+    fun pageLetGoOfIsNeverDrawnWholeOnceItsFadeIsOver() {
+        // Let go, the fade runs: the shrinking look shows it at its fade.
+        assertEquals(false, backLeftGone(leftByBack = true, open = false, active = true))
+        // The fade is over: whatever look is still composed, nothing is drawn.
+        assertTrue(backLeftGone(leftByBack = true, open = false, active = false))
+        assertEquals(0f, backPageAlpha(BackPageLook.Front, fade = 1f, gone = true), 0f)
+        assertEquals(0f, backPageAlpha(BackPageLook.Plain, fade = 1f, gone = true), 0f)
+        // Without that check the look composed under the gesture with the fade already reset was whole.
+        assertEquals(1f, backPageAlpha(BackPageLook.Front, fade = 1f, gone = false), 0f)
+    }
+
+    @Test
+    fun arrowCalledOffOrOpenAgainIsLeftAlone() {
+        // Closed by the arrow: no gesture let go of it.
+        assertEquals(false, backLeftGone(leftByBack = false, open = false, active = false))
+        // Called off: the page stays open.
+        assertEquals(false, backLeftGone(leftByBack = true, open = true, active = false))
+    }
+
+    @Test
+    fun flashCountSeesAFrameThatComesBack() {
+        val count = BackFlashCount()
+        // The fade after letting go, then gone: no flash.
+        for (alpha in listOf(1f, 0.7f, 0.4f, 0.1f, 0f, 0f)) assertEquals(false, count.frame(alpha))
+        // One frame whole again (the bug), then gone.
+        assertTrue(count.frame(1f))
+        assertEquals(false, count.frame(0f))
+        assertEquals(1, count.flashes)
+    }
 }

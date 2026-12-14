@@ -1,6 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
 import android.content.Context
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import io.github.jnbp.nextstop.data.sunPosition
 import io.github.jnbp.nextstop.data.sunIntroDue
 import io.github.jnbp.nextstop.data.sunChipCount
 import io.github.jnbp.nextstop.data.sunShines
+import io.github.jnbp.nextstop.data.sunTestActive
 import io.github.jnbp.nextstop.ui.theme.AppColors
 
 /*
@@ -82,7 +84,9 @@ object SunSideSetting {
         RailTunnelAsset.warm(context)
         val prefs = UxPrefs(context)
         on = prefs.sunSide
-        test = prefs.sunSideTest
+        // The developer test counts only while the developer options are unlocked (r40board): a
+        // value kept from before (a restored backup, an older version) never forces "Test" chips.
+        test = sunTestActive(prefs.sunSideTest, io.github.jnbp.nextstop.data.AppPrefs(context).developerOptions)
         introSeen = prefs.sunSideIntroSeen
         chipRides = prefs.sunChipRides
     }
@@ -204,7 +208,9 @@ fun rememberShownSunSide(leg: Leg): SunSide? {
     val shines by produceState(initialValue = false, key, mayAsk) {
         value = if (ask) legSunShines(leg, mayAsk) else false
     }
-    return shownSunSide(on, test, side, shines)
+    // The developer test never forces a hint under ground (#219, r40board).
+    val aboveGround = remember(leg, tunnelsRead, test) { !test || legAboveGround(leg) }
+    return shownSunSide(on, test, side, shines, aboveGround)
 }
 
 /**
@@ -232,6 +238,13 @@ fun SunSideInfoDialog(side: SunSide, onDismiss: () -> Unit) {
                 )
                 SunChipLegend(side)
                 Text(text = stringResource(R.string.sun_side_info_text))
+                // Open-Meteo (CC BY 4.0) asks for a link wherever its data are used.
+                Text(
+                    text = stringResource(R.string.r36legal_weather_credit),
+                    color = AppColors.Blue,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clickable(role = Role.Button) { openInBrowser(context, SunWeather.OPEN_METEO_PAGE) },
+                )
                 val ticks = rememberTicks()
                 // The whole row is the switch: one touch target, read as one switch.
                 Row(

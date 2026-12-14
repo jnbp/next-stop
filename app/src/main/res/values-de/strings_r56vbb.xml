@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Offizielle VBB-API (Fahrinfo-API, HAFAS ReST): Schalter für das Demosystem und Zugangsprüfung. -->
+    <string name="r56vbb_test_title">VBB (offiziell, Testsystem)</string>
+    <string name="r56vbb_test_text">Fragt das Demosystem der VBB-API (%1$s) als Datenquelle „Berlin – VBB (offiziell)“. Nur zum Entwickeln: strengere Anfragelimits, nicht für den Alltag.</string>
+    <string name="r56vbb_check">VBB-Zugang prüfen</string>
+    <string name="r56vbb_check_text">Fragt die VBB-API einmal nach einer Haltestelle und ihren Abfahrten und zeigt, ob die Zugangskennung funktioniert.</string>
+    <string name="r56vbb_check_running">Prüfe …</string>
+    <string name="r56vbb_check_note">Zwei Anfragen je Prüfung. Die Zugangskennung wird nie angezeigt.</string>
+    <string name="r56vbb_check_again">Erneut prüfen</string>
+    <string name="r56vbb_check_no_id">Keine Zugangskennung: weder im Build (vbbAccessId in secrets.properties) noch unter Erweitert eingetragen.</string>
+</resources>

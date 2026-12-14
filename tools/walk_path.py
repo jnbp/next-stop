@@ -42,7 +42,7 @@ def shortest(graph, sources, targets, step_free):
             break
         if v in targets and (found is None or seconds + targets[v] < found[0]):
             found = (seconds + targets[v], v)
-        for u, cost, free in graph.adj[v]:
+        for u, cost, free, _ in graph.adj[v]:
             if step_free and not free:
                 continue
             if seconds + cost < best.get(u, float("inf")):

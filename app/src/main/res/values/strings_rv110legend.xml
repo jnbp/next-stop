@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv110: the folded legend of the times at the end of a journey and of the live trip. -->
+    <string name="rv110_legend_title">How to read the times</string>
+    <string name="rv110_legend_show">Show the explanation</string>
+    <string name="rv110_legend_hide">Hide the explanation</string>
+    <string name="rv110_legend_planned">scheduled</string>
+    <string name="rv110_legend_on_time">live, on time</string>
+    <string name="rv110_legend_late">live, late</string>
+    <!-- On the live trip: mostly from the phone's position; otherwise where live data is missing or does not add up. -->
+    <string name="rv110_legend_estimated_live">estimated – mostly from your location (GPS)</string>
+    <!-- On the page of a journey: the app's estimate where live data is missing or does not add up. -->
+    <string name="rv110_legend_estimated">estimated by the app, as live data is missing or doesn\'t add up</string>
+</resources>

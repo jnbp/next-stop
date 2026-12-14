@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv139_arrival_at">an %1$s</string>
+    <plurals name="rv139_delay_late_spoken">
+        <item quantity="one">%1$d Minute später</item>
+        <item quantity="other">%1$d Minuten später</item>
+    </plurals>
+    <plurals name="rv139_delay_early_spoken">
+        <item quantity="one">%1$d Minute früher</item>
+        <item quantity="other">%1$d Minuten früher</item>
+    </plurals>
+</resources>

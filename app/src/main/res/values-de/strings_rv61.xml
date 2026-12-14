@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv61: a verdict as a range where the regions of a country differ; data sets counted instead of a list of titles. -->
+    <string name="rv61_verdict_good_very_good">Gut bis sehr gut</string>
+    <string name="rv61_verdict_timetable_good">Nur Fahrplan bis gut</string>
+    <string name="rv61_verdict_timetable_very_good">Nur Fahrplan bis sehr gut</string>
+    <plurals name="rv61_datasets">
+        <item quantity="one">%1$d Datensatz bei Transitous</item>
+        <item quantity="other">%1$d Datensätze bei Transitous</item>
+    </plurals>
+    <string name="rv61_datasets_live">%1$s, davon %2$d mit Echtzeit</string>
+    <string name="rv61_dataset_live">%1$s, mit Echtzeit</string>
+    <string name="rv61_dataset_no_live">%1$s, ohne Echtzeit</string>
+    <string name="rv61_datasets_note">Die Feed-Liste von Transitous nennt hier vor allem Titel von Datensätzen statt Verkehrsunternehmen; darum steht hier nur die Zahl.</string>
+</resources>

@@ -29,8 +29,6 @@ private const val SHORT_LINK_TIMEOUT_MILLIS = 6_000
 // The most of a page that is read for a link in it, in characters (the link is near its top).
 private const val SHORT_LINK_PAGE_CHARS = 64 * 1024
 
-private const val SHORT_LINK_USER_AGENT = "NextStop/1.0"
-
 // A link of Google Maps inside a page, up to the quote, space or tag that ends it.
 private val MAPS_LINK_IN_PAGE = Regex("""https?://(?:www\.|maps\.)?google\.[a-z]{2,3}(?:\.[a-z]{2})?/maps[^"'\s<>\\]*""")
 
@@ -62,7 +60,7 @@ private fun shortLinkStep(link: String): String? {
         connection.instanceFollowRedirects = false
         connection.connectTimeout = SHORT_LINK_TIMEOUT_MILLIS
         connection.readTimeout = SHORT_LINK_TIMEOUT_MILLIS
-        connection.setRequestProperty("User-Agent", SHORT_LINK_USER_AGENT)
+        connection.setRequestProperty("User-Agent", AppUserAgent.value)
         val code = connection.responseCode
         val location = connection.getHeaderField("Location")
         when {

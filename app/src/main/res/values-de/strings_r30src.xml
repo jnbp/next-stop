@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Einstellungen > Erweitert > Datenquellen: Echtzeit. -->
+    <string name="r30src_large_hint">Große Datei für ganz Deutschland (mehrere 10 MB je Abruf): standardmäßig aus, nur im WLAN.</string>
+    <string name="r30src_timetable">Fahrplan und Suche</string>
+    <string name="r30src_realtime">Echtzeit</string>
+    <string name="r30src_realtime_text">Ohne Reihenfolge: Je Fahrt gilt die aktuellste plausible Angabe.</string>
+    <string name="r30src_group_berlin">Berlin und Brandenburg</string>
+    <string name="r30src_group_open">Offene Feeds weiterer Regionen</string>
+    <string name="r30src_group_efa">Verkehrsverbünde (EFA)</string>
+    <string name="r30src_group_notices">Störungen</string>
+    <string name="r30src_official">offiziell</string>
+    <string name="r30src_unofficial">inoffiziell</string>
+    <string name="r30src_credit_efa">%1$s · keine offene Lizenz</string>
+    <string name="r30src_group_own_key">Mit eigenem Schlüssel</string>
+    <string name="r30src_rmv_title">RMV (HAFAS)</string>
+    <string name="r30src_rmv_text">Rhein-Main-Verkehrsverbund, offizielle Schnittstelle. Eigener Schlüssel, nur auf diesem Gerät. Noch nicht abgefragt: Der Schlüssel wird gespeichert, bis die Anbindung geprüft ist.</string>
+</resources>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r32wear: Störungshinweise vollständig, animierte Aktualisierungen, Ziehen zum Aktualisieren -->
+    <string name="r32wear_notice_expanded">Ausgeklappt</string>
+    <string name="r32wear_notice_collapsed">Eingeklappt</string>
+    <string name="r32wear_notice_show">Störung anzeigen</string>
+    <string name="r32wear_notice_hide">Störung ausblenden</string>
+    <plurals name="r32wear_notice_count">
+        <item quantity="one">%d Störungshinweis</item>
+        <item quantity="other">%d Störungshinweise</item>
+    </plurals>
+    <string name="r32wear_refreshing">Wird aktualisiert</string>
+</resources>

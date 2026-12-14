@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv70: the size of a pack and the download notification (docs/regions.md). -->
+    <string name="rv70_mb">%1$s MB</string>
+    <string name="rv70_chan_packs">Station data</string>
+    <string name="rv70_chan_packs_text">Progress and end of station data downloads. Silent.</string>
+    <string name="rv70_pack_loading">Loading station data for %1$s</string>
+    <string name="rv70_pack_done">Station data for %1$s loaded</string>
+    <string name="rv70_pack_done_text">Changes there are now rated more precisely.</string>
+    <string name="rv70_pack_failed">Station data for %1$s not loaded</string>
+    <string name="rv70_pack_failed_text">Try again under Settings &gt; Advanced &gt; Regions.</string>
+</resources>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: the copy of the chart's measurement found nothing counted. -->
+    <string name="r54fb_chart_perf_empty">Nothing measured yet. The chart is only measured while the developer options are unlocked: open a connections chart, then copy again.</string>
+</resources>

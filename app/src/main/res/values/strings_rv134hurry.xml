@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv134: "Show earlier connections" (see HurryEarlier.kt). -->
+    <string name="rv134_hurry_title">Show earlier connections</string>
+    <string name="rv134_hurry_text">For a search from now, also connections you should have left for up to %1$d min ago, as long as you can still make them by hurrying – with “Slower on the move” or step-free only a little faster than your own pace. They come before the first connection and are marked.</string>
+    <string name="rv134_hurry_off_text">Off: the first connection is always the first you can still make at your usual pace.</string>
+    <string name="rv134_hurry_value">%1$d min</string>
+    <string name="rv134_hurry_off">Off</string>
+    <string name="rv134_hurry_default">Default (%1$d min)</string>
+    <string name="rv134_hurry_word_brisk">go now</string>
+    <string name="rv134_hurry_word_run">quick!</string>
+    <string name="rv134_hurry_row_level_brisk">Only if you hurry: go now · %1$s</string>
+    <string name="rv134_hurry_row_level_run">Only if you hurry: quick, quick · %1$s</string>
+    <string name="rv134_hurry_row_brisk">Only if you hurry: go now</string>
+    <string name="rv134_hurry_row_run">Only if you hurry: quick, quick</string>
+</resources>

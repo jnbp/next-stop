@@ -160,6 +160,72 @@ fun listedStopName(name: String, home: String? = WatchTown.reference): String {
 }
 
 /**
+ * [name] as short as it can be and still be clear, for a single line that is too narrow for the
+ * name as shown (r37wear: "S+U Berlin Hauptbahn…" on a round edge): the name as shown (see
+ * [stopNameParts]: without the town the watch is used in and the part in square brackets),
+ * without the signs of the network in front ("S ", "U ", "S+U "), without that town in front
+ * where a name of its own follows, "Hauptbahnhof" as "Hbf" and "Straße" as "Str.". So "S+U
+ * Berlin Hauptbahnhof" is "Berlin Hbf" (a bare "Hbf" never stands alone, #255) and "S+U
+ * Friedrichstraße" "Friedrichstr.". The watch's twin of the phone's routeEndName.
+ */
+fun compactStopName(name: String, home: String? = WatchTown.reference): String {
+    var rest = stopNameParts(name, home).title
+    COMPACT_SIGN.find(rest)?.let { sign -> rest.substring(sign.range.last + 1).trim().takeIf { it.isNotEmpty() }?.let { rest = it } }
+    // rv79: a plain station word between the town and the station's own name goes ("Dresden
+    // Bahnhof Neustadt" is "Dresden Neustadt"), so the end that tells it from the town's other
+    // stations is never what an ellipsis cuts ("Dresden Bahnh…"); "Hbf" always stays.
+    rest = rest.replace(COMPACT_STATION_MIDDLE, " ")
+    if (home != null && rest.startsWith("$home ", ignoreCase = true)) {
+        val own = rest.substring(home.length + 1).trim()
+        if (own.isNotEmpty() && !NAME_BARE_STATION_WORD.matches(own)) rest = own
+    }
+    rest = rest.replace(COMPACT_MAIN_STATION, "Hbf").replace(COMPACT_STREET_WORD, "Str.").replace(COMPACT_STREET_END, "str.")
+    return rest.trim().ifEmpty { name.trim() }
+}
+
+/** The wordings of a stop's name for one line, the fullest first: as it is, then short (see [compactStopName]). */
+fun stopNameWordings(name: String, home: String? = WatchTown.reference): List<String> =
+    listOf(name.trim(), compactStopName(name, home)).filter { it.isNotEmpty() }.distinct()
+
+/**
+ * The wordings of where a ride goes for one line ("→ Wittenau", r58watch), the fullest first (see
+ * [stopNameWordings]), last the end alone (see [directionEnd]); none where no direction is
+ * known, so its line takes no room.
+ */
+fun towardsWordings(direction: String?, home: String? = WatchTown.reference): List<String> {
+    val name = direction?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    return (stopNameWordings(name, home) + compactStopName(directionEnd(name), home)).filter { it.isNotEmpty() }.distinct()
+}
+
+/**
+ * Where a ride goes without what the provider adds around it, for a narrow line: no route
+ * ("Betriebshof Lichtenberg via Weißenseer Weg"), no onward ride ("U Berliner Str. -> M43 Richtung
+ * Tunnelstr.", "Mollstr./Prenzlauer Allee -> Bus") and no word of a replacement service in front
+ * ("Ersatzverkehr Richtung S+U Lichtenberg"): there the end of the name, the place, was what an
+ * ellipsis cut. The name as it is where nothing is left.
+ */
+fun directionEnd(name: String): String =
+    name.trim().replace(DIRECTION_REPLACEMENT_WORD, "").replace(DIRECTION_ROUTE, "").trim().ifEmpty { name.trim() }
+
+private val DIRECTION_ROUTE = Regex("\\s+via\\s.*$|\\s*-?>.*$")
+private val DIRECTION_REPLACEMENT_WORD = Regex("^(?:Ersatzverkehr|SEV)\\s+(?:(?:Richtung|bis|nach)\\s+)?", RegexOption.IGNORE_CASE)
+
+/**
+ * A line with where it goes in a line of text ("U8 → Wittenau", r58watch) for the tile, the long
+ * complication and the notification: [arrowed] is the direction after its arrow ("→ Wittenau"),
+ * null or blank where none is known (the line alone, as before); "" without either.
+ */
+fun lineTowards(line: String?, arrowed: String?): String =
+    listOfNotNull(line?.trim()?.takeIf { it.isNotEmpty() }, arrowed?.trim()?.takeIf { it.isNotEmpty() }).joinToString(" ")
+
+// The signs of the network in front of a name, "Hauptbahnhof" and "Straße" as a word and at the end of one.
+private val COMPACT_SIGN = Regex("^(?:S\\+U|S|U)\\s+")
+private val COMPACT_MAIN_STATION = Regex("\\bHauptbahnhof\\b")
+private val COMPACT_STREET_WORD = Regex("\\bStra(?:ß|ss)e\\b")
+private val COMPACT_STREET_END = Regex("(?<=\\p{L})stra(?:ß|ss)e\\b")
+private val COMPACT_STATION_MIDDLE = Regex("(?<=\\S)\\s+(?:Bahnhof|Bhf\\.?|Bf\\.?)\\s+(?=[\\p{L}(])")
+
+/**
  * The town most of [names] name in brackets ("S+U Alexanderplatz (Bln) [U2]"); null where none
  * does for at least [MIN_TOWN_STOPS] stops of different names and half of all [names] (two
  * stops "U Freie Universität (Thielplatz)" name a place, not the town the watch is used in).

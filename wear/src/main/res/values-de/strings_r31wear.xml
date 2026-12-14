@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r31wear: Korrekturen der Uhr nach dem Test von 0.3 -->
+    <!-- Kurze Beschriftungen der Edge-Buttons (etwa 80 dp Platz); TalkBack sagt den vollen Text. -->
+    <string name="r31wear_edge_open_phone">Am Handy</string>
+    <string name="r31wear_edge_install_phone">Installieren</string>
+    <string name="r31wear_edge_look_phone">Aufs Handy</string>
+    <string name="r31wear_edge_end_trip">Beenden</string>
+    <string name="r31wear_to_letter_index">Zu den Buchstaben</string>
+    <!-- Die Umstiegsbewertung in einer kurzen Zeile: zuerst die Minuten, dann die Stufe; die kürzere, wo der Bildschirm schmal ist. -->
+    <string name="r31wear_gap_first">%2$d′ Umstieg · %1$s</string>
+    <string name="r31wear_gap_short">%2$d′ · %1$s</string>
+    <string name="r31wear_gap_span_first">%2$s Umstieg · %1$s</string>
+    <string name="r31wear_gap_span_short">%2$s · %1$s</string>
+    <string name="r31wear_spare_first">%2$s′ Puffer · %1$s</string>
+    <string name="r31wear_spare_short">%2$s′ · %1$s</string>
+</resources>

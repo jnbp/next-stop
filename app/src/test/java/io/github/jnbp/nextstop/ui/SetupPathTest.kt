@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class SetupPathTest {
 
@@ -14,6 +15,22 @@ class SetupPathTest {
             listOf(SetupStep.Welcome, SetupStep.QuickView, SetupStep.QuickBasics, SetupStep.Done),
             setupSteps(quick = true),
         )
+    }
+
+    @Test
+    fun withPacksToLoadBothPathsAskForTheRegion() {
+        // Every region is a download: the step "Deine Region" is part of the setup, after the position was asked for.
+        assertEquals(
+            listOf(SetupStep.Welcome, SetupStep.QuickView, SetupStep.QuickBasics, SetupStep.Region, SetupStep.Done),
+            setupSteps(quick = true, regions = true),
+        )
+        val full = setupSteps(quick = false, regions = true)
+        assertEquals(full.indexOf(SetupStep.Permissions) + 1, full.indexOf(SetupStep.Region))
+        assertEquals(full.indexOf(SetupStep.Done) - 1, full.indexOf(SetupStep.Watch))
+        assertEquals(SetupStep.entries.size - 2, full.size)
+        // A build without a pack server has nothing to load: no such step.
+        assertFalse(SetupStep.Region in setupSteps(quick = true))
+        assertFalse(SetupStep.Region in setupSteps(quick = false))
     }
 
     @Test
@@ -31,7 +48,7 @@ class SetupPathTest {
         assertFalse(SetupStep.QuickView in steps)
         assertFalse(SetupStep.QuickBasics in steps)
         assertEquals(steps.size, steps.toSet().size)
-        assertEquals(SetupStep.entries.size - 2, steps.size)
+        assertEquals(SetupStep.entries.size - 3, steps.size)
     }
 
     @Test
@@ -90,5 +107,23 @@ class SetupPathTest {
         assertEquals(0, cycleIndex(-1, 3))
         assertEquals(0, cycleIndex(7, 3))
         assertEquals(0, cycleIndex(0, 0))
+    }
+
+    @Test
+    fun theSetupNoLongerAsksAboutConnectionsInFullScreen() {
+        // rv83 (the owner): "Zwei Karten / Einzelseiten" is no choice of the setup any more; the default
+        // stays, the option stays in the settings. No step of either path is about it.
+        val main = listOf("src/main", "app/src/main").map(::File).first { it.isDirectory }
+        val wizard = File(main, "java/io/github/jnbp/nextstop/ui/SetupWizard.kt").readText()
+        assertFalse("connectionsFull" in wizard)
+        assertFalse("R.string.setup_full_off" in wizard)
+        assertFalse("R.string.setup_full_on" in wizard)
+        assertFalse("R.string.connections_full_title" in wizard)
+        // The setting itself is still on the settings page.
+        assertTrue("R.string.connections_full_title" in File(main, "java/io/github/jnbp/nextstop/ui/OtherScreens.kt").readText())
+        // The steps are as before: the connections keep their step (list or chart).
+        val steps = setupSteps(quick = false, regions = true)
+        assertTrue(SetupStep.Connections in steps)
+        assertEquals(setupSteps(quick = true, regions = true), listOf(SetupStep.Welcome, SetupStep.QuickView, SetupStep.QuickBasics, SetupStep.Region, SetupStep.Done))
     }
 }

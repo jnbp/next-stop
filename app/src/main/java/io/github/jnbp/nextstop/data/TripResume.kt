@@ -18,9 +18,25 @@ const val RESUME_GRACE_MINUTES = 5L
 /** A mark older than this is not trusted any more (a day trip at most; as a kept page). */
 const val RESUME_MAX_AGE_MILLIS = KEPT_PAGE_MAX_AGE_MILLIS
 
-/** The mark of the followed [journey], written at [savedAt] (milliseconds since the epoch), as JSON text. */
-fun tripMarkJson(journey: Journey, savedAt: Long): String =
-    JSONObject().put("v", 1).put("savedAt", savedAt).put("journey", keptJourneyJson(journey)).toString()
+/**
+ * The mark of the followed [journey], written at [savedAt] (milliseconds since the epoch), as JSON
+ * text. rv96: with the traveller's [pin] ("Wo bin ich?") where it is of this journey.
+ */
+fun tripMarkJson(journey: Journey, savedAt: Long, pin: ProgressPin? = null): String {
+    val json = JSONObject().put("v", 1).put("savedAt", savedAt).put("journey", keptJourneyJson(journey))
+    if (pin != null && pin.journeyId == journey.id) json.put("pin", pinJson(pin))
+    return json.toString()
+}
+
+/** rv96: the pin kept in the mark [text] for its resumed [journey]; null without one. */
+fun tripMarkPinOf(text: String, journey: Journey): ProgressPin? = try {
+    JSONObject(text).optJSONObject("pin")?.let { pinOf(it, journey) }
+} catch (e: Exception) {
+    null
+}
+
+/** rv96: what tells one pin from another for the mark (written again when it changes); empty for none. */
+fun tripMarkPinKey(pin: ProgressPin?): String = pin?.let { "${it.journeyId}#${it.legIndex}#${it.kind}#${it.atMillis}" }.orEmpty()
 
 /** The time and the journey of the mark [text]; null when it cannot be read. */
 fun tripMarkOf(text: String): Pair<Long, Journey>? = try {

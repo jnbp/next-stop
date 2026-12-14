@@ -80,4 +80,18 @@ class LeaveStepTest {
         // An unknown distance is a real walk.
         assertTrue(tripStep(Journey(listOf(inside.copy(walkMeters = null), bus)), at("04:50")).leave)
     }
+
+    @Test
+    fun aLateFirstRideMovesTheTimeToLeaveAndItsDelayShows() {
+        // The bus leaves 42 minutes late: set off 42 minutes later, and that time is late by 42.
+        val late = bus.copy(departure = at("05:58"), arrival = at("06:22"), realtime = true)
+        val journey = Journey(listOf(walk("Home", "Stop A", "05:07", "05:16"), late, walk("Stop B", "Office", "05:40", "05:45")))
+        val step = tripStep(journey, at("04:50"))
+        assertTrue(step.leave)
+        assertEquals(at("05:49"), step.time)
+        assertEquals(42L, stepDelay(step))
+        assertEquals(at("05:07"), stepPlannedTime(step))
+        // Past the moved time to leave the step is the ride.
+        assertFalse(tripStep(journey, at("05:50")).leave)
+    }
 }

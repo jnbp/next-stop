@@ -63,6 +63,7 @@ fun WatchStatusRow(status: WatchStatus?, shape: Shape = RoundedCornerShape(20.dp
             .fillMaxWidth()
             .clip(shape)
             .background(AppColors.Card)
+            .settingAnchor(stringResource(R.string.r60_watch_status))
             .defaultMinSize(minHeight = 56.dp)
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

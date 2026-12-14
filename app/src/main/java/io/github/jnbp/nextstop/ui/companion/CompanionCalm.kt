@@ -1,6 +1,8 @@
 package io.github.jnbp.nextstop.ui.companion
 
 import io.github.jnbp.nextstop.data.OsmStations
+import io.github.jnbp.nextstop.ui.legNoticeGlow
+import io.github.jnbp.nextstop.ui.legNoticeAnchor
 import io.github.jnbp.nextstop.data.nextWalkKey
 import io.github.jnbp.nextstop.data.legSwapKey
 import io.github.jnbp.nextstop.ui.FadeSwap
@@ -41,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import io.github.jnbp.nextstop.ui.Chevron
@@ -58,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -82,9 +86,6 @@ import io.github.jnbp.nextstop.data.PlaceKind
 import io.github.jnbp.nextstop.ui.Alternatives
 import io.github.jnbp.nextstop.ui.CarriageHint
 import io.github.jnbp.nextstop.ui.CompanionChangePart
-import io.github.jnbp.nextstop.ui.ChangeChoiceArea
-import io.github.jnbp.nextstop.ui.ConnectionChipState
-import io.github.jnbp.nextstop.ui.CompanionConnectionChoice
 import io.github.jnbp.nextstop.ui.CompanionPositionWalkPart
 import io.github.jnbp.nextstop.ui.CompanionWalkPart
 import io.github.jnbp.nextstop.ui.DestinationHint
@@ -97,7 +98,6 @@ import io.github.jnbp.nextstop.ui.delayedTimeText
 import io.github.jnbp.nextstop.ui.joinedText
 import io.github.jnbp.nextstop.data.boardingTime
 import io.github.jnbp.nextstop.data.alightingTime
-import io.github.jnbp.nextstop.ui.connectionChoiceOn
 import io.github.jnbp.nextstop.ui.rideAfter
 import io.github.jnbp.nextstop.ui.lineColor
 import io.github.jnbp.nextstop.ui.platformLabel
@@ -145,16 +145,36 @@ internal fun CalmCompanion(
     val heroRoom = remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val heroGap = with(density) { HERO_GAP.toPx() }
+    // The bar's "Anschluss verpasst" and its kin glide the list to the choice they opened (ChangeReveal.kt).
+    val reveal = remember { ChangeRevealAnchor() }
+    ChangeRevealScroll(
+        scroll = scroll,
+        anchor = reveal,
+        journeyId = model.journey.id,
+        here = !CompanionLayout.showsMap,
+        bottomCover = with(density) { bottomRoom.roundToPx() },
+        gap = with(density) { REVEAL_GAP.roundToPx() },
+    )
     val heroFade = io.github.jnbp.nextstop.ui.rememberPinFade(
         top = { heroGap },
         // The box settles a little smaller from its top edge while the timeline is scrolled.
         bottom = { if (heroRoom.intValue <= 0) 0f else heroGap + (heroRoom.intValue - 2 * heroGap).coerceAtLeast(0f) * (1f - HERO_SHRINK * lift) },
         scrolled = { scroll.value },
     )
+    // The list opens at the current step, just under the blue box (see CurrentStepScroll).
+    val stepAnchor = remember { CurrentStepAnchor() }
+    CurrentStepScroll(
+        scroll = scroll,
+        anchor = stepAnchor,
+        currentKey = currentStepIndex(model.rows)?.let { model.rows[it].key },
+        topCover = { heroRoom.intValue },
+        gap = with(density) { HERO_GAP.roundToPx() },
+    )
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .zIndex(1f)
+                .then(reveal.cover)
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
                     heroRoom.intValue = placeable.height
@@ -177,7 +197,10 @@ internal fun CalmCompanion(
             modifier = Modifier
                 .fillMaxSize()
                 .then(heroFade)
+                .then(stepAnchor.userWatch)
+                .testTag(io.github.jnbp.nextstop.ui.UiTags.TRIP_LIST)
                 .verticalScroll(scroll)
+                .then(stepAnchor.content)
                 .pinRoom { heroRoom.intValue }
                 .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = bottomRoom),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -186,15 +209,16 @@ internal fun CalmCompanion(
             // One form of the sun chip on the whole page (#236).
             val sunChipPage = remember(model.journey.id) { io.github.jnbp.nextstop.data.SunChipPage() }
             CompositionLocalProvider(
+                LocalCurrentStepAnchor provides stepAnchor,
                 LocalMiniMapInPlace provides true,
                 LocalWalkCardStyle provides WalkCardStyle.Calm,
                 io.github.jnbp.nextstop.ui.LocalSunChipPage provides sunChipPage,
             ) {
                 Column(modifier = bodyModifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     extras()
-                    CompanionTimeline(model, alternatives, onSwitch, onFocusWalk, now = now, maps = true, walkDetour = walkDetour)
+                    CompanionTimeline(model, alternatives, onSwitch, onFocusWalk, now = now, maps = true, walkDetour = walkDetour, reveal = reveal)
                     // What the colours of the times mean and where the data comes from (#277b).
-                    io.github.jnbp.nextstop.ui.TimesFooter(model.journey, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                    io.github.jnbp.nextstop.ui.TimesFooter(model.journey, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp), live = true)
                 }
             }
         }
@@ -207,6 +231,9 @@ private const val HERO_SHRINK = 0.03f
 // The room above and below the sticky blue box.
 private val HERO_GAP = 4.dp
 
+// The room the bar's actions keep between the choice they open and the blue box or the bar (ChangeReveal.kt).
+internal val REVEAL_GAP = 8.dp
+
 /**
  * The whole journey as one timeline, top to bottom, shared by the calm view and the sheet over
  * the map: every ride in its own card with its stops (see [RideCard]), between two rides their
@@ -214,6 +241,7 @@ private val HERO_GAP = 4.dp
  * the end. The picker is open at the change the connecting departures are loaded for (the
  * next one, or one picked by hand); every other change ahead offers "Anschluss wechseln".
  * [maps] shows the small maps of the walks (the calm view; over the big map they are there).
+ * [reveal] marks the choices under the changes for the scroll of the bar's actions.
  */
 @Composable
 internal fun CompanionTimeline(
@@ -224,15 +252,15 @@ internal fun CompanionTimeline(
     now: OffsetDateTime,
     maps: Boolean,
     walkDetour: WalkDetour?,
+    reveal: ChangeRevealAnchor? = null,
 ) {
     val journey = model.journey
     // Read while composing (not remembered): picking another change shows at once.
     val active = CompanionOffers.activeKeepLegs(journey, now)
     val opened = CompanionOffers.openKeepLegs(journey)
     val folded = CompanionOffers.foldedKeepLegs(journey)
-    // "Anschlusswahl im Begleiter" (#138): folded, all open, or the next one open.
+    // "Anschluss unterwegs wählen" (#138; rv132: "Immer eingeklappt" by default): how Plan B starts.
     val pickerMode = CompanionLayout.pickers
-    val choiceOn = connectionChoiceOn.value
     val firstRide = model.rides.firstOrNull()?.legIndex
     // A stay at a place on the way (a via with minutes) stands between the legs before and after it, as in the detail.
     val stay = journey.via?.takeIf { it.minutes > 0 }
@@ -254,7 +282,11 @@ internal fun CompanionTimeline(
             }
         })
     }
-    model.rows.forEach { row ->
+    // The row of the current step marks itself for the scroll of the list (see CurrentStepScroll).
+    val stepAnchor = LocalCurrentStepAnchor.current
+    val currentStep = currentStepIndex(model.rows)
+    model.rows.forEachIndexed { rowIndex, row ->
+        val stepMark = if (stepAnchor != null && rowIndex == currentStep) stepAnchor.row(row.key) else Modifier
         val rowLeg = when (row) {
             is JourneyRow.Walk -> row.legIndex
             is JourneyRow.Ride -> row.legIndex
@@ -287,13 +319,13 @@ internal fun CompanionTimeline(
                         onFocusWalk = onFocusWalk,
                         maps = maps,
                         detour = walkDetour,
-                        modifier = Modifier.padding(start = CONNECTOR_INDENT),
+                        modifier = stepMark.padding(start = CONNECTOR_INDENT),
                     )
                 }
                 is JourneyRow.Ride -> if (model.rides.any { it.legIndex == row.legIndex }) FadeSwap(target = model, contentKey = { shownModel -> legSwapKey(shownModel.journey.legs, row.legIndex) }) { shownModel ->
                     val ride = shownModel.rides.firstOrNull { it.legIndex == row.legIndex }
                     // The parts of a ride as the timeline spaces its rows.
-                    if (ride != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (ride != null) Column(modifier = stepMark, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         // The first ride from one of many stop positions: the short walk to it first.
                         if (maps && row.legIndex == firstRide && row.phase == JourneyRidePhase.Next) {
                             CompanionPositionWalkPart(ride.leg, onFocusWalk, modifier = Modifier.padding(start = CONNECTOR_INDENT))
@@ -308,10 +340,11 @@ internal fun CompanionTimeline(
                 is JourneyRow.Change -> {
                     val change = model.changes.firstOrNull { it.keepLegs == row.keepLegs }
                     if (change != null) {
-                        val show = pickerShow(row.keepLegs, row.over, active, opened, pickerMode, folded)
-                        Column(modifier = Modifier.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
+                        // rv132: folded until opened by hand unless the setting opens it (see planBShow).
+                        val show = planBShow(row.keepLegs, row.over, active, opened, pickerMode, folded)
+                        Column(modifier = stepMark.animateContentSize(spring(stiffness = Spring.StiffnessMediumLow))) {
                             // The blue change card; under it, on the page ground and in line with it (B3),
-                            // the chips "Anschluss" and "Andere Wege" with their shared row (#243).
+                            // Plan B (rv76; before, the chips "Anschluss" and "Andere Wege", #243).
                             CompanionChangePart(
                                 journey = journey,
                                 change = change,
@@ -324,32 +357,24 @@ internal fun CompanionTimeline(
                                 detour = walkDetour,
                                 modifier = Modifier.padding(start = CONNECTOR_INDENT),
                                 below = {
-                                    val picker = show != PickerShow.None && choiceOn
-                                    val open = show == PickerShow.Open
-                                    // Completely different ways from this change on, on a tap (#164).
-                                    val ways = !row.over
-                                    // Two chips under the card (#243), "Anschluss" and "Andere Wege", each
-                                    // with its own section below (Variante 2: tiles, then a list of ways).
-                                    ChangeChoiceArea(
-                                        journey = journey,
-                                        change = change,
-                                        now = now,
-                                        connection = if (!picker) {
-                                            null
-                                        } else {
-                                            ConnectionChipState(
-                                                on = open,
-                                                // A toggle in every setting, "Alle ausgeklappt" too: it only starts open (r7plan).
-                                                onToggle = { if (open) CompanionOffers.fold(journey, row.keepLegs) else CompanionOffers.choose(journey, row.keepLegs) },
-                                            )
-                                        },
-                                        ways = ways,
-                                        onTakeWay = null,
-                                        modifier = Modifier.padding(end = 4.dp),
-                                    ) {
-                                        // The departures as loaded for this change (nothing while they are
-                                        // loaded for another one or none).
-                                        CompanionConnectionChoice(journey, change, alternatives, onSwitch)
+                                    // rv76: one block "Plan B" in place of the chips "Anschluss" and
+                                    // "Andere Wege": every way on from here, getting off earlier too.
+                                    if (!row.over) {
+                                        val open = show == PickerShow.Open
+                                        PlanBBlock(
+                                            journey = journey,
+                                            change = change,
+                                            now = now,
+                                            alternatives = alternatives,
+                                            expanded = open,
+                                            courses = model.courses,
+                                            // Unfolding picks the change, so its departures are loaded (as the chip "Anschluss" did).
+                                            onToggle = { if (open) CompanionOffers.fold(journey, row.keepLegs) else CompanionOffers.choose(journey, row.keepLegs) },
+                                            // Where the bar's actions scroll to, glowing once there (ChangeReveal.kt).
+                                            modifier = (reveal?.area(row.keepLegs) ?: Modifier)
+                                                .changeRevealGlow(journey, row.keepLegs)
+                                                .padding(end = 4.dp),
+                                        )
                                     }
                                 },
                             )
@@ -412,8 +437,11 @@ internal fun RideCard(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (done) DONE_ALPHA else 1f)
+            // rv160: the place the summary row of the notices leads to, with a short ring then.
+            .legNoticeAnchor(ride.legIndex)
             .clip(RoundedCornerShape(24.dp))
             .background(AppColors.Card)
+            .legNoticeGlow(ride.legIndex, RoundedCornerShape(24.dp))
             .padding(start = 12.dp, end = 14.dp, top = 12.dp, bottom = 10.dp)
             .animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
     ) {
@@ -451,25 +479,41 @@ internal fun RideCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!onBoard) {
+                // The link to the course shows while all stops are open (unfolded, or too few to fold).
+                val openCourse: (() -> Unit)? = if (leg.tripId != null) ({ io.github.jnbp.nextstop.ui.CourseRequests.open(leg) }) else null
+                if (onBoard) {
+                    // On board no times stand here, only the link to the course of the line while unfolded.
+                    io.github.jnbp.nextstop.ui.RideHeadTimesLine(times = null, spokenTimes = null, open = expanded || !foldable, onCourse = openCourse)
+                } else {
                     val platform = platformLabel(leg.departurePlatform, leg.product)
-                    // ab · Gleis · an · Dauer (#92), the times as the delay setting says (#227).
-                    val first = if (done) AnnotatedString(stringResource(R.string.r4c_ride_done)) else delayedTimeText(R.string.companion_departs_at, boardingTime(leg), AppColors.Muted)
+                    // Shown only the ride's duration (or "done" with it): ab, Gleis and an stand in
+                    // the stop rows below. Read out still whole, ab · Gleis · an · Dauer (#92), the
+                    // times as the delay setting says (#227).
+                    val doneText = if (done) stringResource(R.string.r4c_ride_done) else null
+                    val first = if (doneText != null) AnnotatedString(doneText) else delayedTimeText(R.string.companion_departs_at, boardingTime(leg), AppColors.Muted)
                     val duration = durationLabel(minutesBetween(leg.departure, leg.arrival).coerceAtLeast(0))
                     val arrival = delayedTimeText(R.string.arrival_at, alightingTime(leg), AppColors.Muted)
-                    Text(
-                        text = joinedText(listOfNotNull(first, platform?.let { AnnotatedString(it) }, arrival, AnnotatedString(duration))),
-                        color = AppColors.Muted,
-                        fontSize = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    val spokenTimes = io.github.jnbp.nextstop.data.spokenEstimatedTimes(
+                        joinedText(listOfNotNull(first, platform?.let { AnnotatedString(it) }, arrival, AnnotatedString(duration))).text,
+                        stringResource(R.string.estimated_prefix),
+                    )
+                    // The course of the line as a link next to the duration, as in the detail.
+                    io.github.jnbp.nextstop.ui.RideHeadTimesLine(
+                        times = listOfNotNull(doneText, duration).joinToString(" · "),
+                        spokenTimes = spokenTimes,
+                        open = expanded || !foldable,
+                        onCourse = openCourse,
                     )
                 }
             }
+            // rv160: "⚠ Störung" where this ride carries a notice; it unfolds the text below the head.
+            io.github.jnbp.nextstop.ui.LegNoticeFlag(ride.legIndex, modifier = Modifier.padding(start = 6.dp))
             if (foldable) Chevron(open = expanded, modifier = Modifier.padding(start = 6.dp))
         }
+        io.github.jnbp.nextstop.ui.LegNoticeBody(ride.legIndex)
         // Parity with the classic view and the detail (docs/companion-parity.md): a cancelled ride
         // and a rail replacement say so in words, not only by colour or badge.
+        if (leg.replaces != null && !done) io.github.jnbp.nextstop.ui.ReplacementRideTag(leg, Modifier.padding(start = 4.dp, top = 6.dp))
         if (leg.cancelled && !done) {
             Text(
                 text = stringResource(R.string.cancelled_ride_tag),
@@ -499,6 +543,7 @@ internal fun RideCard(
                     CarriageHint(
                         arriving = leg,
                         next = following,
+                        walkMinutes = io.github.jnbp.nextstop.ui.walkBetween(journey, leg),
                         arrivingStops = ride.stops,
                         nextStops = followingStops,
                         modifier = hintModifier,
@@ -555,21 +600,8 @@ internal fun RideCard(
                 // The ends show the ride's own live departure and arrival, as its head (#226).
                 timeOf = { index -> io.github.jnbp.nextstop.data.rideStopTime(leg, ride.stops, index) },
             )
-            // The course of the line as a visible link while the stops are open, as in the detail:
-            // the long press on the ride's head is only a shortcut, never the only way.
-            if (expanded && leg.tripId != null) {
-                Text(
-                    text = stringResource(R.string.line_course) + " ›",
-                    color = AppColors.Blue,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .padding(start = RAIL_COLUMN - 6.dp, top = 2.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button) { io.github.jnbp.nextstop.ui.CourseRequests.open(leg) }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                )
-            }
+            // The course of the line: its link stands in the head, next to the duration; the long
+            // press on the head stays a shortcut.
         }
     }
 }
@@ -608,6 +640,8 @@ private fun StopRail(
     val ink = AppColors.Ink
     val blue = AppColors.Blue
     val hasDot = !dotRow.isNaN()
+    // r37: the next stop ahead of the traveller stands out in its row (in place of the card "Nächster Halt").
+    val nextIndex = if (hasDot) nextStopRow(passedUpTo, last) else -1
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -640,8 +674,13 @@ private fun StopRail(
                     }
                 }
                 if (hasDot) {
-                    drawCircle(Color.White, radius = 8.dp.toPx(), center = Offset(x, dotY))
-                    drawCircle(blue, radius = 6.dp.toPx(), center = Offset(x, dotY))
+                    // r37: the own position as a highlighted location mark (as Glyph.Locate: ring and
+                    // centre) between the last stop passed and the next one, with a soft halo.
+                    drawCircle(blue.copy(alpha = 0.18f), radius = 15.dp.toPx(), center = Offset(x, dotY))
+                    drawCircle(Color.White, radius = 10.dp.toPx(), center = Offset(x, dotY))
+                    drawCircle(blue, radius = 8.5.dp.toPx(), center = Offset(x, dotY))
+                    drawCircle(Color.White, radius = 5.dp.toPx(), center = Offset(x, dotY), style = Stroke(width = 1.5.dp.toPx()))
+                    drawCircle(Color.White, radius = 2.dp.toPx(), center = Offset(x, dotY))
                 }
             },
     ) {
@@ -652,16 +691,23 @@ private fun StopRail(
                         stop = stops[spec.index],
                         passed = spec.index <= passedUpTo && spec.index != last,
                         destination = spec.index == last,
+                        next = spec.index == nextIndex,
                         railway = railway,
                         platform = stopRowPlatform(spec.index, last, boardPlatform, alightPlatform),
                         nameOf = nameOf,
                         time = timeOf(spec.index),
                         // The stops between open their menu on a tap or a long press (#186).
                         between = io.github.jnbp.nextstop.ui.stopMenuOpening(spec.index, last) == io.github.jnbp.nextstop.ui.StopMenuOpening.Row,
+                        // r45fb: smaller and muted, with their time; the next stop ahead stands out as before.
+                        quiet = quietStopRow(spec.index, last, next = spec.index == nextIndex),
                     )
                     is StopRowSpec.Folded -> StopFoldRow(
-                        // Stops already passed (#187) or still ahead.
-                        text = pluralStringResource(if (spec.passed) R.plurals.r6live_stops_ridden else R.plurals.companion_more_stops, spec.count, spec.count) + " ▾",
+                        // Stops already passed (#187), or still ahead: "5 Zwischenhalte", no arrow (r45fb).
+                        text = if (spec.passed) {
+                            pluralStringResource(R.plurals.r6live_stops_ridden, spec.count, spec.count) + " ▾"
+                        } else {
+                            pluralStringResource(R.plurals.r45fb_intermediate_stops, spec.count, spec.count)
+                        },
                         onClick = onUnfold,
                     )
                 }
@@ -699,11 +745,13 @@ private fun StopLine(
     stop: Stopover,
     passed: Boolean,
     destination: Boolean,
+    next: Boolean = false,
     railway: Boolean = false,
     platform: String? = null,
     nameOf: (String) -> String = { it.plainStopName() },
     time: io.github.jnbp.nextstop.data.StopTime? = null,
     between: Boolean = false,
+    quiet: Boolean = false,
 ) {
     // A tap on the stop opens its menu (#139); on a stop between a long press does too (#186).
     StopMenuBox(place = stop.place, modifier = Modifier.fillMaxWidth(), longPress = between) {
@@ -714,27 +762,46 @@ private fun StopLine(
                 .padding(start = RAIL_COLUMN),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                // A long-distance ride names its stations as the railway does (#93).
-                // Other stops say their town where it is another than the ride's ("Kirchstr. · Zagelsdorf").
-                text = if (railway) railwayStationName(stop.name) else nameOf(stop.name),
-                color = if (passed) AppColors.Muted else AppColors.Ink,
-                fontWeight = if (destination) FontWeight.ExtraBold else FontWeight.Normal,
-                fontSize = if (destination) 16.sp else 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            // The platform never squeezes the name: where both do not fit on one line, it goes under it.
+            io.github.jnbp.nextstop.ui.StopNameAndPlatform(
                 modifier = Modifier.weight(1f),
+                trailing = 8.dp,
+                name = {
+                    val size = when {
+                        destination -> 16
+                        quiet -> 13
+                        else -> 15
+                    }
+                    // rv79: one line in a row of fixed height; a name too long for it loses its
+                    // generic words ("Dresden Neustadt"), not its end ("Dresden Bahnh…").
+                    io.github.jnbp.nextstop.ui.FittedName(
+                        // A long-distance ride names its stations as the railway does (#93).
+                        // Other stops say their town where it is another than the ride's ("Kirchstr. · Zagelsdorf").
+                        name = if (railway) railwayStationName(stop.name) else nameOf(stop.name),
+                        color = if (passed || quiet) AppColors.Muted else AppColors.Ink,
+                        fontWeight = when {
+                            destination -> FontWeight.ExtraBold
+                            next -> FontWeight.Bold
+                            else -> FontWeight.Normal
+                        },
+                        fontSize = size.sp,
+                        lineHeight = (size + 2).sp,
+                        maxLines = 1,
+                    )
+                },
+                platform = platform?.let { label ->
+                    {
+                        Text(
+                            text = label,
+                            color = AppColors.Muted,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
+                        )
+                    }
+                },
             )
-            if (platform != null) {
-                Text(
-                    text = platform,
-                    color = AppColors.Muted,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp),
-                )
-            }
             // One time column in every row, tabular figures: the platforms stand on one line (#237).
             io.github.jnbp.nextstop.ui.StopTimeColumn {
                 if (time != null) {
@@ -742,8 +809,10 @@ private fun StopLine(
                     DelayedTime(
                         time = time,
                         passed = passed,
-                        fontWeight = if (destination) FontWeight.Bold else FontWeight.SemiBold,
-                        fontSize = 14.sp,
+                        fontWeight = if (destination) FontWeight.Bold else if (quiet) FontWeight.Normal else FontWeight.SemiBold,
+                        fontSize = if (quiet) 13.sp else 14.sp,
+                        plain = if (quiet) AppColors.Muted else AppColors.Ink,
+                        live = true,
                     )
                 }
             }

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv111: ein Tipp auf eine geschätzte Zeit („~09:20“) öffnet ein kleines Fenster, das sagt, warum sie geschätzt ist. -->
+    <string name="rv111_why_action">Warum geschätzt?</string>
+    <!-- Titel; %1$s ist die geschätzte Zeit mit Zeichen, z. B. „~09:20“. -->
+    <string name="rv111_why_title">Warum %1$s?</string>
+
+    <string name="rv111_implausible">An %1$s meldeten die Live-Daten %2$s, hier nur noch %3$s. So viel holt kein Bus und keine Bahn auf %4$s Minuten Fahrplan auf – die App rechnet deshalb mit %5$s weiter.</string>
+    <string name="rv111_implausible_from_estimate">An %1$s musste die App die Verspätung schon schätzen: %2$s. Die Live-Daten geben hier nur %3$s an. So viel holt kein Bus und keine Bahn auf %4$s Minuten Fahrplan auf – die App rechnet deshalb mit %5$s weiter.</string>
+    <string name="rv111_implausible_too_soon">Laut Live-Daten wäre dieser Halt keine halbe Minute nach %1$s erreicht, dessen Zeit die App schon schätzen musste. Deshalb rechnet sie auch hier mit %2$s.</string>
+    <string name="rv111_after_timetable">Für %1$s, den Halt davor, gibt es keine Live-Daten, nur den Fahrplan. Die Live-Zeit hier wäre schneller erreicht, als die %2$s Minuten Fahrt erlauben – die App rechnet deshalb mit der Zeit, die die Fahrt braucht.</string>
+    <string name="rv111_stay_seated">An %1$s bleibst du sitzen, statt in die nächste %2$s umzusteigen. Die Zeiten deines eigenen Fahrzeugs ab dort kennt die App nicht, deshalb zeigt sie die der %2$s hinter dir. Du bist spätestens dann da.</string>
+    <string name="rv111_stay_seated_no_line">An %1$s bleibst du sitzen, statt in das nächste Fahrzeug derselben Linie umzusteigen. Die Zeiten deines eigenen Fahrzeugs ab dort kennt die App nicht, deshalb zeigt sie die des Fahrzeugs hinter dir. Du bist spätestens dann da.</string>
+    <string name="rv111_before_next_ride">Nach neueren Zeiten kämst du erst an, wenn deine nächste Fahrt, %1$s, schon weg ist. Die App zeigt die Ankunft deshalb höchstens zu deren Abfahrt, %2$s.</string>
+    <string name="rv111_walk_after_ride">Dieser Weg beginnt, wenn deine %1$s ankommt – und diese Ankunft ist geschätzt. Seine Zeiten verschieben sich mit.</string>
+    <string name="rv111_walk_after_ride_no_line">Dieser Weg beginnt, wenn deine Fahrt davor ankommt – und diese Ankunft ist geschätzt. Seine Zeiten verschieben sich mit.</string>
+    <string name="rv111_walk_from_now">Du bist jetzt zu Fuß unterwegs, deshalb zählt dieser Weg ab jetzt.</string>
+    <string name="rv111_left">Laut deinem Standort hast du diesen Teil schon hinter dir. Für dich endet er jetzt, egal was seine Live-Zeit sagt.</string>
+    <string name="rv111_ended_before_next">Du sitzt schon in der %1$s, also war dieser Teil vor ihrer Abfahrt zu Ende. Seine Live-Zeit kann nicht gestimmt haben.</string>
+    <string name="rv111_overdue">Deine %1$s sollte um %2$s fahren und ist noch nicht mit dir losgefahren. Die App rechnet jeden Moment mit ihr.</string>
+    <string name="rv111_overdue_no_line">Deine Fahrt sollte um %1$s losgehen und ist noch nicht mit dir losgefahren. Die App rechnet jeden Moment mit ihr.</string>
+    <string name="rv111_position_no_realtime">Für diese Fahrt gibt es keine Live-Daten, nur den Fahrplan. Deshalb rechnet die App die Zeit aus deinem Standort.</string>
+    <string name="rv111_position_live_off">Die Live-Zeit (%1$s) passt nicht zu deinem Standort. Deshalb rechnet die App die Zeit aus deinem Standort.</string>
+    <string name="rv111_position_ahead_of_live">Dein Fahrzeug ist seinen Live-Zeiten voraus. Deshalb rechnet die App die Zeit aus deinem Standort.</string>
+    <string name="rv111_position_diverted">Deine Fahrt hat ihre übliche Strecke verlassen, jede Zeit ist da nur grob. Die App rechnet sie aus deinem Standort.</string>
+    <string name="rv111_position_final">In den letzten Minuten weiß dein Standort es am besten – deshalb rechnet die App die Zeit aus deiner Position.</string>
+    <string name="rv111_position_plain">Die App rechnet diese Zeit aus deinem Standort, weil sie mehr als eine Minute von den Live-Daten abweicht.</string>
+    <string name="rv111_position_between">Du bist zwischen %1$s und %2$s, noch %3$s bis zu deinem Halt.</string>
+    <string name="rv111_position_ahead">Nächster Halt %1$s, noch %2$s bis zu deinem Halt.</string>
+    <string name="rv111_position_left">Noch %1$s bis zu deinem Halt.</string>
+    <string name="rv111_position_passed">Der Verkehrsbetrieb meldet %1$s – die Zeit ist schon vorbei, laut deinem Standort bist du aber noch unterwegs. Deshalb rechnet die App die Zeit aus deiner Position.</string>
+    <string name="rv111_generic">Für diese Fahrt fehlen hier Live-Daten oder sie können nicht stimmen – deshalb hat die App diese Zeit geschätzt.</string>
+    <string name="rv111_generic_live">Die App hat diese Zeit geschätzt, meist aus deinem Standort: Live-Daten fehlen dafür oder können nicht stimmen.</string>
+
+    <string name="rv111_fact_planned">Plan %1$s</string>
+    <string name="rv111_fact_reported">Verkehrsbetrieb meldet %1$s</string>
+    <string name="rv111_fact_no_live">keine Live-Zeit vom Verkehrsbetrieb</string>
+    <string name="rv111_fact_now">jetzt %1$s</string>
+    <string name="rv111_fact_provider_delay">Live-Prognose %1$s</string>
+    <string name="rv111_fact_kept_delay">geschätzt %1$s</string>
+    <string name="rv111_fact_fix">Standort vor %1$s</string>
+    <string name="rv111_fact_fix_now">Standort gerade eben</string>
+    <string name="rv111_fact_behind">Fahrzeug dahinter ab %1$s um %2$s</string>
+    <string name="rv111_fact_next_leaves">%1$s fährt um %2$s</string>
+
+    <string name="rv111_until_live">Sobald Live-Daten kommen, die stimmen können, steht hier die echte Zeit.</string>
+    <string name="rv111_until_own_vehicle">Sobald die Zeiten deines eigenen Fahrzeugs bekannt sind, stehen sie hier.</string>
+    <string name="rv111_until_position">Wird mit jedem neuen Standort neu gerechnet. Passen die Live-Daten wieder, steht hier die Live-Zeit.</string>
+    <string name="rv111_until_ride_arrives">Sobald die echte Ankunft der Fahrt feststeht, rückt der Weg mit.</string>
+    <string name="rv111_until_departs">Sobald die Fahrt losfährt, folgt die Zeit ihr.</string>
+</resources>

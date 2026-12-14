@@ -28,6 +28,9 @@ enum class NotifyFeature {
 
     /** New disruptions on a watched route (see DisruptionWatch). */
     Disruptions,
+
+    /** rv74: news of a planned trip found in the background (see PlannedTripWatch); a cancelled ride or broken change goes as [Planned]. */
+    PlannedCheck,
 }
 
 /**
@@ -41,14 +44,25 @@ enum class ChannelKind(val id: String) {
     /** "Live-Fahrt: Wichtig": prompts to act now, with sound and vibration. */
     Important("live_trip_important"),
 
-    /** "Live-Fahrt: Vorschläge": shown, but without sound. */
-    Suggestions("live_trip_suggestions"),
+    /**
+     * "Live-Fahrt: Vorschläge": the shortcut alert, with sound and as a pop-up. The id is new
+     * (until 0.3 it was "live_trip_suggestions", silent): Android keeps the importance of a
+     * channel once it exists, so only a new channel rings on phones that had the old one.
+     */
+    Suggestions("live_trip_suggestions_v2"),
 
-    /** "Wecker": the wake-up alarm, full screen on the stream of alarms. */
-    Alarm("wake_up_alarm"),
+    /**
+     * "Wecker": the wake-up alarm, full screen. The channel itself is silent: the app rings and
+     * vibrates by itself (see WakeSound). The id is new (until 0.3 "wake_up_alarm", with the
+     * sound of the alarm): Android keeps the sound of a channel once it exists.
+     */
+    Alarm("wake_up_alarm_v2"),
 
     /** "Störungen": disruptions on the watched routes. */
     Disruptions("route_disruptions"),
+
+    /** "Geplante Fahrten": news of a planned trip found in the background, quiet (rv74). */
+    PlannedCheck("planned_trips"),
 }
 
 /** The channel [feature] goes out on. */
@@ -58,9 +72,14 @@ fun channelKindOf(feature: NotifyFeature): ChannelKind = when (feature) {
     NotifyFeature.Shortcut -> ChannelKind.Suggestions
     NotifyFeature.WakeAlarm -> ChannelKind.Alarm
     NotifyFeature.Disruptions -> ChannelKind.Disruptions
+    NotifyFeature.PlannedCheck -> ChannelKind.PlannedCheck
 }
 
 /** The ids of the channels before [ChannelKind]; removed on every start of the app. */
 val RETIRED_CHANNEL_IDS: Set<String> = setOf(
     "trip", "trip_live", "alight", "faster", "watch", "disruptions", "wake_alarm", "platform", "planned", "connection",
+    // The silent channel of the shortcut alert (see ChannelKind.Suggestions).
+    "live_trip_suggestions",
+    // The wake-up alarm with the sound of the notification (see ChannelKind.Alarm).
+    "wake_up_alarm",
 )

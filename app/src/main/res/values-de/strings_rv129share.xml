@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv129share: die Zeile „Reise importieren“ unter den geplanten Fahrten in „Meine Wege“. -->
+    <string name="trip_import_planned_hint">Ticket-PDF, Kalendereintrag oder Text</string>
+</resources>

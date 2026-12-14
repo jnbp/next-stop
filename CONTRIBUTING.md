@@ -41,3 +41,8 @@ project's own code be distributed through app stores, as long as the full source
 the app says where to find it). By opening a pull request you agree that your contribution is
 licensed under the same terms: GPLv3 with that permission. Third-party components keep their own
 licences ([NOTICE](NOTICE)).
+
+## Releases
+
+Every Play release is tagged `vX.Y.Z` on the commit it was built from; see
+[docs/play-release.md](docs/play-release.md#tag-every-play-release).

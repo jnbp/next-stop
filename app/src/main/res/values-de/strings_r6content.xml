@@ -8,7 +8,7 @@
     <string name="r6c_pickers_folded">Eingeklappt</string>
     <string name="r6c_pickers_all">Alle offen</string>
     <string name="r6c_pickers_next">Nur der nächste</string>
-    <string name="r6c_pickers_folded_text">Jeder Umstieg bietet die Wahl als kleinen Link an; ein Tipp öffnet sie.</string>
+    <string name="r6c_pickers_folded_text">Standard. Plan B und die Wahl an jedem Umstieg bleiben eingeklappt, bis du sie antippst.</string>
     <string name="r6c_pickers_all_text">Die Wahl ist an jedem Umstieg offen. In der Live-Fahrt werden ihre Abfahrten für einen Umstieg zur Zeit geladen (den nächsten); ein Tipp auf einen anderen Umstieg lädt sie dort.</string>
     <string name="r6c_pickers_next_text">Die Wahl am nächsten wichtigen Umstieg öffnet sich von selbst (in den Verbindungsdetails am ersten Umstieg); du kannst sie einklappen. Die anderen öffnen sich auf Tipp.</string>
     <string name="r6c_faster_preview">Vorschau</string>

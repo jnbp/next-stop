@@ -134,9 +134,12 @@ class CancelledVariantsTest {
 
     @Test
     fun aJourneyWithASwappedRestStays() {
-        val swapped = viaSuedSkipped.copy(split = JourneySplit(headLegs = 2, headToken = null, tailToken = null))
+        val swapped = viaSuedSkipped.copy(split = JourneySplit(headLegs = 2, headToken = null, tailToken = null), userSwap = true)
         val both = listOf(viaHbf, swapped)
         assertEquals(both, withoutCancelledVariants(both))
+        // r44: one the app put together (split alone) is no exception.
+        val made = viaSuedSkipped.copy(split = JourneySplit(headLegs = 2, headToken = null, tailToken = null))
+        assertEquals(listOf(viaHbf), withoutCancelledVariants(listOf(viaHbf, made)))
     }
 
     @Test

@@ -234,11 +234,12 @@ private fun PeekFrame(content: @Composable () -> Unit) {
 private fun PeekCard(journey: Journey, now: OffsetDateTime) {
     val stepFree = rememberStepFree()
     val rows = remember(journey) { peekRows(journey) }
-    val warnings = remember(journey, stepFree) { alertingWarnings(journey.warnings, stepFree) }
+    val warnings = remember(journey, stepFree, io.github.jnbp.nextstop.data.NoticeAcks.acks) { alertingWarnings(journey.warnings, stepFree) }
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // The head: from when to when on the left, always the whole duration on the right.
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = journeySpanText(journey, R.string.time_range, AppColors.Ink),
@@ -246,9 +247,17 @@ private fun PeekCard(journey: Journey, now: OffsetDateTime) {
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 20.sp,
                 maxLines = 1,
-                modifier = Modifier.weight(1f, fill = false),
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            MinutesPill(minutes = minutesBetween(now, journey.departure), live = false, cancelled = journey.cancelled, at = journey.departure)
+            Text(
+                text = durationLabel(journey.durationMinutes),
+                color = AppColors.Ink,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
         Text(
             text = stringResource(R.string.peek_from_to, journey.legs.first().from, journey.legs.last().to),
@@ -257,12 +266,16 @@ private fun PeekCard(journey: Journey, now: OffsetDateTime) {
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = stringResource(R.string.duration_and_transfers, durationLabel(journey.durationMinutes), journey.transfers),
-            color = AppColors.Muted,
-            fontSize = 13.sp,
-            maxLines = 1,
-        )
+        // When it leaves (the pill that stood in the head before) and the transfers.
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MinutesPill(minutes = minutesBetween(now, journey.departure), live = false, cancelled = journey.cancelled, at = journey.departure)
+            Text(
+                text = stringResource(R.string.r30s_peek_transfers, journey.transfers),
+                color = AppColors.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+            )
+        }
         // The rides one below the other, with the changes and walks between them (#4).
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             for (row in rows) PeekListRow(row)
@@ -300,14 +313,16 @@ private fun PeekListRow(row: PeekRow) {
     when (row) {
         is PeekRow.Ride -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LineBadge(row.leg, minWidth = 40.dp)
+            // The departure as the delay setting says (#227).
+            val fromTo = delayedTimeText(R.string.peek_from_to, boardingTime(row.leg), AppColors.Ink, listOf(null, row.leg.to.plainStopName()))
             Text(
-                // The departure as the delay setting says (#227).
-                text = delayedTimeText(R.string.peek_from_to, boardingTime(row.leg), AppColors.Ink, listOf(null, row.leg.to.plainStopName())),
+                text = fromTo,
                 color = AppColors.Ink,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
+                // Read out "ca. 09:20" as before the mark.
+                modifier = Modifier.weight(1f).then(estimatesSpoken(fromTo)),
             )
             Text(
                 text = stringResource(R.string.r3_peek_minutes, row.minutes.toInt()),

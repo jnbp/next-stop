@@ -113,8 +113,8 @@ private fun withSharedLive(leg: Leg, departure: Leg?, arrival: Leg?, span: Leg?)
     }
     if (arrival != null && arrival !== leg) {
         val platform = arrival.arrivalPlatform ?: result.arrivalPlatform
-        if (arrival.arrival != result.arrival || platform != result.arrivalPlatform || arrival.arrivalEstimated != result.arrivalEstimated) {
-            result = result.copy(arrival = arrival.arrival, arrivalPlatform = platform, arrivalEstimated = arrival.arrivalEstimated)
+        if (arrival.arrival != result.arrival || platform != result.arrivalPlatform || arrival.arrivalEstimated != result.arrivalEstimated || arrival.arrivalBasis != result.arrivalBasis) {
+            result = result.copy(arrival = arrival.arrival, arrivalPlatform = platform, arrivalEstimated = arrival.arrivalEstimated, arrivalBasis = arrival.arrivalBasis)
         }
     }
     if (span != null && span !== leg && span.cancelled != result.cancelled) {

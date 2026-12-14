@@ -8,18 +8,9 @@ import java.time.OffsetDateTime
  * search for completely different ways from the change, as "Andere Wege ab hier" before), and
  * below them ONE shared row of tiles: only the connections, only the other ways, both mixed in
  * the order they arrive, or nothing (collapsed to the chip row).
+ * rv90: the chips are gone (Plan B in the Live-Fahrt, rv76, and in the detail); what the
+ * tiles and the other ways' rows still use stays here.
  */
-
-/** What the shared row of tiles under a change shows by its two chips. */
-enum class ChangeTileRow { Collapsed, Connections, Ways, Mixed }
-
-/** The row for the chip "Anschluss" ([connections]) and the chip "Andere Wege" ([ways]), each on or off. */
-fun changeTileRow(connections: Boolean, ways: Boolean): ChangeTileRow = when {
-    connections && ways -> ChangeTileRow.Mixed
-    connections -> ChangeTileRow.Connections
-    ways -> ChangeTileRow.Ways
-    else -> ChangeTileRow.Collapsed
-}
 
 /** Where the search of other ways at a change stands: not asked yet, searching, found (maybe none), failed. */
 enum class WaysSearch { None, Loading, Done, Failed }
@@ -75,12 +66,6 @@ fun tilesBeforeChosen(order: List<Int>, chosen: Int, shown: (Int) -> Boolean): I
 /** Which kinds of tiles the shared row shows: the connections and the other ways. */
 data class ChangeTileShow(val connections: Boolean, val ways: Boolean)
 
-/** The kinds of tiles the row [row] shows (Collapsed: none; the fold keeps what it showed). */
-fun changeTileShow(row: ChangeTileRow): ChangeTileShow = ChangeTileShow(
-    connections = row == ChangeTileRow.Connections || row == ChangeTileRow.Mixed,
-    ways = row == ChangeTileRow.Ways || row == ChangeTileRow.Mixed,
-)
-
 /** Whether a connection tile shows: its kind shows, and it can be reached or is the chosen one. */
 fun connectionTileShown(show: ChangeTileShow, inReach: Boolean, picked: Boolean): Boolean =
     show.connections && (inReach || picked)
@@ -125,10 +110,10 @@ fun rowTilesBeforeChosen(
 }
 
 /*
- * Variante 2 (Joel 19.11.): the two chips keep their sections apart. "Anschluss" on: the compact
+ * Variante 2 (the owner 19.11.): the two chips keep their sections apart. "Anschluss" on: the compact
  * row of connection tiles (by departure, the chosen one at its place). "Andere Wege" on: below
  * it a list of full-width rows, one per way: its arrival, the delta, the whole chain of its
- * lines and a round take button. Each section folds in and out on its own (see changeTileShow).
+ * lines and a round take button. Each section folds in and out on its own (see ChangeTileShow).
  */
 
 /** So many other ways show as rows at first; the rest behind "Weitere anzeigen". */

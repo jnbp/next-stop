@@ -33,7 +33,9 @@ object RescueInBackground {
 
     suspend fun check(context: Context, source: RoutingSource, followed: Journey) {
         val now = OffsetDateTime.now()
-        val ahead = CompanionOffers.changeFor(rideJourney(followed, now), now)
+        // As the trip shows it (variant A): the change card and this rescue agree; a change broken
+        // by the GPS arrival alone is the offer "Anschluss neu berechnen" (GpsReplan).
+        val ahead = CompanionOffers.changeFor(shownRideJourney(followed, now), now)
         val shown = ConnectionRescue.suggestion.value?.takeIf { it.journeyId == followed.id }
         if (ahead == null || ahead.time.possible) {
             // The change works again (or lies behind): its offer goes.

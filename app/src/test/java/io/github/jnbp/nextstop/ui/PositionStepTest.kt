@@ -99,11 +99,17 @@ class PositionStepTest {
 
     @Test
     fun aVehicleComingToTheBoardingStopIsBoardedEarly() {
-        // 09:55, 5 min before the train: at 20 m/s toward Example A from the west, twice.
+        // 09:55, 5 min before the train: at 20 m/s toward Example A from the west, fix after fix.
         val now = at("09:55")
         val first = matchPosition(journey, sample(-0.06, 20f, 0), now, null)
         assertEquals(FixKind.Off, first.kind)
-        val second = matchPosition(journey, sample(-0.05, 20f, 30_000), now.plusSeconds(30), first)
+        val one = matchPosition(journey, sample(-0.056, 20f, 10_000), now.plusSeconds(10), first)
+        val two = matchPosition(journey, sample(-0.053, 20f, 20_000), now.plusSeconds(20), one)
+        // One or two fast samples are not enough ...
+        assertEquals(FixKind.Off, one.kind)
+        assertEquals(FixKind.Off, two.kind)
+        // ... the third in a row is.
+        val second = matchPosition(journey, sample(-0.05, 20f, 30_000), now.plusSeconds(30), two)
         assertEquals(FixKind.OnBoardEarly, second.kind)
         val step = tripStep(journey, now.plusSeconds(30), second)
         assertEquals(StepKind.GetOff, step.kind)

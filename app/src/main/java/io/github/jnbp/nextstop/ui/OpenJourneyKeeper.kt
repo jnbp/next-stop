@@ -16,6 +16,7 @@ import io.github.jnbp.nextstop.data.keptPageJson
 import io.github.jnbp.nextstop.data.keptPageOf
 import io.github.jnbp.nextstop.data.keptPageUsable
 import io.github.jnbp.nextstop.data.startAfterClose
+import io.github.jnbp.nextstop.data.withoutSimulation
 import java.io.File
 import java.time.OffsetDateTime
 import java.util.concurrent.Executors
@@ -70,7 +71,7 @@ object OpenJourneyKeeper {
         } catch (e: Exception) {
             null
         }
-        pending = page?.takeIf { keptPageUsable(it, System.currentTimeMillis(), OffsetDateTime.now()) }
+        pending = withoutSimulation(page)?.takeIf { keptPageUsable(it, System.currentTimeMillis(), OffsetDateTime.now()) }
         // A recreation (a rotation) after such a restore reads the same start again: it stays the restored one.
         val again = restoredOrigin != null && restoredOrigin?.id == pending?.origin?.id
         restoredOrigin = if (newProcess || again) pending?.origin else null
@@ -109,7 +110,7 @@ object OpenJourneyKeeper {
     /** Writes [page], or removes the file when nothing worth keeping is open. */
     fun save(context: Context, page: KeptPage?) {
         // Only one write is queued at a time: a page that waits is replaced, not queued behind.
-        if (waiting.getAndSet(Waiting(file(context), page)) == null) writer.execute { writeWaiting() }
+        if (waiting.getAndSet(Waiting(file(context), withoutSimulation(page))) == null) writer.execute { writeWaiting() }
     }
 
     private fun writeWaiting() {
@@ -163,3 +164,4 @@ internal fun KeepOpenJourney(key: () -> Any?, snapshot: () -> KeptPage) {
 
 // A change is written this long after the last one, so a burst of changes is written once.
 private const val KEEP_DELAY_MILLIS = 1_500L
+

@@ -103,6 +103,16 @@ fun keepTripNotice(
 /** The tag of the reminder of the planned trip [plannedId] (see PlannedTripAlarms). */
 const val PLANNED_NOTICE_PREFIX = "planned|"
 
+/**
+ * rv78: the number of the news of a planned trip (the background check, Plan B) beside its
+ * reminder numbered [reminderId], under the same tag: a word of the check never replaces a
+ * reminder still showing with its actions ("Jetzt starten", "Absagen").
+ */
+fun plannedNewsNotificationId(reminderId: Int): Int = reminderId + PLANNED_NEWS_OFFSET
+
+// Past the numbers of the reminders and the request codes of their actions (+0x400 … +0xC00).
+private const val PLANNED_NEWS_OFFSET = 0x1000
+
 /** The planned trip a tag names; null for any other tag. */
 fun plannedNoticeId(tag: String?): String? = tag?.takeIf { it.startsWith(PLANNED_NOTICE_PREFIX) }?.removePrefix(PLANNED_NOTICE_PREFIX)
 

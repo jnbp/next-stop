@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv88plan: the countdown of the next planned trip (start page, widget). -->
+    <string name="rv88_planned">Planned</string>
+    <string name="rv88_planned_to">Planned: %1$s</string>
+    <string name="rv88_cd_now">leave now</string>
+    <string name="rv88_cd_in_min">leave in %1$d min</string>
+    <string name="rv88_cd_in_h">leave in %1$d h</string>
+    <string name="rv88_cd_in_hm">leave in %1$d h %2$d min</string>
+    <string name="rv88_cd_at">leave at %1$s</string>
+    <string name="rv88_cd_tomorrow">leave tomorrow at %1$s</string>
+    <string name="rv88_cd_day">leave %1$s at %2$s</string>
+    <string name="rv88_st_on_time">on time</string>
+    <string name="rv88_st_late">+%1$d</string>
+    <string name="rv88_st_planb">Plan B available</string>
+    <string name="rv88_st_fails">Connection cancelled</string>
+    <string name="rv88_st_broken">Change no longer works</string>
+    <string name="rv88_start">Start</string>
+    <string name="rv88_skip_once">Not this time</string>
+    <string-array name="rv88_weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+    <!-- rv88plan: recurring trips on a saved route ("Repeat"). -->
+    <string name="rv88_repeat">Repeat</string>
+    <string name="rv88_repeat_title">Repeat this trip</string>
+    <string name="rv88_repeat_depart">Depart at</string>
+    <string name="rv88_repeat_arrive">Arrive by</string>
+    <string name="rv88_repeat_every_day">daily</string>
+    <string name="rv88_repeat_summary_depart">%1$s · Depart %2$s</string>
+    <string name="rv88_repeat_summary_arrive">%1$s · Arrive by %2$s</string>
+    <string name="rv88_repeat_save">Save</string>
+    <string name="rv88_repeat_stop">Stop repeating</string>
+    <string name="rv88_repeat_next">Next: %1$s</string>
+    <string name="rv88_repeat_skipped">%1$s left out</string>
+    <string name="rv88_repeat_unskip">Go after all</string>
+    <string name="rv88_repeat_section">Recurring trips</string>
+    <string name="rv88_repeat_note">Each trip is planned the evening before, with the same checks and notifications as a trip planned by hand.</string>
+    <string name="rv88_repeat_no_days">Pick at least one day</string>
+    <string name="rv88_repeat_saved">Repeat saved</string>
+    <string name="rv88_repeat_stopped">Repeat stopped</string>
+    <string name="rv88_repeat_skipped_toast">Left out: %1$s</string>
+    <string name="rv88_repeat_day_time">%1$s, %2$s</string>
+    <!-- rv88plan review: no journey found for the next trip of a recurring trip (quiet notification). -->
+    <string name="rv88_repeat_none_title">Recurring trip: no connection found</string>
+    <string name="rv88_repeat_none_text">%1$s, %2$s. You can plan the trip yourself.</string>
+</resources>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv170_calendars_title">Calendars for appointments</string>
+    <string name="rv170_calendars_text">Appointments only come from the ticked calendars. At first these are your own ones, not calendars others share with you, holidays or birthdays.</string>
+    <string name="rv170_calendars_shared">%1$s · shared, read only</string>
+    <string name="rv170_calendars_none">No calendar found on this phone.</string>
+    <string name="rv170_calendars_no_permission">Allow access to the calendar to choose calendars.</string>
+    <string name="rv170_calendars_reset">Only my own calendars again</string>
+</resources>

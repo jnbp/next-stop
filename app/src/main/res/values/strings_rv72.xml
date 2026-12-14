@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv72: under a change that a delay broke, in the details: the same rides with the next way on that can be caught (see RepairOffer). -->
+    <string name="rv72_repair_offer">Instead continue with %1$s at %2$s · arrives %3$s</string>
+</resources>

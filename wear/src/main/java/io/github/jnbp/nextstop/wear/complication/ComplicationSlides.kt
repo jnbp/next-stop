@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.wear.complication
 
+import androidx.wear.watchface.complications.data.ColorRamp
+import io.github.jnbp.nextstop.wear.data.mixArgb
 import android.app.PendingIntent
 import android.content.Context
 import android.graphics.drawable.Icon
@@ -37,13 +39,10 @@ import java.util.concurrent.TimeUnit
  * A countdown in a long slot is a TimeDifferenceComplicationText: the watch face counts it
  * down itself ("12 Min."). A short slot and a ring have no room for that unit (in German the
  * face cut "12 Min." down to "Min."), so there the countdown is the app's own short form
- * ("12'", "0'" for now, the clock time an hour ahead) in a timeline of one entry per minute
+ * ("12′", "0′" for now, "2h" an hour or more ahead; never a clock time, r48tile) in a timeline of one entry per minute
  * (countdownSegments): the face moves along it by itself, without asking the app again. In a
  * text the countdown stands at COUNTDOWN ("^1", the placeholder of the library).
  */
-
-/** The placeholder of the countdown in [Slide.text] and [Slide.longText]. */
-const val COUNTDOWN = "^1"
 
 /** What a complication shows at one time; see the comment at the top of this file. */
 data class Slide(
@@ -61,7 +60,7 @@ data class Slide(
     val countdownTo: Long? = null,
     /** The value of a ring (RANGED_VALUE), 0..1; null where the slide has none (then 0). */
     val progress: Float? = null,
-    /** Where set, the ring fills towards [countdownTo] over this time (ms, see departureRingValue) instead of [progress]. */
+    /** Where set, the ring drains until [countdownTo] over this time (ms, see departureRingValue, r48tile) instead of showing [progress]. */
     val ringWindow: Long? = null,
     /**
      * A monochrome icon (drawable resource): the image of an icon slot; beside the text of a
@@ -70,6 +69,13 @@ data class Slide(
     val icon: Int? = null,
     /** What a tap opens. */
     val tap: PendingIntent? = null,
+    /**
+     * The colour of the line of the slide (ARGB, r30wear): the ring of a RANGED_VALUE fills in it
+     * where the watch face uses the colours a complication gives (Wear OS 4 on); null: the face's own.
+     */
+    val ringColor: Long? = null,
+    /** The title wins over an icon in a short slot or a ring: the text is a clock time (see textSlotExtras, r48tile). */
+    val titleFirst: Boolean = false,
 )
 
 /** [text] of a long slot as complication text: with the system's countdown to [countdownTo] in words where it holds [COUNTDOWN]. */
@@ -96,9 +102,10 @@ private val Slide.countsDown: Boolean get() = countdownTo != null && text.contai
  */
 private fun countdownAt(context: Context, target: Long, at: Long, known: Boolean, minutes: Long?, slot: Boolean): String {
     val shown = if (known) minutes else countdownMinutes(target, at)
-    val pattern = context.getString(R.string.minutes_short)
-    // A short slot or a ring: "0'" for now, which fits beside the line (#235).
-    if (slot) return slotCountdownLabel(shown, clock(target), pattern)
+    // The minutes with the app's minute sign ("4′").
+    val pattern = context.getString(R.string.in_min)
+    // A short slot or a ring: minutes ("0′" for now, which fits beside the line, #235) or hours, never a clock time (r48tile).
+    if (slot) return slotCountdownLabel(shown, slotHours(target, at), pattern, context.getString(R.string.r48tile_hours_short))
     return countdownLabel(shown, clock(target), context.getString(R.string.now), pattern)
 }
 
@@ -147,7 +154,7 @@ fun Slide.toData(
     val spoken = plain(description)
     val short = shortText(context, at, segment != null, segment?.minutes)
     // A short slot and a ring: an icon or a title, never both (see textSlotExtras).
-    val (slotIcon, slotTitle) = textSlotExtras(shownIcon, title, R.drawable.ic_launcher_monochrome)
+    val (slotIcon, slotTitle) = textSlotExtras(shownIcon, title, R.drawable.ic_launcher_monochrome, titleFirst)
     // A long slot has room for both, but not for the app's own icon beside a title.
     val longIcon = shownIcon.takeUnless { it == R.drawable.ic_launcher_monochrome && longTitle != null }
     return when (type) {
@@ -171,6 +178,8 @@ fun Slide.toData(
                 slotTitle?.let { setTitle(plain(it)) }
                 imageOf(slotIcon)?.let { setMonochromaticImage(it) }
                 tap?.let { setTapAction(it) }
+                // The ring in the colour of the line, a little lighter where it starts (r30wear).
+                ringColor?.let { argb -> setColorRamp(ColorRamp(ringRamp(argb), true)) }
             }
             .build()
         ComplicationType.MONOCHROMATIC_IMAGE -> image?.let {
@@ -240,3 +249,6 @@ fun timelineOf(
     val entries = pieces.drop(1).map { (interval, data) -> TimelineEntry(interval, data) }
     return ComplicationDataTimeline(first, entries)
 }
+
+/** The colours of a ring in the colour of a line (r30wear): from a lighter shade of [argb] to [argb] itself. */
+internal fun ringRamp(argb: Long): IntArray = intArrayOf(mixArgb(argb, 0xFFFFFFFFL, 0.35).toInt(), (argb or 0xFF000000L).toInt())

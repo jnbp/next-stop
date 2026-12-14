@@ -3,6 +3,7 @@ package io.github.jnbp.nextstop.ui.companion
 import io.github.jnbp.nextstop.ui.delayedTimeText
 import io.github.jnbp.nextstop.data.alightingTime
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,12 +70,49 @@ import io.github.jnbp.nextstop.ui.LoadingRow
 import io.github.jnbp.nextstop.ui.TripChange
 import io.github.jnbp.nextstop.ui.TripState
 import io.github.jnbp.nextstop.ui.badgeLine
+import io.github.jnbp.nextstop.ui.rideBadge
 import io.github.jnbp.nextstop.ui.choiceDeltaLabel
 import io.github.jnbp.nextstop.ui.clock
 import io.github.jnbp.nextstop.ui.lineColor
 import io.github.jnbp.nextstop.ui.lineInk
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import java.time.OffsetDateTime
+import io.github.jnbp.nextstop.data.waysNextSearchAt
+import io.github.jnbp.nextstop.data.waysRealtimeStamp
+import io.github.jnbp.nextstop.data.waysRefreshRuns
+import io.github.jnbp.nextstop.ui.AppVisibility
+import io.github.jnbp.nextstop.ui.LocalPageInFront
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import kotlinx.coroutines.delay
+import io.github.jnbp.nextstop.data.foldedFrom
+import io.github.jnbp.nextstop.data.rowsWithLeaving
+import io.github.jnbp.nextstop.ui.Motion
+import io.github.jnbp.nextstop.ui.glideToPlace
+import io.github.jnbp.nextstop.ui.rememberAnimationsOn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -101,8 +139,20 @@ internal object OtherWaysSearch {
 
     private val states = mutableStateMapOf<String, State>()
 
+    // 2A: a search again under way while the last result still shows, when the last search began
+    // and when its result came in (elapsed millis), and which run may still write its result.
+    private val refreshing = mutableStateMapOf<String, Boolean>()
+    private val started = mutableStateMapOf<String, Long>()
+    private val found = mutableStateMapOf<String, Long>()
+    private val runs = HashMap<String, Any>()
+    // rv90: the coroutine of the last search per change, so Plan B of the detail can end it when it leaves.
+    private val jobs = HashMap<String, kotlinx.coroutines.Job>()
+
     // What was found and folded away by its link (#193); open again on the next tap or search.
     private val folded = mutableStateMapOf<String, Boolean>()
+
+    // r65: the own GPS arrival a search at a change starts from ("Anschluss neu berechnen"), instead of the shown one.
+    private val after = HashMap<String, java.time.OffsetDateTime>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private fun key(journey: Journey, keepLegs: Int) = "${journey.id}|$keepLegs"
@@ -118,22 +168,69 @@ internal object OtherWaysSearch {
         if (open) folded.remove(key(journey, keepLegs)) else folded[key(journey, keepLegs)] = true
     }
 
+    /** Whether a search runs at the change keeping [keepLegs] legs of [journey], the first or one again (2A). */
+    fun searching(journey: Journey, keepLegs: Int): Boolean =
+        states[key(journey, keepLegs)] is State.Loading || refreshing[key(journey, keepLegs)] == true
+
+    /** When the last search at the change began (elapsed millis); null before any. */
+    fun startedAt(journey: Journey, keepLegs: Int): Long? = started[key(journey, keepLegs)]
+
+    /** When the result shown at the change came in (elapsed millis); null before any. */
+    fun foundAt(journey: Journey, keepLegs: Int): Long? = found[key(journey, keepLegs)]
+
     /** Searches other ways from [change] of [journey], unless that is done or under way. */
     fun search(context: Context, journey: Journey, change: TripChange) {
         val key = key(journey, change.keepLegs)
         folded.remove(key)
         val now = states[key]
         if (now is State.Loading || now is State.Done) return
-        val to = journey.legs.last().toPlace?.copy(distanceMeters = null)
-        if (to == null) {
-            states[key] = State.Failed
+        start(context, journey, change, again = false)
+    }
+
+    /**
+     * r65, "Anschluss neu berechnen (ab ca. 17:06 laut GPS)": searches the ways from [change] of
+     * [journey] anew from the own arrival [from] there (by GPS) rather than the shown one, the
+     * last result showing until the new one is in. Never two at once; this and later searches
+     * at the change start from [from] until it is forgotten.
+     */
+    fun searchFrom(context: Context, journey: Journey, change: TripChange, from: java.time.OffsetDateTime) {
+        val key = key(journey, change.keepLegs)
+        folded.remove(key)
+        if (after[key] == from && (states[key] is State.Done || states[key] is State.Loading)) return
+        after[key] = from
+        if (states[key] is State.Loading || refreshing[key] == true) return
+        start(context, journey, change, again = states[key] is State.Done)
+    }
+
+    /**
+     * Searches again at [change] of [journey] (2A: by itself or by the refresh button), the last
+     * result showing until the new one is in; a failed search again keeps it. Never two at once.
+     */
+    fun refresh(context: Context, journey: Journey, change: TripChange) {
+        val key = key(journey, change.keepLegs)
+        if (states[key] is State.Loading || refreshing[key] == true) return
+        if (states[key] !is State.Done) {
+            search(context, journey, change)
             return
         }
-        states[key] = State.Loading
+        start(context, journey, change, again = true)
+    }
+
+    private fun start(context: Context, journey: Journey, change: TripChange, again: Boolean) {
+        val key = key(journey, change.keepLegs)
+        val to = journey.legs.last().toPlace?.copy(distanceMeters = null)
+        if (to == null) {
+            if (!again) states[key] = State.Failed
+            return
+        }
+        if (again) refreshing[key] = true else states[key] = State.Loading
+        started[key] = SystemClock.elapsedRealtime()
+        val run = Any()
+        runs[key] = run
         val app = context.applicationContext
         val rest = Journey(journey.legs.drop(change.keepLegs))
-        scope.launch {
-            states[key] = try {
+        jobs[key] = scope.launch {
+            val result = try {
                 val prefs = AppPrefs(app)
                 val source = RoutingSource(
                     choice = { prefs.sourceChoice },
@@ -146,24 +243,56 @@ internal object OtherWaysSearch {
                         to = to,
                         options = prefs.searchOptionsInUse,
                         results = OTHER_WAYS_RESULTS,
-                        departure = change.arriving.arrival.plusMinutes(OTHER_WAYS_MIN_CHANGE_MINUTES),
+                        departure = (after[key] ?: change.arriving.arrival).plusMinutes(OTHER_WAYS_MIN_CHANGE_MINUTES),
                         arrival = null,
                     )
                 }
                 State.Done(otherWays(rest, page.journeys))
             } catch (e: CancellationException) {
-                states.remove(key)
+                if (runs[key] === run) {
+                    runs.remove(key)
+                    refreshing.remove(key)
+                    if (!again) states.remove(key)
+                }
                 throw e
             } catch (e: Exception) {
                 State.Failed
             }
+            // Only the run that is still wanted writes (the way may have been taken meanwhile).
+            if (runs[key] !== run) return@launch
+            runs.remove(key)
+            refreshing.remove(key)
+            if (result is State.Done) {
+                states[key] = result
+                found[key] = SystemClock.elapsedRealtime()
+            } else if (!again) {
+                states[key] = result
+            }
         }
+    }
+
+    /**
+     * rv90: ends a search under way at the change keeping [keepLegs] legs of [journey] (Plan B of
+     * the detail before the trip left the screen): a first search is as if never asked, so it is
+     * asked again when the row is unfolded on screen once more; a search again keeps what was found.
+     */
+    fun cancel(journey: Journey, keepLegs: Int) {
+        val key = key(journey, keepLegs)
+        if (states[key] is State.Loading || refreshing[key] == true) jobs[key]?.cancel()
+        jobs.remove(key)
     }
 
     /** Forgets what was found at the change of [journey] (another way was taken). */
     fun forget(journey: Journey, keepLegs: Int) {
-        states.remove(key(journey, keepLegs))
-        folded.remove(key(journey, keepLegs))
+        val key = key(journey, keepLegs)
+        states.remove(key)
+        folded.remove(key)
+        refreshing.remove(key)
+        started.remove(key)
+        found.remove(key)
+        runs.remove(key)
+        jobs.remove(key)
+        after.remove(key)
     }
 }
 
@@ -187,6 +316,16 @@ internal class OtherWaysView(
     internal val picked: String?,
     internal val onPreview: (Journey) -> Unit,
     internal val onTake: (Journey) -> Unit,
+    /** 2A: whether a search runs (the first or one again), for the spinning refresh button. */
+    val searching: Boolean = false,
+    /** 2A: when the result shown came in (elapsed millis), for its age; null before any. */
+    val foundAt: Long? = null,
+    /** 2A: whether the list is really on screen (see waysRefreshRuns): only then the age counts on. */
+    val live: Boolean = false,
+    /** 2A: searches again now (the refresh button). */
+    val onRefresh: () -> Unit = {},
+    /** 2A: tells whether the change is in view; put on the area under the change. */
+    val trackView: Modifier = Modifier,
 ) {
     /** Whether the chip "Andere Wege" is on (see waysChipOn). */
     val on: Boolean get() = waysChipOn(search, open)
@@ -219,6 +358,45 @@ internal fun OtherWaysPart(
         OtherWaysSearch.State.Failed -> WaysSearch.Failed
     }
     var preview by remember(journey.id, change.keepLegs) { mutableStateOf<Journey?>(null) }
+    // 2A: searching again by itself while the list is really on screen (see waysRefreshRuns).
+    val searching = OtherWaysSearch.searching(journey, change.keepLegs)
+    val startedAt = OtherWaysSearch.startedAt(journey, change.keepLegs)
+    val foundAt = OtherWaysSearch.foundAt(journey, change.keepLegs)
+    val appInFront by AppVisibility.visible.collectAsState()
+    val pageInFront = LocalPageInFront.current
+    var inView by remember(journey.id, change.keepLegs) { mutableStateOf(true) }
+    val latestJourney by rememberUpdatedState(journey)
+    val latestChange by rememberUpdatedState(change)
+    // When the realtime data of the rest of the journey changed last (elapsed millis).
+    val stamp = waysRealtimeStamp(journey.legs, change.keepLegs)
+    val seenStamp = remember(journey.id, change.keepLegs) { arrayOf(stamp) }
+    var realtimeAt by remember(journey.id, change.keepLegs) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(stamp) {
+        if (seenStamp[0] != stamp) {
+            seenStamp[0] = stamp
+            realtimeAt = SystemClock.elapsedRealtime()
+        }
+    }
+    val live = waysRefreshRuns(
+        listOpen = open && search == WaysSearch.Done,
+        appInFront = appInFront,
+        pageInFront = pageInFront,
+        inView = inView,
+        previewOpen = preview != null,
+    )
+    LaunchedEffect(live, startedAt, realtimeAt, searching) {
+        val last = startedAt ?: return@LaunchedEffect
+        if (!live) return@LaunchedEffect
+        val due = waysNextSearchAt(last, realtimeAt, searching) ?: return@LaunchedEffect
+        delay((due - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        OtherWaysSearch.refresh(context, latestJourney, latestChange)
+    }
+    val trackView = Modifier.onGloballyPositioned { coordinates ->
+        // At least partly in the viewport: the bounds clipped by every parent are not empty.
+        val bounds = coordinates.boundsInWindow()
+        val shown = bounds.width > 0f && bounds.height > 0f
+        if (shown != inView) inView = shown
+    }
     // The way whose preview was opened last: framed, with its own small take button (#193).
     var picked by remember(journey.id, change.keepLegs) { mutableStateOf<String?>(null) }
     val take: (Journey) -> Unit = { option ->
@@ -229,7 +407,7 @@ internal fun OtherWaysPart(
             val followed = TripState.journey.value
             // The same journey as shown (the companion shows its plausible times, same legs).
             if (followed != null && followed.legs.size == journey.legs.size) {
-                TripState.journey.value = spliceJourney(followed, change.keepLegs, option)
+                TripState.journey.value = spliceJourney(followed, change.keepLegs, option).copy(userSwap = true)
             }
         }
         OtherWaysSearch.forget(journey, change.keepLegs)
@@ -239,7 +417,7 @@ internal fun OtherWaysPart(
         JourneyPreviewDialog(
             caption = stringResource(R.string.r6c_other_ways),
             title = stringResource(R.string.arrival_at, option.arrival.clock()),
-            journey = spliceJourney(journey, change.keepLegs, option),
+            journey = spliceJourney(journey, change.keepLegs, option).copy(userSwap = true),
             now = now,
             onTake = { take(option) },
             onIgnore = null,
@@ -265,30 +443,55 @@ internal fun OtherWaysPart(
                 preview = option
             },
             onTake = take,
+            searching = searching,
+            foundAt = foundAt,
+            live = live,
+            onRefresh = { OtherWaysSearch.refresh(context, latestJourney, latestChange) },
+            trackView = trackView,
         ),
     )
 }
 
 /**
- * The ways found as a list of full-width rows (Variante 2, Joel 19.11.), below the row of the
+ * The ways found as a list of full-width rows (Variante 2, the owner 19.11.), below the row of the
  * connection tiles: [WAY_ROWS_FOLDED] at first, the rest behind "Weitere anzeigen" (unfolding
  * softly, at once with animations off). Nothing while none were found.
  */
 @Composable
 internal fun OtherWaysList(view: OtherWaysView, modifier: Modifier = Modifier) {
     val ways = view.ways
-    if (ways.isEmpty()) return
+    val animate = rememberAnimationsOn()
+    // 2A: when a search again brings other ways, a row that goes fades out at its place, a new one
+    // folds in, and every row glides to its new place (as a lazy list's animateItem does).
+    val known = remember { HashMap<String, Pair<Journey, WayCompare>>() }
+    ways.forEach { known[wayKey(it.first)] = it }
+    val keys = ways.map { wayKey(it.first) }
+    var before by remember { mutableStateOf(keys) }
+    val rows = rowsWithLeaving(before, keys)
+    val rowKeys = rows.map { it.first }
+    SideEffect { if (before != rowKeys) before = rowKeys }
+    // Rows there from the start just show (the list itself folds in); later ones come softly.
+    val composed = remember { booleanArrayOf(false) }
+    val fresh = composed[0]
+    SideEffect { composed[0] = true }
+    if (rows.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
-    val first = wayRowsShown(ways.size, expanded = false)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        ways.take(first).forEach { (option, compare) ->
-            key(wayKey(option)) { OtherWayRow(option, compare, view) }
+    val split = foldedFrom(rows.map { it.second }, wayRowsShown(ways.size, expanded = false))
+    val gone: (String) -> Unit = { rowKey -> before = before - rowKey }
+    val row: @Composable (Pair<String, Boolean>) -> Unit = { (rowKey, leaving) ->
+        known[rowKey]?.let { (option, compare) ->
+            key(rowKey) {
+                WayRowSlot(leaving = leaving, fresh = fresh, animate = animate, onGone = { gone(rowKey) }) {
+                    OtherWayRow(option, compare, view)
+                }
+            }
         }
+    }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.take(split).forEach { row(it) }
         MapFold(open = expanded) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ways.drop(first).forEach { (option, compare) ->
-                    key(wayKey(option)) { OtherWayRow(option, compare, view) }
-                }
+                rows.drop(split).forEach { row(it) }
             }
         }
         MapFold(open = wayRowsMore(ways.size, expanded)) {
@@ -303,6 +506,28 @@ internal fun OtherWaysList(view: OtherWaysView, modifier: Modifier = Modifier) {
                     .padding(horizontal = 4.dp, vertical = 6.dp),
             )
         }
+    }
+}
+
+/**
+ * One row of the list of ways (2A): shown at once where it was there from the start, else
+ * folding in; folding out while [leaving], then [onGone]; gliding to a new place. At once with
+ * animations off.
+ */
+@Composable
+private fun WayRowSlot(leaving: Boolean, fresh: Boolean, animate: Boolean, onGone: () -> Unit, content: @Composable () -> Unit) {
+    val state = remember { MutableTransitionState(!fresh) }
+    state.targetState = !leaving
+    if (leaving && state.isIdle && !state.currentState) {
+        LaunchedEffect(Unit) { onGone() }
+    }
+    AnimatedVisibility(
+        visibleState = state,
+        modifier = Modifier.glideToPlace(animate),
+        enter = if (animate) fadeIn(tween(220, delayMillis = 60)) + expandVertically(Motion.settle()) else EnterTransition.None,
+        exit = if (animate) fadeOut(tween(140)) + shrinkVertically(Motion.settle()) else ExitTransition.None,
+    ) {
+        content()
     }
 }
 
@@ -331,7 +556,7 @@ private fun OtherWayRow(option: Journey, compare: WayCompare, view: OtherWaysVie
     val chain = remember(option) {
         wayChain(legs.map { it.walking }, legs.map { minutesBetween(it.departure, it.arrival) })
     }
-    val lines = legs.filter { !it.walking }.joinToString(" → ") { badgeLine(it.line) ?: "?" }
+    val lines = legs.filter { !it.walking }.joinToString(" → ") { rideBadge(it.line, it.product) }
     val arrival = stringResource(R.string.arrival_at, option.arrival.clock())
     val said = listOfNotNull(arrival, time, lines, changes).joinToString(", ")
     val shape = RoundedCornerShape(18.dp)
@@ -353,8 +578,11 @@ private fun OtherWayRow(option: Journey, compare: WayCompare, view: OtherWaysVie
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The arrival as the delay setting says (#227).
+                val arrivalText = delayedTimeText(R.string.arrival_at, alightingTime(legs.last()), AppColors.Ink)
                 Text(
-                    text = delayedTimeText(R.string.arrival_at, alightingTime(legs.last()), AppColors.Ink),
+                    text = arrivalText,
+                    // Read out "ca. 09:20" as before the mark.
+                    modifier = io.github.jnbp.nextstop.ui.estimatesSpoken(arrivalText),
                     color = AppColors.Ink,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 17.sp,
@@ -386,7 +614,7 @@ private fun OtherWayRow(option: Journey, compare: WayCompare, view: OtherWaysVie
             }
             WayChainRow(chain, legs)
         }
-        TakeCheckButton { view.onTake(option) }
+        TakeWayButton { view.onTake(option) }
     }
 }
 
@@ -406,7 +634,7 @@ private fun WayChainRow(chain: List<WayChainStep>, legs: List<Leg>) {
                     val ride = legs[step.leg]
                     val badge = lineColor(ride)
                     Text(
-                        text = badgeLine(ride.line) ?: "?",
+                        text = rideBadge(ride.line, ride.product),
                         color = lineInk(ride, badge),
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 12.sp,
@@ -450,26 +678,65 @@ internal fun OtherWaysNote(view: OtherWaysView, modifier: Modifier = Modifier) {
     }
 }
 
-/** The small round take button of a tile: a white check mark on blue, read out as "Übernehmen". */
+/**
+ * The take button of a way (the owner 20.11.): an outlined pill "Nehmen" in the app's blue (read out
+ * "Diesen Weg nehmen"); a filled check would read as "already chosen" on every row. Tapped, it
+ * turns into the filled round check while the journey switches over to the way ([onTake] once
+ * the turn is done; at once with animations off).
+ */
 @Composable
-private fun TakeCheckButton(onTake: () -> Unit) {
-    val label = stringResource(R.string.faster_take_action)
+private fun TakeWayButton(onTake: () -> Unit) {
+    val spoken = stringResource(R.string.r33_take_way_spoken)
+    val animate = rememberAnimationsOn()
+    var taking by remember { mutableStateOf(false) }
+    val latest by rememberUpdatedState(onTake)
+    LaunchedEffect(taking) {
+        if (!taking) return@LaunchedEffect
+        delay(TAKE_TURN_MILLIS)
+        latest()
+    }
+    val spec: AnimationSpec<Color> = if (animate) spring(stiffness = Spring.StiffnessMediumLow) else snap()
+    val ground by animateColorAsState(if (taking) AppColors.Blue else Color.Transparent, spec, label = "takeGround")
+    val shape = RoundedCornerShape(50)
     Box(
         modifier = Modifier
             .padding(start = 4.dp)
-            .size(TAKE_BUTTON)
-            .clip(CircleShape)
-            .background(AppColors.Blue)
+            .height(TAKE_BUTTON)
+            .clip(shape)
+            .drawBehind { drawRect(ground) }
+            .border(1.5.dp, AppColors.Blue, shape)
             .semantics {
-                contentDescription = label
+                contentDescription = spoken
                 role = Role.Button
             }
-            .clickable(onClick = onTake),
+            .clickable(enabled = !taking) {
+                if (animate) taking = true else onTake()
+            }
+            .then(if (animate) Modifier.animateContentSize(Motion.settle()) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        CheckMark(color = AppColors.OnBlue, modifier = Modifier.size(16.dp))
+        if (taking) {
+            val tick = remember { Animatable(0f) }
+            LaunchedEffect(Unit) { tick.animateTo(1f, tween(TAKE_TURN_MILLIS.toInt())) }
+            Box(modifier = Modifier.size(TAKE_BUTTON), contentAlignment = Alignment.Center) {
+                CheckMark(color = AppColors.OnBlue, modifier = Modifier.size(16.dp), progress = tick.value)
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.r33_take_way),
+                color = AppColors.Blue,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+        }
     }
 }
+
+// How long the take button takes to turn into the check before the journey switches.
+private const val TAKE_TURN_MILLIS = 320L
 
 // The round take button of a tile (#243).
 private val TAKE_BUTTON = 30.dp

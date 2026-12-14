@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, map: night lines of the stop positions only at night (off by default). -->
+    <string name="r35_night_lines_title">Nachtlinien nur nachts</string>
+    <string name="r35_night_lines_text">Von 6 bis 22 Uhr lässt die Karte Nachtlinien wie N9 an den Haltepositionen weg. OpenStreetMap führt jede Linie, die dort hält, unabhängig von der Uhrzeit.</string>
+</resources>

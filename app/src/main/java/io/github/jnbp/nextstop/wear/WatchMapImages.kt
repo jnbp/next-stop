@@ -41,10 +41,17 @@ import org.maplibre.android.snapshotter.MapSnapshotter
 import org.maplibre.android.storage.FileSource
 
 /**
+ * rv142: the style of the watch's dark map pictures, an asset of the app (app/src/main/assets):
+ * the tiles and fonts of OpenFreeMap with the watch's own colours; checked by WatchMapStyleTest.
+ */
+internal const val WATCH_DARK_MAP_STYLE_ASSET = "watch-map-dark.json"
+internal const val WATCH_DARK_MAP_STYLE_URL = "asset://$WATCH_DARK_MAP_STYLE_ASSET"
+
+/**
  * Draws map pictures for the watch ([PhoneBridge.MSG_MAP_IMAGE]): the watch asks for a view
  * (centre, MapLibre zoom, size in pixels, pixel ratio, light or dark), the phone renders it
- * with MapLibre's MapSnapshotter in the style of its own map (OpenFreeMap Positron, or the
- * dark one) and writes it as a WebP Asset at [PhoneBridge.PATH_MAP_IMAGE]`/<slot>` with the
+ * with MapLibre's MapSnapshotter in the style of its own map (OpenFreeMap Positron), or dark
+ * in the watch's own style (WATCH_DARK_MAP_STYLE_ASSET, rv142) and writes it as a WebP Asset at [PhoneBridge.PATH_MAP_IMAGE]`/<slot>` with the
  * key of the request and the area it drew (camera and logical size), so the watch puts it
  * exactly where it belongs whatever the pixel size of the picture. A try that MapLibre reports
  * as failed, or that does not answer in time, is tried once more on a fresh snapshotter (see
@@ -374,7 +381,10 @@ internal object WatchMapImages {
     // The key of the pictures of a warm-up in the log (requests of the watch have numbers).
     private const val WARM_UP_KEY = "warm-up"
 
-    private fun styleOf(view: View): String = mapStyleUrl(if (view.dark) MapStyleChoice.Dark else MapStyleChoice.Light, view.dark)
+    // rv142: dark in the watch's own style (black ground, light grey streets and labels, transit
+    // in its colours; the phone's dark style was too dim on the small screen), light as the phone's map.
+    private fun styleOf(view: View): String =
+        if (view.dark) WATCH_DARK_MAP_STYLE_URL else mapStyleUrl(MapStyleChoice.Light, false)
 
     /** How old the process is, for the log: a request right after a cold start of the process is slower. */
     private fun processNote(): String {

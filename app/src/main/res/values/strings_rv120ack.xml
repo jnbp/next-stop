@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv120: a notice taken note of ("Ausblenden") no longer raises the warning sign. -->
+    <string name="rv120_notice_hide">Hide</string>
+    <string name="rv120_notice_hidden">Hidden</string>
+    <string name="rv120_notice_show_again">Show again</string>
+    <plurals name="rv120_notices_hidden">
+        <item quantity="one">%1$d hidden notice</item>
+        <item quantity="other">%1$d hidden notices</item>
+    </plurals>
+    <string name="rv120_notices_hidden_note">A hidden notice comes back as soon as it changes.</string>
+    <string name="rv120_notices_hidden_note_journey">A hidden notice comes back as soon as it changes.</string>
+    <string name="rv120_disruptions_hidden">Hidden · %1$d</string>
+</resources>

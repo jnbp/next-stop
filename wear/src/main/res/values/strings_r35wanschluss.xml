@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r35wanschluss: two chips under a change of a connection, each opening a list. -->
+    <string name="r35wa_connection">Connection</string>
+    <string name="r35wa_ways">Other ways</string>
+    <!-- Shorter wording where the chip is narrow. -->
+    <string name="r35wa_ways_short">Ways</string>
+    <!-- Below the title of a list: the change stop and the arrival there. -->
+    <string name="r35wa_from_change">From %1$s · arr. %2$s</string>
+    <!-- The action of a row: this way on instead. -->
+    <string name="r35wa_take">Take</string>
+    <!-- Read out for the check mark of the way the connection takes now. -->
+    <string name="r35wa_chosen">Chosen</string>
+    <string name="r35wa_no_connections">No other departures found</string>
+    <string name="r35wa_no_ways">No other ways found</string>
+    <!-- The arrival at the destination of a way. -->
+    <string name="r35wa_arrive">arr. %s</string>
+    <string name="r35wa_earlier">%d′ earlier</string>
+    <string name="r35wa_later">%d′ later</string>
+    <plurals name="r35wa_fewer_changes">
+        <item quantity="one">%d change fewer</item>
+        <item quantity="other">%d changes fewer</item>
+    </plurals>
+    <plurals name="r35wa_more_changes">
+        <item quantity="one">%d change more</item>
+        <item quantity="other">%d changes more</item>
+    </plurals>
+</resources>

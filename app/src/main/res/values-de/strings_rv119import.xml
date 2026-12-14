@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="trip_import_title">Reise importieren</string>
+    <string name="trip_import_reading">Lese die Reise …</string>
+    <string name="trip_import_searching">Suche die Verbindung …</string>
+    <string name="trip_import_from_text">Aus einem Text</string>
+    <string name="trip_import_from_calendar">Aus einem Kalendereintrag</string>
+    <string name="trip_import_from_pdf">Aus einem PDF</string>
+    <string name="trip_import_dep">ab %1$s</string>
+    <string name="trip_import_arr">an %1$s</string>
+    <string name="trip_import_next_day">+%1$d Tag</string>
+    <string name="trip_import_trains">Züge: %1$s</string>
+    <string name="trip_import_changes">Umstieg in %1$s</string>
+    <string name="trip_import_no_time">Keine Uhrzeit gefunden: Verbindungen ab jetzt</string>
+    <string name="trip_import_match_same">Derselbe Zug wie geteilt</string>
+    <string name="trip_import_match_same_many">Dieselben Züge wie geteilt</string>
+    <string name="trip_import_match_some">Teilweise dieselben Züge</string>
+    <string name="trip_import_match_closest">Die am besten passende Verbindung</string>
+    <string name="trip_import_duration">%1$d:%2$02d h</string>
+    <plurals name="trip_import_change_count">
+        <item quantity="one">%1$d Umstieg</item>
+        <item quantity="other">%1$d Umstiege</item>
+    </plurals>
+    <string name="trip_import_direct">direkt</string>
+    <string name="trip_import_take">Übernehmen</string>
+    <string name="trip_import_live">Live-Fahrt starten</string>
+    <string name="trip_import_other">Andere Verbindung wählen</string>
+    <string name="trip_import_manual">Selbst suchen</string>
+    <string name="trip_import_close">Schließen</string>
+    <string name="trip_import_nothing_title">Keine Reise erkannt</string>
+    <string name="trip_import_nothing_text">Next Stop konnte daraus keine Verbindung lesen.</string>
+    <string name="trip_import_found">Gefunden: %1$s</string>
+    <string name="trip_import_pdf_encrypted">Dieses PDF ist verschlüsselt und lässt sich nicht lesen.</string>
+    <string name="trip_import_pdf_no_text">In diesem PDF steht kein lesbarer Text, vielleicht ist es ein Scan.</string>
+    <string name="trip_import_unreadable">Die Datei ließ sich nicht öffnen.</string>
+    <string name="trip_import_place_missing">„%1$s“ wurde nicht gefunden.</string>
+    <string name="trip_import_no_connection">Für diese Zeit wurde keine Verbindung gefunden.</string>
+    <string name="trip_import_search_failed">Die Suche ging gerade nicht. Gleich noch einmal versuchen.</string>
+    <string name="trip_import_private">Das Geteilte bleibt auf diesem Telefon; nur die übliche Verbindungssuche geht hinaus.</string>
+    <string name="trip_import_tip">Text, Kalendereintrag oder Ticket-PDF an Next Stop teilen. Geht auch über die Suche oder unter „Meine Wege“.</string>
+    <string name="trip_import_tip_close">Verstanden</string>
+    <string name="trip_import_tip_open">Ausprobieren</string>
+    <string name="trip_import_page_text">Ein Ticket-PDF oder einen Kalendereintrag aus deinen Dateien, oder den Text einer Reise unten einfügen.</string>
+    <string name="trip_import_pick_file">Datei wählen</string>
+    <string name="trip_import_paste_label">Oder einen Text einfügen</string>
+    <string name="trip_import_paste_hint">Zum Beispiel: ab 08:15 Berlin Hbf, an 12:20 Leipzig Hbf, ICE 1001</string>
+    <string name="trip_import_paste">Einfügen</string>
+    <string name="trip_import_read">Lesen</string>
+    <!-- rv155: was der Übernahme im Weg steht, und wie es weitergeht. -->
+    <string name="trip_import_over">Diese Verbindung ist schon angekommen (%1$s um %2$s).</string>
+    <string name="trip_import_later">Spätere Verbindung suchen</string>
+    <string name="trip_import_already_planned">Diese Fahrt ist schon geplant.</string>
+    <string name="trip_import_open_planned">Geplante Fahrt öffnen</string>
+    <string name="trip_import_overlaps">Sie überschneidet sich mit deiner Fahrt am %1$s um %2$s nach %3$s.</string>
+    <string name="trip_import_replace">Stattdessen planen</string>
+    <string name="trip_import_take_too">Beide planen</string>
+    <string name="rv169_tip_new">Neu:</string>
+    <string name="rv169_tip_line">Fahrten aus anderen Apps übernehmen</string>
+    <string name="rv169_tip_more">Mehr</string>
+    <string name="rv169_tip_less">Weniger</string>
+    <string name="rv169_preview_until">bis</string>
+</resources>

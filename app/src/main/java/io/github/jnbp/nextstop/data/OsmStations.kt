@@ -225,9 +225,26 @@ object OsmStations {
     // Nordrhein-Westfalen (9 MB) read whole as a JSONObject took the app past its heap (192 MB).
     private val triedTiles = HashSet<Pair<String, Long>>()
 
+    // The file of each state tried, by [packStamp] when it was first read; under [lock]. A pack
+    // put in place of it while the app runs is told by another stamp (see packReplaced).
+    private val packStamps = HashMap<String, String>()
+
     // State -> the cells it has stations or stops in, from the index of the packs; read once.
     @Volatile
     private var regionIndex: Map<String, Set<Long>>? = null
+
+    /** Told the places of every [ensureRegions] (the ends of a search, the middle of the map, a followed trip). */
+    @Volatile
+    var regionsAsked: ((points: List<Pair<Double, Double>>, searched: Boolean) -> Unit)? = null
+
+    /**
+     * A pack was installed into or removed from the app's files: the index of where each pack
+     * has things is read anew on the next [ensureRegions]. A new or replaced pack is then read
+     * by its file (see packStamp); one that was removed stays in memory until the app is closed.
+     */
+    fun regionsChanged() {
+        regionIndex = null
+    }
 
     /** Grows whenever a pack of another state was added, so that what is made of the data is made anew. */
     @Volatile
@@ -475,6 +492,16 @@ object OsmStations {
         withContext(Dispatchers.Default) { warmWalksNow() }
     }
 
+    /**
+     * Whether data is there but its change walks are not read yet: a lookup of a change's way
+     * would read and join them on the calling thread (see StationPaths.wayFor, asked from the
+     * composition).
+     */
+    internal fun walksPending(): Boolean = data?.walksLazy?.isInitialized() == false
+
+    /** [warmWalks] on the calling thread; call off the main thread. */
+    internal fun warmWalksHere() = warmWalksNow()
+
     private fun warmWalksNow() {
         val loaded = data ?: return
         if (loaded.walksLazy.isInitialized()) return
@@ -483,6 +510,36 @@ object OsmStations {
         } catch (e: OutOfMemoryError) {
             DiagLog.e(LOG_TAG, e) { "change walks: out of memory" }
         }
+    }
+
+    /**
+     * Berlin's pack was installed or updated ([RegionPacks]), where Berlin is a pack to download
+     * and not built in: its data is read anew (from the download, else the assets, else none)
+     * and joined with the packs of the states loaded so far, which are read anew where the app
+     * looks next. Nothing happens before [load]; a [load] still running is waited for (it holds
+     * the lock), so a read that began before the files were in place is read again.
+     */
+    suspend fun reloadBase(context: Context) {
+        appContext = context.applicationContext
+        withContext(Dispatchers.Default) {
+            ChangeRatings.holdData()
+            try {
+                lock.withLock {
+                    if (data == null) return@withLock
+                    data = AllocProbe.measureAny(AllocProbe.OSM_BASE) { read(context.applicationContext) }
+                    // The tiles of the other packs come again with the next look (ensureRegions).
+                    triedRegions.clear()
+                    triedTiles.clear()
+                    triedRegions.add(BUILT_IN_REGION)
+                    regionIndex = null
+                    generation++
+                    generationFlow.value = generation
+                }
+            } finally {
+                ChangeRatings.releaseData()
+            }
+        }
+        DiagLog.i(LOG_TAG) { "Berlin read anew: ${data?.stations?.size ?: 0} stations" }
     }
 
     /** Reads the asset unless it is in memory already. An unreadable asset counts as empty. */
@@ -508,32 +565,63 @@ object OsmStations {
      * packs. A station, stop area or stop position that an earlier pack has already (the
      * same name close by) is not taken twice.
      */
-    suspend fun ensureRegions(points: List<Pair<Double, Double>>): Boolean {
+    suspend fun ensureRegions(points: List<Pair<Double, Double>>, searched: Boolean = false): Boolean {
         val context = appContext ?: return false
         if (points.isEmpty()) return false
+        // Where the app looks, for the downloadable packs (see ui/RegionPacks.kt): told, nothing awaited.
+        // [searched]: the places of a journey search, not only where the map is.
+        regionsAsked?.invoke(points, searched)
         // The colours of lines with the same name elsewhere are told apart by where the app looks.
         LineColors.focus = points.first()
         return withContext(Dispatchers.IO) {
             if (data == null) load(context)
+            // r47 review: one clearing of the kept ratings for all of this, not one per tile (see ChangeRatings.holdData).
+            ChangeRatings.holdData()
+            try {
+                ensureRegionsHeld(context, points)
+            } finally {
+                ChangeRatings.releaseData()
+            }
+        }
+    }
+
+    private suspend fun ensureRegionsHeld(context: Context, points: List<Pair<Double, Double>>): Boolean {
+        run {
             val index = regionIndex ?: readRegionIndex(context).also { regionIndex = it }
             // The tiles of each state around each point.
             val wanted = LinkedHashMap<String, MutableSet<Long>>()
             for (point in points) {
                 for (region in regionsAt(point, index)) wanted.getOrPut(region) { LinkedHashSet() }.addAll(tilesAt(point))
             }
-            if (wanted.isEmpty()) return@withContext false
+            if (wanted.isEmpty()) return false
             // Whether the change walks were read already (a change was rated): then those of the
             // new data are read here too, off the main thread, before anyone asks for them.
             val walksInUse = data?.walksLazy?.isInitialized() == true
             var tilesAdded = 0
             val added = lock.withLock {
                 val names = ArrayList<String>()
+                // r47 review: the tiles are joined here and shown to the readers once, with their
+                // change walks read where those were in use: every tile was new data on its own
+                // (the ratings kept were dropped per tile), and the walks of the joined data were
+                // read by whoever rated a change first, on the main thread with a search on screen.
+                var grown = data
                 for ((region, tiles) in wanted) {
                     if (region == BUILT_IN_REGION) continue
+                    // A pack replaced since it was read (a download): its index and the tiles
+                    // tried are forgotten, so the tiles asked for now come from the new file.
+                    // One look at the file per state asked for, no read.
+                    val stamp = packStamp(context, region)
+                    if (packReplaced(packStamps[region], stamp)) {
+                        DiagLog.i(LOG_TAG) { "pack $region replaced: read anew" }
+                        packTiles.remove(region)
+                        triedRegions.remove(region)
+                        forgetRegionTiles(triedTiles, region)
+                    }
                     val fresh = tiles.filter { triedTiles.add(region to it) }.toSet()
                     if (fresh.isEmpty()) continue
                     // The walks and colours of a state come with its first tiles.
                     val first = triedRegions.add(region)
+                    if (first) packStamps[region] = stamp
                     val more = try {
                         AllocProbe.measureAny(AllocProbe.OSM_PACKS) { readRegion(context, region, fresh, first) }
                     } catch (e: OutOfMemoryError) {
@@ -543,8 +631,8 @@ object OsmStations {
                         DiagLog.w(LOG_TAG, e) { "pack $region not readable" }
                         null
                     } ?: continue
-                    data = try {
-                        merge(data ?: Loaded(emptyList(), emptyList()), more)
+                    grown = try {
+                        merge(grown ?: Loaded(emptyList(), emptyList()), more)
                     } catch (e: OutOfMemoryError) {
                         DiagLog.e(LOG_TAG, e) { "pack $region: out of memory joining tiles $fresh" }
                         continue
@@ -558,9 +646,19 @@ object OsmStations {
                     if (first) names += region
                     tilesAdded++
                 }
+                if (tilesAdded > 0 && grown != null) {
+                    if (walksInUse) {
+                        try {
+                            AllocProbe.measureAny(AllocProbe.OSM_PACKS) { grown.walks }
+                        } catch (e: OutOfMemoryError) {
+                            DiagLog.e(LOG_TAG, e) { "change walks: out of memory" }
+                        }
+                    }
+                    data = grown
+                }
                 names
             }
-            if (tilesAdded == 0) return@withContext false
+            if (tilesAdded == 0) return false
             // The data has grown already: the rest is done even when the caller has gone
             // meanwhile (a newer map position), or nobody would ever learn of the new tiles,
             // which are not read again.
@@ -580,7 +678,7 @@ object OsmStations {
                     generationFlow.value = generation
                 }
             }
-            true
+            return true
         }
     }
 
@@ -626,22 +724,65 @@ object OsmStations {
         return (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
     }
 
+    // The tile index of each pack read (see [PackTiles]), with what file it was made of; under [lock].
+    private val packTiles = HashMap<String, Pair<String, PackTiles>>()
+
     /**
-     * The things of the pack of [region] in [tiles], read as a stream (the file is never held
-     * whole, nor as a tree of JSON objects); with [first] also its change walks and colours.
-     * Null where the app has no pack of it.
+     * The things of the pack of [region] in [tiles]; with [first] also its change walks and
+     * colours. Null where the app has no pack of it. The pack is parsed once per process: the
+     * first read of a state scans its file and notes where the things of each tile are
+     * ([PackTiles]), later reads copy only theirs out of it, and only those are parsed (the
+     * whole pack was parsed anew for every tile before: some 20 MB of garbage per read of
+     * Brandenburg, which Berlin's tiles reach). Called under [lock].
      */
     private fun readRegion(context: Context, region: String, tiles: Set<Long>, first: Boolean): Loaded? {
-        val stream = regionStream(context, "osm-$region.json") ?: return null
-        return JsonReader(InputStreamReader(stream, Charsets.UTF_8).buffered(1 shl 16)).use { reader ->
-            parse(
-                reader,
-                keep = { latitude, longitude -> tileOf(latitude, longitude) in tiles },
-                colors = first,
-                walks = if (first) ({ readRegionWalks(context, region) }) else ({ TransferWalkIndex.EMPTY }),
-            )
+        val name = "osm-$region.json"
+        val source = regionSource(context, name) ?: return null
+        val walks: () -> TransferWalkIndex = if (first) ({ readRegionWalks(context, region) }) else ({ TransferWalkIndex.EMPTY })
+        val keep = { latitude: Double, longitude: Double -> tileOf(latitude, longitude) in tiles }
+        var pack = packTiles[region]?.takeIf { it.first == source }?.second
+        var bytes: ByteArray? = null
+        // A file that is not the one indexed (a download replaced it) is scanned anew, once; a
+        // fresh scan that failed is not repeated (the same file would fail again).
+        for (attempt in 0..1) {
+            val tiled = pack ?: PackTiles(::tileOf)
+            bytes = regionStream(context, name)?.use { tiled.read(it, tiles, first) }
+            if (bytes != null) {
+                packTiles[region] = source to tiled
+                if (pack == null) DiagLog.i(LOG_TAG) { "indexed pack $region: ${tiled.things} things in ${tiled.tilesWithThings().size} tiles" }
+                break
+            }
+            packTiles.remove(region)
+            if (pack == null) break
+            pack = null
+        }
+        // A file the scan cannot follow is read as a stream, filtered by tile, as before.
+        val stream = bytes?.let { java.io.ByteArrayInputStream(it) } ?: regionStream(context, name) ?: return null
+        return JsonReader(InputStreamReader(stream, Charsets.UTF_8).buffered(if (bytes != null) 1 shl 12 else 1 shl 16)).use { reader ->
+            parse(reader, keep = keep, colors = first, walks = walks)
         }
     }
+
+    // Which file of the packs [name] is read from: one downloaded (by size and time, so a new
+    // download is told apart), else the assets'; null where neither has it.
+    private fun regionSource(context: Context, name: String): String? {
+        downloadedStamp(context, name)?.let { return it }
+        return try {
+            context.assets.open("$REGION_DIR/$name").close()
+            "asset"
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
+    // A downloaded pack [name] by size and time, so a new download is told apart; null where none is.
+    private fun downloadedStamp(context: Context, name: String): String? {
+        val downloaded = File(File(context.filesDir, REGION_DIR), name)
+        return if (downloaded.isFile) "file:${downloaded.length()}:${downloaded.lastModified()}" else null
+    }
+
+    // Which file the pack of [region] is read from now, without opening it: a download, else the assets'.
+    private fun packStamp(context: Context, region: String): String = downloadedStamp(context, "osm-$region.json") ?: "asset"
 
     // A file of the packs as a stream: downloaded into the app's files, else in the assets; null where neither has it.
     private fun regionStream(context: Context, name: String): InputStream? {
@@ -655,13 +796,30 @@ object OsmStations {
     }
 
     // The index of the packs (tools/build_region_index.py): {"cell": 0.1, "regions": {"bayern": [[row, column], ...], ...}}.
-    private fun readRegionIndex(context: Context): Map<String, Set<Long>> = try {
+    private fun readRegionIndex(context: Context): Map<String, Set<Long>> =
+        // The packs of the assets by their index, and the downloaded ones by the covers noted at
+        // their install (RegionPackStore; same cells), which win for a region that has both.
+        bundledRegionIndex(context) + try {
+            RegionPackStore.installedCovers(File(context.filesDir, REGION_DIR))
+        } catch (e: Exception) {
+            DiagLog.w(LOG_TAG, e) { "installed packs not readable" }
+            emptyMap()
+        }
+
+    private fun bundledRegionIndex(context: Context): Map<String, Set<Long>> = try {
         val text = regionFile(context, REGION_INDEX)
         if (text == null) {
             emptyMap()
         } else {
             val regions = JSONObject(text).optJSONObject("regions") ?: JSONObject()
-            regions.keys().asSequence().associateWith { name ->
+            // Only the packs this build has (nextstop.bundledRegions may leave all of them out;
+            // the index stays, and a region of it without its file would only be looked for in vain).
+            val files = try {
+                context.assets.list(REGION_DIR)?.toSet().orEmpty()
+            } catch (e: java.io.IOException) {
+                emptySet()
+            }
+            regions.keys().asSequence().filter { "osm-$it.json" in files }.associateWith { name ->
                 val cells = regions.optJSONArray(name) ?: JSONArray()
                 (0 until cells.length()).mapNotNull { i ->
                     val cell = cells.optJSONArray(i) ?: return@mapNotNull null
@@ -732,9 +890,11 @@ object OsmStations {
      * area counts by the position of it nearest to [near], not by its middle: the positions of
      * a rural stop often lie on two streets or both ends of a village, with the provider's
      * point between them. One of the stop's VBB number or DHID may lie up to ID_MATCH_METERS
-     * away, one found by its name only up to MATCH_METERS.
+     * away, one found by its name only up to MATCH_METERS. Where neither finds one, the loose
+     * name and, with [lone], the only stop area right at [near] (see [looseStopAreas]); [lone]
+     * is not for a rail station, whose bus stop next door is another stop.
      */
-    fun areasOf(stopId: String?, stopName: String?, near: Pair<Double, Double>): List<OsmStopArea> {
+    fun areasOf(stopId: String?, stopName: String?, near: Pair<Double, Double>, lone: Boolean = true): List<OsmStopArea> {
         val loaded = data ?: return emptyList()
         val key = stopName?.let { osmNameKey(it) }?.takeIf { it.isNotEmpty() }
         val found = LinkedHashSet<OsmStopArea>()
@@ -745,8 +905,14 @@ object OsmStations {
         // Outside the VBB the providers name a stop with its town ("Dortmund Heiliger Weg",
         // "Heiliger Weg, Dortmund", "Mannheim Tattersall"), OpenStreetMap without it.
         // Only where the id and the full name found nothing (Berlin is matched by its VBB numbers).
-        if (found.isNotEmpty() || key == null) return found.toList()
-        return around(loaded.areaCells, near).filter { nameFits(key, it.key) && nearestMeters(it, near) <= MATCH_METERS }
+        if (found.isNotEmpty()) return found.toList()
+        val around = around(loaded.areaCells, near)
+        if (key != null) {
+            around.filter { nameFits(key, it.key) && nearestMeters(it, near) <= MATCH_METERS }.takeIf { it.isNotEmpty() }?.let { return it }
+        }
+        // Still nothing (a village stop the provider names "Ort, Halt", a short name, another
+        // spelling): by the loose name, else the one stop area right there (see looseStopAreas).
+        return looseStopAreas(stopName, around.map { it to nearestMeters(it, near) }, lone)
     }
 
     // The distance from [near] to the nearest position of [area].
@@ -754,12 +920,15 @@ object OsmStations {
         area.positions.minOf { meters(near, it.position) }
 
     /**
-     * The stop position where the bus or tram ride [ride] is boarded ([boarding]) or left: the
-     * one with the platform number the provider names; else the one of the stop area where
+     * The stop position where the bus or tram ride [ride] is boarded ([boarding]) or left (see
+     * [pickRideSpot]): the one with the platform number the provider names, anywhere in its stop
+     * (without its number where the one found carries another); else the one of the stop area where
      * OpenStreetMap lists the ride's line (the only one, or of several the nearest to the start
      * or end of the ride's way); else the one nearest to the start or end of the ride's way (or,
      * without a way, to its stop) within [SNAP_METERS], among the positions of its stop area for
-     * its kind of vehicle. Null for other rides and where OpenStreetMap knows none.
+     * its kind of vehicle. rv140: before the line and the distance, the provider's own quay, and
+     * never the position of the other direction across the street where the ride's way tells its
+     * direction (see rideSpotCandidates). Null for other rides and where OpenStreetMap knows none.
      */
     fun rideSpot(ride: Leg, boarding: Boolean): WalkTarget? {
         if (data == null || ride.walking) return null
@@ -775,20 +944,36 @@ object OsmStations {
             .filter { if (tram) it.tram else it.bus }
         if (candidates.isEmpty()) return null
         val number = platformNumber(if (boarding) ride.departurePlatform else ride.arrivalPlatform)
-        val numbered = number?.let { wanted ->
-            candidates.filter { platformNumber(it.pos) == wanted && meters(anchor, it.position) <= NUMBER_SNAP_METERS }
-                .minByOrNull { meters(anchor, it.position) }
-        }
         val line = ride.line?.let { lineKey(it) }?.takeIf { it.isNotEmpty() }
         val product = if (tram) "tram" else "bus"
-        val byLine = line?.let { wanted ->
-            val listed = candidates.filter { p -> p.lines.any { it.product == product && lineKey(it.name) == wanted } }
-            (listed.singleOrNull() ?: listed.minByOrNull { meters(anchor, it.position) })
-                ?.takeIf { meters(anchor, it.position) <= NUMBER_SNAP_METERS }
-        }
-        val spot = numbered ?: byLine ?: candidates.minByOrNull { meters(anchor, it.position) }
-            ?.takeIf { meters(anchor, it.position) <= SNAP_METERS } ?: return null
-        return WalkTarget(WalkTargetKind.StopPosition, spot.pos, spot.latitude, spot.longitude, spot.lines)
+        // One source for the number (see pickRideSpot): the position the provider names, wherever in the stop it lies.
+        // rv140: of the positions of both directions, the one on the side of the ride's direction of travel (see StopSide.kt).
+        val pick = pickRideSpot(
+            rideSpotCandidates(
+                candidates,
+                { it.position },
+                { platformNumber(it.pos) },
+                { p -> line != null && p.lines.any { it.product == product && lineKey(it.name) == line } },
+                anchor,
+                sideWay(ride),
+                boarding,
+                trafficSideAt(anchor),
+                place?.position,
+                isQuayId(place?.id),
+            ),
+            number,
+        ) ?: return null
+        val spot = pick.item
+        return WalkTarget(WalkTargetKind.StopPosition, spot.pos.takeIf { pick.labelled }, spot.latitude, spot.longitude, spot.lines)
+    }
+
+    // rv140: the way of [ride] that tells its direction at its stops; none where it is only the
+    // straight lines from stop to stop (a ride without a shape, see isStopToStopWay): the
+    // choice of its stop positions is then as before.
+    private fun sideWay(ride: Leg): List<Pair<Double, Double>> {
+        val stops = listOfNotNull(ride.fromPlace?.position) + ride.stopovers.mapNotNull { it.place?.position } +
+            listOfNotNull(ride.toPlace?.position)
+        return if (isStopToStopWay(ride.path, stops)) emptyList() else ride.path
     }
 
     /**
@@ -872,6 +1057,109 @@ object OsmStations {
     private class ChangeEnds(val station: OsmStation?, val ends: List<WalkEnd>)
 
     /**
+     * Where the way of the change from [arriving] to [next] through the station is kept: the
+     * complex of the walks (see [transferWalkSeconds]) and the pair of its places whose walk
+     * counts (see [changeWayPair]). Null where the walk is not known; the small map then
+     * shows the way of the foot router.
+     */
+    fun changeWayPlaces(arriving: Leg, next: Leg, stepFree: Boolean = false): ChangeWayPlaces? {
+        val loaded = data ?: return null
+        if (arriving.walking || next.walking) return null
+        val from = changeEnds(arriving, boarding = false) ?: return null
+        val to = changeEnds(next, boarding = true) ?: return null
+        val station = from.station ?: to.station
+        val complex = if (station == null) {
+            val a = (from.ends.single() as WalkEnd.Stop).position
+            val b = (to.ends.single() as WalkEnd.Stop).position
+            loaded.walks.ofStops(a, b) ?: return null
+        } else {
+            if (from.station != null && to.station != null && from.station !== to.station) return null
+            loaded.walks.of(station) ?: return null
+        }
+        if (complex.region.isEmpty()) return null
+        val (i, j) = changeWayPair(complex, from.ends, to.ends, stepFree) ?: return null
+        if (i == j) return null
+        return ChangeWayPlaces(complex.region, complex.id, complex.name, i, j)
+    }
+
+    /**
+     * The ways of the complex [id] named [name] in the paths file of [region]
+     * (transfer-paths-<region>.json), read as a stream, only that complex kept; null where the
+     * file or the complex is not there. Call off the main thread.
+     */
+    internal fun readStationPaths(region: String, id: String, name: String): TransferPathStation? {
+        val context = appContext ?: return null
+        val file = "transfer-paths-$region.json"
+        val stream = try {
+            if (region == BUILT_IN_REGION) builtInStream(context, file) else regionStream(context, file)
+        } catch (e: java.io.IOException) {
+            null
+        } ?: return null
+        return try {
+            JsonReader(InputStreamReader(stream, Charsets.UTF_8).buffered(1 shl 16)).use { reader ->
+                var found: TransferPathStation? = null
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    if (reader.nextName() != "stations" || found != null) {
+                        reader.skipValue()
+                        continue
+                    }
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        if (found != null) {
+                            reader.skipValue()
+                            continue
+                        }
+                        found = readPathStation(reader, id, name)
+                    }
+                    reader.endArray()
+                }
+                found
+            }
+        } catch (e: Exception) {
+            DiagLog.w(LOG_TAG, e) { "ways of the changes of $region not readable" }
+            null
+        }
+    }
+
+    // One complex of a paths file, kept only where it is [id] named [name] ("id" and "n" come first).
+    private fun readPathStation(reader: JsonReader, id: String, name: String): TransferPathStation? {
+        var itemId = ""
+        var itemName = ""
+        var refs: List<String> = emptyList()
+        val rows = ArrayList<List<Any?>>()
+        var wanted = true
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            if (!wanted) {
+                reader.skipValue()
+                continue
+            }
+            when (key) {
+                "id" -> itemId = textOf(reader).orEmpty()
+                "n" -> {
+                    itemName = textOf(reader).orEmpty()
+                    wanted = itemId == id && itemName == name
+                }
+                "r" -> refs = ArrayList<String>().also { list -> eachOf(reader) { list.add(textOf(reader).orEmpty()) } }
+                "g" -> eachOf(reader) {
+                    val row = ArrayList<Any?>(6)
+                    reader.beginArray()
+                    while (reader.hasNext()) {
+                        row.add(if (reader.peek() == JsonToken.NUMBER) reader.nextInt() else textOf(reader))
+                    }
+                    reader.endArray()
+                    rows.add(row)
+                }
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return if (wanted && itemId == id && itemName == name) TransferPathStation.build(itemId, itemName, refs, rows) else null
+    }
+
+    /**
      * The station complex where the rail ride [ride] is boarded ([boarding]) or left, with the
      * platforms of it the ride may use (see [changePlatforms]); null for other rides and where
      * they are not known.
@@ -902,6 +1190,22 @@ object OsmStations {
     }
 
     /**
+     * For a hint where to board a regional or long-distance train [ride] whose platform number
+     * the provider does not name (r40board): its station where it is left, with the platforms
+     * of it OpenStreetMap lists no line at (those of the S-Bahn and U-Bahn carry theirs, see
+     * [unlinedPlatforms]); the hint then needs them to agree or the ride's way to pick one.
+     * Null for other rides, with a platform number, and where none is known.
+     */
+    fun regionalPlatforms(ride: Leg): Pair<OsmStation, List<OsmPlatform>>? {
+        if (data == null || ride.walking || ride.product !in BoardingGeometry.VARIABLE_LENGTH) return null
+        if (platformNumber(ride.arrivalPlatform) != null) return null
+        val place = ride.toPlace
+        val station = station(place?.id, place?.name ?: ride.to, ride.path.lastOrNull() ?: place?.position) ?: return null
+        val platforms = unlinedPlatforms(station.platforms)
+        return if (platforms.isEmpty()) null else station to platforms
+    }
+
+    /**
      * The exit of [station] on the shortest way from its [platforms] to [toward] (see
      * [stationEntrance]), with only the entrances of the sign of [product] where it has such;
      * for a hint where to board a train that leads there. Null where no entrance is known.
@@ -909,6 +1213,18 @@ object OsmStations {
     fun exitToward(station: OsmStation, platforms: List<OsmPlatform>, toward: Pair<Double, Double>, product: String): WalkTarget? {
         if (data == null || platforms.isEmpty()) return null
         return stationEntrance(station, toward, platforms, null, signOf(product))
+    }
+
+    /**
+     * The mapped entrances of [station] that lead to a platform of [product]: those with its
+     * sign where the station has such, else all (accesses through buildings left out); for
+     * telling whether a stop position is reached through one of them (see [BoardingRules.stopTargets]).
+     */
+    fun platformEntrances(station: OsmStation, product: String): List<Pair<Double, Double>> {
+        val sign = signOf(product)
+        val entrances = station.entrances.filter { !it.throughBuilding }
+        val signed = entrances.filter { sign == null || it.marker?.contains(sign) ?: true }
+        return signed.ifEmpty { entrances }.map { it.position }
     }
 
     /**
@@ -977,7 +1293,9 @@ object OsmStations {
                 val station = station(ride.fromPlace?.id, ride.fromPlace?.name ?: ride.from, near) ?: return null
                 if (meters(start, station.position) <= INSIDE_METERS) return null
                 val platform = ridePlatforms(ride, boarding = true).takeIf { it.isNotEmpty() }
-                stationEntrance(station, start, platform, rideStart, signOf(ride.product), nearestInUnknown = true)
+                // The door the real ways showed to be the shortest for this walk, where one was learned (see ExitContest.kt).
+                learnedDoor(station, start, leaving = false)
+                    ?: stationEntrance(station, start, platform, rideStart, signOf(ride.product), nearestInUnknown = true)
             }
             else -> null
         }
@@ -1007,6 +1325,8 @@ object OsmStations {
         val accesses = accessesOf(station).filter { stepFree || it.kind != WalkTargetKind.Elevator }
         val chosen = WalkAccess.usedBy(walk.path, accesses)
             ?: (if (stepFree) WalkAccess.nearestElevator(accesses, end, platform.orEmpty().map { it.a to it.b }, rideEnd) else null)
+            // The door the real ways showed to be the shortest for this walk, where one was learned (see ExitContest.kt).
+            ?: learnedDoor(station, end, leaving = true)
             ?: stationEntrance(station, end, platform, rideEnd, signOf(ride.product))
             ?: return null
         return WalkAccess.withWayUp(chosen, platformLevel, escalators)
@@ -1092,12 +1412,54 @@ object OsmStations {
         ) {
             return null
         }
-        val label = entrance.ref ?: entrance.name?.takeIf { osmNameKey(it) != station.key }
-        return WalkTarget(
-            WalkTargetKind.Entrance, label, entrance.latitude, entrance.longitude,
-            throughBuilding = entrance.throughBuilding,
-            level = entrance.level,
-        )
+        return doorTarget(station, entrance)
+    }
+
+    // [entrance] of [station] as a walk end, with its letter or its name where that is not the station's.
+    private fun doorTarget(station: OsmStation, entrance: OsmEntrance): WalkTarget = WalkTarget(
+        WalkTargetKind.Entrance, entrance.ref ?: entrance.name?.takeIf { osmNameKey(it) != station.key },
+        entrance.latitude, entrance.longitude,
+        throughBuilding = entrance.throughBuilding,
+        level = entrance.level,
+    )
+
+    // The door learned by the real ways for the walk between [station] and [place] (see ExitContest.kt); null where none was.
+    private fun learnedDoor(station: OsmStation, place: Pair<Double, Double>, leaving: Boolean): WalkTarget? {
+        val at = ExitMemory.doorFor(ExitMemory.key(station.position, place, leaving)) ?: return null
+        return station.entrances.firstOrNull { !it.throughBuilding && it.position == at }?.let { doorTarget(station, it) }
+    }
+
+    /**
+     * For asking the foot router which door is really the shortest (see ExitContest.kt): the
+     * walk [walk] after ([leaving]) or before the rail ride [ride], given as a straight line
+     * and led through an entrance of the station chosen by straight lines, with the other
+     * entrances that lead to the same platform. Null for any other walk (a provider's own way,
+     * an elevator, an access through a building) and where the station has only one such door.
+     */
+    fun doorContest(walk: Leg, ride: Leg, leaving: Boolean): DoorContest? {
+        if (data == null || !walk.walking || walk.cycling || ride.walking || ride.product !in RAIL_PRODUCTS || walk.path.size != 2) return null
+        val door = (if (leaving) walk.walkExit else walk.walkTarget)
+            ?.takeIf { it.kind == WalkTargetKind.Entrance && !it.throughBuilding } ?: return null
+        if ((if (leaving) walk.path.first() else walk.path.last()) != door.position) return null
+        val place = if (leaving) walk.path.last() else walk.path.first()
+        val ridePlace = if (leaving) ride.toPlace else ride.fromPlace
+        val rideEnd = (if (leaving) ride.path.lastOrNull() else ride.path.firstOrNull()) ?: ridePlace?.position
+        val station = station(ridePlace?.id, ridePlace?.name ?: if (leaving) ride.to else ride.from, rideEnd) ?: return null
+        val platforms = ridePlatforms(ride, boarding = !leaving).takeIf { it.isNotEmpty() }
+        val sign = signOf(ride.product)
+        val all = station.entrances.filter { !it.throughBuilding }
+        val doors = all.filter { sign == null || it.marker?.contains(sign) ?: true }.ifEmpty { all }
+        val chosen = doors.firstOrNull { it.position == door.position } ?: return null
+        if (doors.size < 2) return null
+        fun way(entrance: OsmEntrance): DoorWay<Pair<Double, Double>> {
+            val inside = when {
+                platforms != null -> platforms.minOf { platformMeters(it, entrance.position) }
+                rideEnd != null -> meters(rideEnd, entrance.position)
+                else -> meters(station.position, entrance.position)
+            }
+            return DoorWay(entrance.position, inside, meters(place, entrance.position))
+        }
+        return DoorContest(ExitMemory.key(station.position, place, leaving), place, leaving, way(chosen), doors.filter { it !== chosen }.map(::way))
     }
 
     // The distance from [point] to the axis of [platform] (straight, in metres).
@@ -1196,6 +1558,16 @@ object OsmStations {
             }
             changed = true
         }
+        // rv140: each walk after a bus or tram ride starts at the stop position where it is left,
+        // not at the provider's point of the stop (often the other direction's side of the street).
+        for (index in 1 until out.size) {
+            val walk = out[index]
+            val spot = out[index - 1].takeIf { !it.walking }?.alightingSpot ?: continue
+            if (!walk.walking || walk.walkExit != null) continue
+            val led = walkFromSpot(walk.path, spot.position) ?: continue
+            out[index] = walk.copy(path = led)
+            changed = true
+        }
         // Each walk after a ride of the U-Bahn, S-Bahn or a train leaves its station by the
         // exit toward where the walk goes: the walk then starts there (the way on foot is
         // asked from the exit).
@@ -1234,9 +1606,30 @@ object OsmStations {
         return if (changed) journey.copy(legs = walked) else journey
     }
 
+    /**
+     * A file of Berlin's data: its download (osm-regions/ in the app's files, where Berlin is a
+     * pack like the others), else the assets (a build with Berlin built in); null where neither has it.
+     */
+    private fun builtInStream(context: Context, name: String): InputStream? {
+        val downloaded = File(File(context.filesDir, REGION_DIR), name)
+        if (downloaded.isFile) return downloaded.inputStream()
+        return try {
+            context.assets.open(name)
+        } catch (e: java.io.IOException) {
+            null
+        }
+    }
+
     private fun read(context: Context): Loaded = try {
-        JsonReader(InputStreamReader(context.assets.open(ASSET), Charsets.UTF_8).buffered(1 shl 16)).use { reader ->
-            parse(reader, keep = null, colors = false) { readWalks(context) }
+        val stream = builtInStream(context, ASSET)
+        if (stream == null) {
+            // A build without Berlin built in, before its pack was loaded: no stations there yet.
+            DiagLog.i(LOG_TAG) { "no station data of Berlin (not built in, not loaded)" }
+            Loaded(emptyList(), emptyList())
+        } else {
+            JsonReader(InputStreamReader(stream, Charsets.UTF_8).buffered(1 shl 16)).use { reader ->
+                parse(reader, keep = null, colors = false) { readWalks(context) }
+            }
         }
     } catch (e: OutOfMemoryError) {
         DiagLog.e(LOG_TAG, e) { "asset: out of memory" }
@@ -1290,12 +1683,14 @@ object OsmStations {
     private class Shared {
         private val strings = HashMap<String, String>()
         private val keys = HashMap<String, String>()
-        private val lines = HashMap<String, OsmLine>()
+        // By product, then name (no key text made per line read).
+        private val lines = HashMap<String, HashMap<String, OsmLine>>()
         private val idLists = HashMap<List<String>, List<String>>()
 
         fun string(value: String): String = strings.getOrPut(value) { value }
         fun key(name: String): String = keys.getOrPut(name) { string(osmNameKey(name)) }
-        fun line(name: String, product: String): OsmLine = lines.getOrPut("$product|$name") { OsmLine(string(name), product) }
+        fun line(name: String, product: String): OsmLine =
+            lines.getOrPut(product) { HashMap() }.getOrPut(name) { OsmLine(string(name), product) }
         fun ids(values: List<String>): List<String> =
             if (values.isEmpty()) emptyList() else idLists.getOrPut(values) { values.map { string(stopPlaceId(it)) } }
     }
@@ -1341,8 +1736,8 @@ object OsmStations {
     }
 
     private fun readWalks(context: Context): TransferWalkIndex = try {
-        val text = context.assets.open(WALKS_ASSET).bufferedReader().use { it.readText() }
-        TransferWalkIndex.parse(text).also { DiagLog.i(LOG_TAG) { "loaded the change walks of ${it.stations.size} complexes" } }
+        val text = builtInStream(context, WALKS_ASSET)?.bufferedReader()?.use { it.readText() } ?: throw java.io.FileNotFoundException(WALKS_ASSET)
+        TransferWalkIndex.parse(text, BUILT_IN_REGION).also { DiagLog.i(LOG_TAG) { "loaded the change walks of ${it.stations.size} complexes" } }
     } catch (e: Exception) {
         DiagLog.w(LOG_TAG, e) { "change walks not readable" }
         TransferWalkIndex.EMPTY
@@ -1352,7 +1747,7 @@ object OsmStations {
     // where it has none or they are not readable.
     private fun readRegionWalks(context: Context, region: String): TransferWalkIndex = try {
         regionFile(context, "transfer-walks-$region.json")?.let { text ->
-            TransferWalkIndex.parse(text).also { DiagLog.i(LOG_TAG) { "loaded the change walks of $region: ${it.stations.size} complexes" } }
+            TransferWalkIndex.parse(text, region).also { DiagLog.i(LOG_TAG) { "loaded the change walks of $region: ${it.stations.size} complexes" } }
         } ?: TransferWalkIndex.EMPTY
     } catch (e: OutOfMemoryError) {
         DiagLog.e(LOG_TAG, e) { "change walks of $region: out of memory" }
@@ -1566,7 +1961,10 @@ object OsmStations {
         }
         reader.endObject()
         if (trams.isEmpty() && buses.isEmpty()) return emptyList()
-        return trams.map { shared.line(it, "tram") } + buses.map { shared.line(it, "bus") }
+        val out = ArrayList<OsmLine>(trams.size + buses.size)
+        for (name in trams) out.add(shared.line(name, "tram"))
+        for (name in buses) out.add(shared.line(name, "bus"))
+        return out
     }
 
     // A colour of a line: [mode, line, "rrggbb", lat, lon] (see tools/build_station_asset.py).
@@ -1696,6 +2094,47 @@ internal fun nameFits(provider: String, osm: String): Boolean {
     return short.length >= MIN_PART_KEY && (long.startsWith(short) || long.endsWith(short))
 }
 
+// A stop area the id and the name do not find is taken for the stop within this distance (m)
+// of where the provider puts it, when it is the only one there.
+internal const val LONE_AREA_METERS = 150.0
+
+// The loose name of a stop is compared within this distance (m), as a name is (MATCH_METERS).
+internal const val LOOSE_NAME_METERS = 400.0
+
+/** The products of a rail station: the bus stop next door is a stop of its own (see OsmStations.areasOf, lone). */
+val RAIL_STATION_PRODUCTS: Set<String> = setOf("suburban", "subway", "regional", "express")
+
+/**
+ * The name of a stop for the last comparison of all: without its municipality in front
+ * ("Ort, Halt" is "Halt"; the last part where there are more), then as [osmNameKey] (no
+ * punctuation or blanks, "Str." and "Straße" as "str"), and a street written out or short the
+ * same ("Bahnhofstr" and "Bahnhofstraße", "Dorfstr." and "Dorfstrasse").
+ */
+internal fun looseStopKey(name: String): String {
+    val own = name.substringAfterLast(',').trim().ifEmpty { name }
+    return osmNameKey(own.lowercase().replace("str.", "str"))
+}
+
+/**
+ * The stop areas of a stop named [stopName] that neither its id nor its name found (see
+ * OsmStations.areasOf), among [areas], each with its distance (m) from where the provider puts
+ * the stop: those of the same loose name ([looseStopKey], also where one side carries the
+ * municipality in front without a comma) within [LOOSE_NAME_METERS]; else, whatever its name,
+ * the nearest area within [LONE_AREA_METERS] when it is the only one there. Two stops that
+ * close are not told apart by guessing: none then.
+ */
+internal fun looseStopAreas(stopName: String?, areas: List<Pair<OsmStopArea, Double>>, lone: Boolean = true): List<OsmStopArea> {
+    val key = stopName?.let { looseStopKey(it) }?.takeIf { it.isNotEmpty() }
+    if (key != null) {
+        val named = areas.filter { (area, meters) ->
+            val other = looseStopKey(area.name)
+            meters <= LOOSE_NAME_METERS && other.isNotEmpty() && (other == key || area.key.endsWith(key) && area.key.length > key.length && key.length >= 3)
+        }
+        if (named.isNotEmpty()) return named.sortedBy { it.second }.map { it.first }
+    }
+    if (!lone) return emptyList()
+    return areas.filter { it.second <= LONE_AREA_METERS }.singleOrNull()?.let { listOf(it.first) }.orEmpty()
+}
 
 /**
  * Of the [platforms] of a station, those a ride of [rideLine] on its track [track] may use:
@@ -1716,6 +2155,9 @@ internal fun platformsOfLine(rideLine: String?, track: String?, platforms: List<
         numbered(p) && (letter == null || p.lines.isEmpty() || p.lines.any { it.startsWith(letter) })
     }
 }
+
+/** The platforms of [platforms] that name no line: in the assets those of regional and long-distance trains. */
+internal fun unlinedPlatforms(platforms: List<OsmPlatform>): List<OsmPlatform> = platforms.filter { it.lines.isEmpty() }
 
 /**
  * The number of a stop position or platform in one form: "Pos. 3", "3" and "Steig 3" are all "3";

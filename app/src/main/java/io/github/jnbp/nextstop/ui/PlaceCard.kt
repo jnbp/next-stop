@@ -51,7 +51,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.WALK_DETOUR
+import io.github.jnbp.nextstop.data.GOOGLE_MAPS_PACKAGE
 import io.github.jnbp.nextstop.data.Stop
+import io.github.jnbp.nextstop.data.googleMapsGeoUri
+import io.github.jnbp.nextstop.data.googleMapsSearchUrl
 import io.github.jnbp.nextstop.data.germanStreetOrder
 import io.github.jnbp.nextstop.data.shortStopName
 import io.github.jnbp.nextstop.data.stopNamePart
@@ -421,12 +424,29 @@ fun sharePlace(context: Context, position: Pair<Double, Double>, title: String, 
 
 /** Opens a place in Google Maps: the app where it is installed, the website otherwise. */
 fun openInMaps(context: Context, position: Pair<Double, Double>) {
-    val query = String.format(Locale.ROOT, "%.6f,%.6f", position.first, position.second)
-    val view = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$query"))
+    val view = Intent(Intent.ACTION_VIEW, Uri.parse(googleMapsSearchUrl(position.first, position.second)))
+    if (context !is android.app.Activity) view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(view)
     } catch (e: ActivityNotFoundException) {
         Toast.makeText(context, R.string.no_maps_app, Toast.LENGTH_SHORT).show()
+    }
+}
+
+/**
+ * rv146: "In Google Maps öffnen" in the menu of a stop: the Google Maps app with a pin named after
+ * [stop] where it is installed (a geo: link only it may take), else the website's search for its
+ * position (see openInMaps), which the browser or another maps app opens. Nothing without a position.
+ */
+fun openStopInGoogleMaps(context: Context, stop: Stop) {
+    val (latitude, longitude) = stop.position ?: return
+    val app = Intent(Intent.ACTION_VIEW, Uri.parse(googleMapsGeoUri(latitude, longitude, stop.name)))
+        .setPackage(GOOGLE_MAPS_PACKAGE)
+    if (context !is android.app.Activity) app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        context.startActivity(app)
+    } catch (e: ActivityNotFoundException) {
+        openInMaps(context, latitude to longitude)
     }
 }
 

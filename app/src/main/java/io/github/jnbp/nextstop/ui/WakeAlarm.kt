@@ -48,8 +48,8 @@ private const val WAKE_LOOK_MILLIS = 10_000L
 /**
  * The wake-up alarm ("Aufwach-Alarm") of a followed trip: before getting off a long ride (from
  * 60 min by itself, see [io.github.jnbp.nextstop.data.WakeAlarmMode]) it rings like an alarm
- * clock, on the phone (an alarm notification with the sound of alarms that opens
- * [WakeAlarmActivity] over the lock screen) and on the watch (over [PhoneBridge.PATH_WAKE]),
+ * clock, on the phone (an alarm notification that opens [WakeAlarmActivity] over the lock
+ * screen; the app vibrates and rings by itself, see [WakeSound]) and on the watch (over [PhoneBridge.PATH_WAKE]),
  * every minute again until "Ich bin wach" is tapped on either; confirming on one stops both.
  * Per trip it is switched in the companion ([forTrip]). Times: see [wakeTargets], [wakeAction].
  */
@@ -275,6 +275,8 @@ object WakeAlarm {
         } catch (e: SecurityException) {
             // The permission was taken away: the watch still rings.
         }
+        // The app rings by itself (vibration first, then the alarm sound rising): see WakeSound.
+        WakeSound.start(context)
         val count = ringCount
         scope.launch { publishing.withLock { PhoneBridge.publishWake(context, target, journey, count) } }
     }
@@ -282,6 +284,7 @@ object WakeAlarm {
     private fun stopRinging(context: Context) {
         val was = ringing.value
         ringing.value = null
+        WakeSound.stop()
         context.getSystemService(NotificationManager::class.java)?.cancel(WAKE_NOTIFICATION)
         if (was != null) scope.launch { publishing.withLock { PhoneBridge.publishWake(context, null, null, 0) } }
     }

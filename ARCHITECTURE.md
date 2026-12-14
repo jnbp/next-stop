@@ -56,10 +56,10 @@ framework: state lives in composables, small `object` holders and `AppPrefs`.
 |---|---|
 | Source layer | `TransitSource.kt` (the one interface the UI talks to), `RoutingSource.kt` (picks a provider per request; `DataSource`, `SourceChoice`, `inGermany`, `inWideArea`, `inVbbArea`), `SourceChain.kt` (`Backend`, `SourceHealth`, `SourceChain`), `FamilySource.kt` (backends of one id family as one source), `HafasRestSource.kt` (shared hafas-rest-api v6 client), `BvgRestSource.kt`, `VbbHafasSource.kt`, `TransitousSource.kt`, `PhotonSearch.kt` (points of interest, addresses), `FootPaths.kt` (real foot ways from the public OSRM foot server), `LiftStatus.kt` (lifts out of order), `BuiltInKeys.kt` |
 | Domain model | `Models.kt` (places, legs, journeys, departures, vehicles, `SearchOptions`, stop-name helpers), `Products.kt`, `LineColors.kt` (colour of a ride, always from the ride itself), `VbbZones.kt`, `BikeRules.kt`, `TicketOptions.kt` |
-| Departures and journeys | `DepartureBoard.kt`, `DepartureStops.kt`, `ViaRoute.kt`, `FasterRoute.kt`, `Retarget.kt`, `LeaveTime.kt`, `Prognosis.kt`, `AlightEvents.kt`, `RailReplacement.kt`, `PlatformChange.kt` |
-| Changes and boarding | `ChangePositions.kt` (where to stand in the train: dataset `vbb-change-positions` plus OSM-derived records), `BoardingGeometry.kt`, `TransferWalks.kt`, `WalkPace.kt` (transfer levels by walking pace), `WaitTone.kt` |
-| Offline OSM | `OsmStations.kt` (stations, platforms, entrances, lifts, stop areas and positions, packs), `StopSignPlace.kt`, `StopTowns.kt`, `PathJoin.kt` |
-| Disruptions | `Disruptions.kt`, `MapNotices.kt`, `NoticeText.kt`, `WayNotices.kt` |
+| Departures and journeys | `DepartureBoard.kt`, `DepartureStops.kt`, `ViaRoute.kt`, `FasterRoute.kt`, `Retarget.kt`, `LeaveTime.kt`, `Prognosis.kt`, `AlightEvents.kt`, `RailReplacement.kt`, `PlatformChange.kt`, `RelaxedBuffer.kt` (which more relaxed journeys a fixed level still shows) |
+| Changes and boarding | `ChangePositions.kt` (where to stand in the train: dataset `vbb-change-positions` plus OSM-derived records), `BoardingGeometry.kt`, `TransferWalks.kt`, `WalkPace.kt` (transfer levels by walking pace), `WaitTone.kt`, `TrainFormation.kt` and `TrainFormationSource.kt` (optional, unofficial train formation from bahn.de) |
+| Offline OSM | `OsmStations.kt` (stations, platforms, entrances, lifts, stop areas and positions, packs), `StopSignPlace.kt`, `StopTowns.kt`, `PathJoin.kt`, `NightLines.kt` (optional: night lines of stop positions only at night), `LongDistanceNetwork.kt` and `RailFill.kt` (straight train hops drawn along that network) |
+| Disruptions | `Disruptions.kt`, `MapNotices.kt`, `NoticeText.kt`, `WayNotices.kt`, `WatchWayNotices.kt` (the short summary for the watch's "Störungen" tile) |
 | Walks | `WalkRoute.kt`, `WalkDetails.kt`, `WalkPace.kt` |
 | Places | `PlaceResolver.kt`, `PlaceRanking.kt`, `Contacts.kt`, `ContactPlace.kt`, `Calendar.kt`, `SharedPlace.kt`, `NavLinks.kt` ("navigate here" links: geo:, google.navigation:, Google Maps), `MapShortLinks.kt` (follows maps.app.goo.gl), `ClipboardText.kt` (a pasted text as a search), `SavedPatterns.kt` |
 | Settings and language | `AppPrefs.kt`, `AppLanguage.kt`, `RequestLog.kt` (a request as it may be logged: positions cut, address names left out) |
@@ -147,6 +147,29 @@ The watch has its own simpler rule (system language `de`, else `en`).
 
 **Own server.** `AppPrefs.ownServer` (`ownServerUrl`) replaces the BVG base URL by a server with the same
 hafas-rest-api v6 API.
+
+**Train formation (unofficial, opt-in).** `AppPrefs.trainFormation` (off by default, Settings ›
+Advanced › Data sources). Only with it on, and only while a ride is shown (from a day before its
+departure to half an hour after it), `TrainFormationSource` asks bahn.de straight from the phone:
+`https://www.bahn.de/web/api/reisebegleitung/wagenreihung/vehicle-sequence` with the train's
+category and number, its planned departure and the station's EVA number; where the stop id gives
+no EVA number (`StationIdentity`), first the bahn.de station search `/web/api/reiseloesung/orte`
+with the station name. Nothing else is sent. ICE, ICD, IC, EC, ECE, IRE and RE only
+(`TrainFormations.CATEGORIES`). Answers are cached per train, day and station (a formation 10
+minutes, a miss 30); any failure hides the strip. This is the JSON behind the bahn.de formation
+pages, not a public API, and has no open licence. KDE KPublicTransport and
+Travel::Status::DE::DBWagenreihung were the references for the format; no code of theirs is used.
+Parsing and URLs are pure (`TrainFormation.kt`, `TrainFormationTest` with a synthetic sample).
+
+**Relaxed buffer.** Not a source but the last filter of the shown list: with the level selector
+on (`AppPrefs.transferChoice`) and a level chosen, `journeySelection` (`ui/JourneySelection.kt`)
+passes the list through `withinRelaxedBuffer` (`data/RelaxedBuffer.kt`, minutes in
+`AppPrefs.relaxedBufferMinutes`, default 10, 0 is off). A journey more relaxed than the chosen
+level goes when it arrives more than that many minutes after the earliest non-cancelled journey of
+the chosen level. Kept always: journeys of the chosen level or tighter, everything when no
+journey of the chosen level exists or the chosen level is the most relaxed, direct journeys, the
+open or followed journey (`keep`), swapped (`split`) and kept-identity journeys. With the selector
+off the buffer is 0. The searches themselves are unchanged.
 
 ## 4. Offline OpenStreetMap data
 
@@ -242,6 +265,19 @@ the top:
    label layer of the style so names stay readable.
 
 If you add a layer, put it in this order and update this list.
+
+### Train tracks and night lines
+
+Where a train's provider sends only straight lines between stations and no other copy of the run
+lends a track (`spliceTrack`), `RailFill.kt` draws the remaining hops along the long-distance
+network the app keeps for the map far out (`LongDistanceNetwork`: one way or up to six joined,
+within a detour limit). Drawing only (`journeyRoutes`, `courseRoutes`): journey and course data
+stay as they are, and there is no request or asset of its own.
+
+`NightLines.kt`: OpenStreetMap lists every line that stops at a stop position, whatever the hour.
+With `AppPrefs.nightLinesOnlyAtNight` (off by default) the OSM line chips (stop position pills,
+the position card, walk pins, the watch map pictures) leave out lines named N and a number from
+6:00 to 21:59. Real-time departures are never filtered.
 
 ### Stop signs
 
@@ -425,9 +461,9 @@ location; the phone adds favourites, its own sources, its followed trip and map 
 
 | Package | Key files |
 |---|---|
-| `ui/` | `MainActivity.kt` (permissions, `WatchStore.load`, on every resume `WatchStore.refresh` and `DepartureCache.prefetchFavorites`; `AppForeground`), `WearApp.kt` (`Routes`, `Selection`, swipe-dismissable navigation, opens the trip page when a trip starts, ends it when it ends; settings page, `TripCard`), `StartPage.kt` (`StartScreen`: header with the app icon, live departures, route, map preview, favourites), `Theme.kt` (`Brand` colours, button colours), `TripRing.kt` (`drawRideWay`, `RideRing`: the way of a ride on the ride page and the trip card), `Screens.kt` (nearby stops, departures, route search, results, settings), `TripCompanion.kt` (`TripScreen`, the pages of a followed trip), `NearbyMap.kt` (`MapScreen`), `MapImageLayer.kt` (`rememberMapImage`, `MapImageStatusLine`, `drawMapImage`), `DestinationLists.kt`, `Components.kt` (line badge, `DepartureRow`), `Loading.kt` (`TrainLoader`, `LoadingNote`), `Motion.kt`, `OpenRequest.kt` (a page asked for by a tile or the ongoing activity) |
-| `data/` | `Protocol.kt` (paths, keys, `TripSnapshot`, JSON parsing, `snapshotOf` for trips the watch follows itself), `WatchStore.kt` (what the watch knows; flows `trip`, `places`, `comfort`, `mapStyle`, `liveDepartures`, `animations`, `phone`), `WatchSettingsSync.kt` (settings edited on both sides, merge by time), `StartGlance.kt` (pure logic of the start and ride pages), `NearbyGlance.kt` (`NearbyGlances`: the live departures of the start page), `UsualLines.kt` (lines of the last trip started to each destination), `WatchDataService.kt`, `PhoneQuery.kt`, `TransitRouter.kt`, `BvgClient.kt`, `TransitousClient.kt`, `NearbyFallback.kt` (`TransitousNearby`, `withHardTimeout`), `LocalFollow.kt`, `TripService.kt`, `TripOngoing.kt`, `MapImages.kt`, `MapImageCache.kt`, `WebMercator.kt` (`MapImageRequest`, `MapFrame`), `ChangeMapFit.kt` (`TripMapPrefetch`), `DepartureBoard.kt`, `DepartureCache.kt`, `Position.kt`, `Haptics.kt`, `LineColors.kt`, `PhoneSetup.kt`, `ContactUsage.kt`, `RoundScreen.kt`, `Models.kt`, `Diagnostics.kt` |
-| `tile/` | `NextTileService.kt` ("Next departure": the next step of the followed trip, else the next three departures of the first favourite stop; freshness 60 s), `FavoriteTileService.kt` ("To a favourite": the next connection to the chosen or home destination) |
+| `ui/` | `MainActivity.kt` (permissions, `WatchStore.load`, on every resume `WatchStore.refresh` and `DepartureCache.prefetchFavorites`; `AppForeground`), `WearApp.kt` (`Routes`, `Selection`, swipe-dismissable navigation, opens the trip page when a trip starts, ends it when it ends; settings page, `TripCard`), `StartPage.kt` (`StartScreen`: header with the app icon, live departures, route, map preview, favourites), `Theme.kt` (`Brand` colours, button colours), `TripRing.kt` (`drawRideWay`, `RideRing`: the way of a ride on the ride page and the trip card), `Screens.kt` (nearby stops, departures, route search, results, settings), `TripCompanion.kt` (`TripScreen`, the pages of a followed trip), `NearbyMap.kt` (`MapScreen`), `MapImageLayer.kt` (`rememberMapImage`, `MapImageStatusLine`, `drawMapImage`), `DestinationLists.kt`, `Components.kt` (line badge, `DepartureRow`), `Loading.kt` (`TrainLoader`, `LoadingNote`), `Motion.kt`, `OpenRequest.kt` (a page asked for by a tile or the ongoing activity), `WayNoticesScreen.kt` (the notices of the "Störungen" tile in full), `ChangeChoiceScreen.kt` ("Anschluss" and "Andere Wege" at a change), `WatchNowPulse.kt` (the gentle pulse of "jetzt" in lists) |
+| `data/` | `Protocol.kt` (paths, keys, `TripSnapshot`, JSON parsing, `snapshotOf` for trips the watch follows itself), `WatchStore.kt` (what the watch knows; flows `trip`, `places`, `comfort`, `mapStyle`, `liveDepartures`, `animations`, `phone`), `WatchSettingsSync.kt` (settings edited on both sides, merge by time), `StartGlance.kt` (pure logic of the start and ride pages), `NearbyGlance.kt` (`NearbyGlances`: the live departures of the start page), `UsualLines.kt` (lines of the last trip started to each destination), `WatchDataService.kt`, `PhoneQuery.kt`, `TransitRouter.kt`, `BvgClient.kt`, `TransitousClient.kt`, `NearbyFallback.kt` (`TransitousNearby`, `withHardTimeout`), `LocalFollow.kt`, `TripService.kt`, `TripOngoing.kt`, `MapImages.kt`, `MapImageCache.kt`, `WebMercator.kt` (`MapImageRequest`, `MapFrame`), `ChangeMapFit.kt` (`TripMapPrefetch`), `DepartureBoard.kt`, `DepartureCache.kt`, `Position.kt`, `Haptics.kt`, `LineColors.kt`, `PhoneSetup.kt`, `ContactUsage.kt`, `RoundScreen.kt`, `Models.kt`, `Diagnostics.kt`, `WayNoticeSync.kt` (the phone's `wayNotices`), `ChangeChoice.kt` (pure rules of the lists at a change, ported from the phone) |
+| `tile/` | `NextTileService.kt` ("Next departure": the next step of the followed trip, else the next three departures of the first favourite stop; freshness 60 s), `FavoriteTileService.kt` ("To a favourite": the next connection to the chosen or home destination), `CapsuleTiles.kt` with the capsule tiles (`CapsuleTileService`; data from `TileData.kt`, faces from `TileFaces.kt`, `TileParts.kt`, `TileContent.kt`, freshness rules in `TileLogic.kt`): `LiveTripTileService` ("Live-Fahrt": the next step of the followed trip with its ring, else a way to start one; freshness 30 s close to the step, else 60 s), `HomeTileService` ("Nach Hause": when to leave for home or the destination chosen for this tile, the next two connections, "Starten" starts the live trip; 5 minutes), `NearbyTileService` ("In der Nähe": the nearest stop with three departures, "Mehr" opens its board; 5 minutes), `AppointmentTileService` ("Nächster Termin": the next appointment with a place from the phone and when to leave), `AutoTileService` ("Automatisch": what the phone's automatic widget would show, `data/AutoChoice.kt`) and `DisruptionTileService` ("Störungen": up to three notices on the user's own ways from the phone, `WayNoticeFace.kt`, `WayNoticeView.kt`; loads nothing itself, freshness at most 15 minutes) |
 | `complication/` | `NextComplicationService.kt` (SHORT_TEXT: minutes and line of the next step, else of the next departure at the first favourite; the system asks every 300 s) |
 
 Screens (routes in `Routes`): `start`, `nearby`, `departures`, `map`, `route`, `results`, `trip`,
@@ -444,7 +480,10 @@ Data items (phone writes, the Data Layer keeps them, the watch also sees them la
 one JSON string under the key `json`):
 
 - `/nextstop/places`: favourites, saved places, recent destinations, the phone's last position,
-  optionally `appointments`, `contacts`, `transferComfort`, `alightReminders` (every key optional).
+  optionally `appointments`, `contacts`, `transferComfort`, `alightReminders`, `wayNotices` (every key optional).
+  `wayNotices` (`P data/WatchWayNotices.kt`) is what the disruption watch and "My routes" already
+  found (at most five notices, cut short; nothing is looked up for it) and is left out when no way
+  was looked at within four hours, so the watch never says "all is well" from old data.
   Written on every start of the app, when those lists change (debounced), while a trip runs and when
   the watch asks.
 - `/nextstop/trip`: the next step of the trip the phone follows, or `active = false`; written while
@@ -529,6 +568,8 @@ v1 to v2), and every older file is dropped on the next index. The decoded last 6
 | Followed trip | Shows the phone's (`PATH_TRIP`) while the phone follows; with no phone, follows by itself (`LocalFollow`: reloads the journey every 30 s by its handle, works out the next step every 15 s) under a foreground service (`wear TripService`) whose notification is an Ongoing Activity (`TripOngoing`) | `TripService`, alight reminders, faster-way watch, writes the state |
 | Map pictures | Cache and draw | Render |
 | Favourites, saved places, change time | Read only (change time and alight reminder can be switched on the watch; the watch value stays until the phone changes its own) | Source of truth |
+| Disruptions on the user's own ways ("Störungen" tile) | Shows the phone's `wayNotices`, looks up nothing | Disruption watch and "My routes" find them; sent with the places |
+| "Anschluss" and "Andere Wege" at a change | One search from the change stop when the list opens (no polling), the usual way: the phone first, else `BvgClient` or `TransitousClient`; a journey search can leave at a given time (`dep`) | Answers the query with its whole source chain |
 | Settings of the watch app (live departures, animations, map style, tile target) | Edited on the watch, merged with the phone's by time | Edited in Settings › Watch, merged with the watch's by time |
 
 **One trip, two devices.** The phone is the source of truth when reachable. A trip started on the

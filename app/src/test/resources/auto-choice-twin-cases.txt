@@ -1,0 +1,37 @@
+# Cases both twins of decideAuto (app/.../data/AutoChoice.kt and wear/.../data/AutoChoice.kt) must
+# decide alike; read by AutoChoiceTwinTest in app and in wear. Keep both copies of this file the same.
+# 2026-11-18 is a Wednesday, 11-21 a Saturday. Home 52.5693,13.4020; work 52.5219,13.4132;
+# "elsewhere" 52.5450,13.3530 with a stop about 55 m north of it.
+case=a followed trip comes first ; now=2026-11-18T08:00 ; trip=true ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; appt=2026-11-18T08:30,2026-11-18T08:05 ; expect=Trip
+case=leave within an hour ; now=2026-11-18T08:00 ; appt=2026-11-18T09:30,2026-11-18T08:40 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; expect=Appointment:soon
+case=leave time just passed still counts ; now=2026-11-18T08:00 ; appt=2026-11-18T08:20,2026-11-18T07:58 ; expect=Appointment:soon
+case=appointment skipped gives the way to work ; now=2026-11-18T08:00 ; appt=2026-11-18T09:30,2026-11-18T08:40 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; skip=Appointment ; expect=ToWork
+case=habit on two weekdays ; now=2026-11-18T08:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05,52.5200,13.3870 ; use=dest-a,52.5452,13.3528,2026-11-17T07:55,52.5200,13.3870 ; expect=Habit:dest-a
+case=one day is no habit, at the stop ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; stop=Halt Nord,52.5455,13.3530 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; expect=AtStop
+case=one day of a saved way is a habit ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; stop=Halt Nord,52.5455,13.3530 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; saved=dest-a,52.5460,13.3540 ; expect=Habit:dest-a
+case=saved from anywhere counts too ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; saved=dest-a ; expect=Habit:dest-a
+case=saved elsewhere does not ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; saved=dest-a,52.5693,13.4020 ; expect=Nearby
+case=other time of day is no habit ; now=2026-11-18T08:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T09:00 ; use=dest-a,52.5451,13.3531,2026-11-17T09:05 ; expect=ToWork
+case=weekend uses on a weekday ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-14T08:00 ; use=dest-a,52.5451,13.3531,2026-11-15T08:10 ; expect=Nearby
+case=weekend habit on a Saturday ; now=2026-11-21T08:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-14T08:00 ; use=dest-a,52.5451,13.3531,2026-11-15T08:10 ; expect=Habit:dest-a
+case=uses of today do not count ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-18T07:30 ; use=dest-a,52.5451,13.3531,2026-11-18T07:40 ; expect=Nearby
+case=stale position, no habit, commute by the clock ; now=2026-11-18T08:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,30,20 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; use=dest-a,52.5451,13.3531,2026-11-17T07:55 ; expect=ToWork
+case=imprecise position, no habit ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,500 ; use=dest-a,52.5451,13.3531,2026-11-16T12:05 ; use=dest-a,52.5451,13.3531,2026-11-17T11:55 ; expect=Nearby
+case=a way to where one is is left out ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T12:05,52.5452,13.3532 ; use=dest-a,52.5451,13.3531,2026-11-17T11:55,52.5452,13.3532 ; expect=Nearby
+case=started too far away ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5693,13.4020,2026-11-16T12:05 ; use=dest-a,52.5693,13.4020,2026-11-17T11:55 ; expect=Nearby
+case=older than eight weeks ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-09-01T12:05 ; use=dest-a,52.5451,13.3531,2026-09-02T11:55 ; expect=Nearby
+case=more days win ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T12:05 ; use=dest-a,52.5451,13.3531,2026-11-17T11:55 ; use=dest-b,52.5451,13.3531,2026-11-12T12:00 ; use=dest-b,52.5451,13.3531,2026-11-11T12:10 ; use=dest-b,52.5451,13.3531,2026-11-10T11:50 ; expect=Habit:dest-b
+case=same days, the one used last wins ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T12:05 ; use=dest-a,52.5451,13.3531,2026-11-17T11:55 ; use=dest-b,52.5451,13.3531,2026-11-12T12:00 ; use=dest-b,52.5451,13.3531,2026-11-11T12:10 ; expect=Habit:dest-a
+case=two uses on one day are one day ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-17T11:40 ; use=dest-a,52.5451,13.3531,2026-11-17T12:20 ; expect=Nearby
+case=a habit around midnight ; now=2026-11-18T00:10 ; pos=52.5450,13.3530,1,20 ; use=dest-a,52.5451,13.3531,2026-11-16T23:50 ; use=dest-a,52.5451,13.3531,2026-11-15T23:55 ; expect=Habit:dest-a
+case=habit skipped, at the stop ; now=2026-11-18T08:00 ; pos=52.5450,13.3530,1,20 ; stop=Halt Nord,52.5455,13.3530 ; use=dest-a,52.5451,13.3531,2026-11-16T08:05 ; use=dest-a,52.5451,13.3531,2026-11-17T07:55 ; skip=Habit ; expect=AtStop
+case=at a stop by its distance only ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,20 ; stop=Halt Nord,-,-,120 ; expect=AtStop
+case=imprecise position is not at the stop ; now=2026-11-18T12:00 ; pos=52.5450,13.3530,1,200 ; stop=Halt Nord,52.5455,13.3530 ; expect=Nearby
+case=in the morning at work there is no way to work ; now=2026-11-18T08:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5219,13.4132,1,20 ; stop=Halt Sued,52.5246,13.4132 ; expect=Nearby
+case=in the evening home ; now=2026-11-18T18:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; expect=ToHome
+case=in the evening at home, near home ; now=2026-11-18T18:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5700,13.4020,1,20 ; expect=NearHome
+case=appointment within two hours at noon ; now=2026-11-18T12:00 ; appt=2026-11-18T14:00,2026-11-18T13:30 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; expect=Appointment
+case=commute before an appointment in two hours ; now=2026-11-18T08:00 ; appt=2026-11-18T10:00,2026-11-18T09:30 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; expect=ToWork
+case=appointment begun is none ; now=2026-11-18T12:00 ; appt=2026-11-18T11:00 ; expect=Nearby
+case=no commute on a Saturday ; now=2026-11-21T08:00 ; home=52.5693,13.4020 ; work=52.5219,13.4132 ; pos=52.5450,13.3530,1,20 ; expect=Nearby
+case=nothing known ; now=2026-11-18T03:00 ; expect=Nearby

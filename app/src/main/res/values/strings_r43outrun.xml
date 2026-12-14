@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings, connections: journeys that cannot be done any more (a change missed by the live times, a cancelled ride). -->
+    <string name="r43o_missed_title">Show missed connections</string>
+    <string name="r43o_missed_text">Also shows journeys that can no longer be done as planned, greyed and marked "too late". They never hide another journey. Off, they are left out; the open or followed journey always shows.</string>
+</resources>

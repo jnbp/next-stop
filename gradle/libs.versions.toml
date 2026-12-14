@@ -38,6 +38,9 @@ publicTransportEnabler = "74ca2f7c6bb6116b9bdfb90af5012faba8851d02"
 okhttp = "5.4.0"
 # JankStats, for the jank meter of the developer options.
 metricsPerformance = "1.0.0"
+# rv145: Google Play In-App Updates, only in the Play build (playImplementation, app/build.gradle.kts);
+# the GitHub build has no library of Google Play. Not open source (Play Core Software Development Kit Terms).
+playAppUpdate = "2.1.0"
 
 [libraries]
 public-transport-enabler = { group = "com.github.schildbach", name = "public-transport-enabler", version.ref = "publicTransportEnabler" }
@@ -67,6 +70,7 @@ androidx-metrics-performance = { group = "androidx.metrics", name = "metrics-per
 
 kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "coroutines" }
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
+play-app-update-ktx = { group = "com.google.android.play", name = "app-update-ktx", version.ref = "playAppUpdate" }
 androidx-wear-compose-material3 = { group = "androidx.wear.compose", name = "compose-material3", version.ref = "wearCompose" }
 androidx-wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
 androidx-wear-compose-navigation = { group = "androidx.wear.compose", name = "compose-navigation", version.ref = "wearCompose" }

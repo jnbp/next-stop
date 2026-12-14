@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r38wlive: kurze Phasen-Wörter der Aktionsseite, die auf einer kleinen Uhr nie abgeschnitten werden. -->
+    <string name="r38wlive_to_track">Zum Gleis</string>
+    <string name="r38wlive_to_bus">Zum Bus</string>
+    <string name="r38wlive_to_tram">Zur Tram</string>
+    <string name="r38wlive_to_ferry">Zur Fähre</string>
+    <!-- r38wlive: Plan B auf der Übersicht, wie das Plan-B-Menü des Handys. -->
+    <string name="r38wlive_plan_b">Plan B</string>
+    <string name="r38wlive_missed">%s verpasst</string>
+    <string name="r38wlive_missed_change">Anschluss verpasst</string>
+    <string name="r38wlive_late">%s zu spät / fällt aus</string>
+    <string name="r38wlive_wrong">Falsch eingestiegen</string>
+    <string name="r38wlive_plan_b_note">Sucht neu von hier zum Ziel.</string>
+    <string name="r38wlive_noun_bus">Bus</string>
+    <string name="r38wlive_noun_tram">Tram</string>
+    <string name="r38wlive_noun_ubahn">U-Bahn</string>
+    <string name="r38wlive_noun_sbahn">S-Bahn</string>
+    <string name="r38wlive_noun_train">Zug</string>
+    <string name="r38wlive_noun_ferry">Fähre</string>
+</resources>

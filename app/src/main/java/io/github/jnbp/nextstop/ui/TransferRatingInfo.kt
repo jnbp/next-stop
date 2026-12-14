@@ -1,7 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,14 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -136,23 +134,10 @@ fun TransferRatingInfoLink(modifier: Modifier = Modifier) {
     if (open) TransferRatingSheet(onDismiss = { open = false })
 }
 
-/** A small "i" in a ring, drawn here as the app has no icon library. */
+/** A small "i" in a ring (see InfoIcon), drawn here as the app has no icon library. */
 @Composable
 private fun InfoDot(color: androidx.compose.ui.graphics.Color = AppColors.Muted, size: Dp = 20.dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .border(1.5.dp, color, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "i",
-            color = color,
-            fontWeight = FontWeight.Bold,
-            fontStyle = FontStyle.Normal,
-            fontSize = (size.value * 0.6f).sp,
-        )
-    }
+    InfoIcon(color = color, size = size)
 }
 
 /**
@@ -185,6 +170,8 @@ fun TransferRatingSheet(onDismiss: () -> Unit) {
                     fontSize = 18.sp,
                     modifier = Modifier.padding(start = 8.dp),
                 )
+                // Where no measured walks are there (outside the packs): the levels are rules of thumb (r53).
+                RegionRatingNote()
                 TransferRatingExplanation()
                 Column(
                     modifier = Modifier
@@ -196,10 +183,37 @@ fun TransferRatingSheet(onDismiss: () -> Unit) {
                 ) {
                     Text(text = stringResource(R.string.rating_tuning_title), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     TransferTuningControls()
+                    // The relaxed buffer of the chosen level, the same setting (and state) as in the settings.
+                    RelaxedBufferInSheet()
                 }
             }
         }
     }
+}
+
+/**
+ * The setting "Entspanntere Wege zeigen" at the end of the tuning in the sheet: the row of the
+ * settings (RelaxedBufferRow) without a card of its own, on the shared state relaxedBufferShown,
+ * so a change here shows in the settings at once and the other way round. Only while a level
+ * is chosen (the transfer level selector on), as in the settings.
+ */
+@Composable
+private fun RelaxedBufferInSheet() {
+    val context = LocalContext.current
+    val prefs = remember(context) { AppPrefs(context) }
+    // As in the settings: only while a level is chosen, the buffer has no effect without one.
+    // Read once as the sheet opens; the level selector cannot change while the sheet covers it.
+    val levelChosen = remember(prefs) { prefs.transferChoice }
+    if (!levelChosen) return
+    val minutes = relaxedBufferNow(prefs)
+    Spacer(modifier = Modifier.height(4.dp))
+    RelaxedBufferRow(
+        shape = RoundedCornerShape(0.dp),
+        minutes = minutes,
+        onMinutes = { storeRelaxedBuffer(prefs, it) },
+        framed = false,
+        note = stringResource(R.string.r41ui_relaxed_note),
+    )
 }
 
 /** The explanation of the rating in three cards, its numbers from transferRatingFacts. */
@@ -228,6 +242,7 @@ private fun TransferRatingExplanation() {
         lines = listOf(
             stringResource(R.string.rating_extra_live, facts.relaxedSpare),
             stringResource(R.string.rating_extra_same),
+            stringResource(R.string.r50_level_changes),
         ),
     )
 }
@@ -363,7 +378,8 @@ internal fun StepSlider(
     modifier: Modifier = Modifier,
     commitOnRelease: Boolean = false,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val ticks = rememberTicks()
+    val lastTick = remember { longArrayOf(Long.MIN_VALUE) }
     val index = values.indexOf(value).takeIf { it >= 0 } ?: values.indices.minByOrNull { kotlin.math.abs(values[it] - value) } ?: 0
     // While the thumb moves: the index under it; NaN when it rests on [value].
     var dragging by remember { mutableFloatStateOf(Float.NaN) }
@@ -381,7 +397,12 @@ internal fun StepSlider(
             value = if (dragging.isNaN()) index.toFloat() else dragging,
             onValueChange = { moved ->
                 val step = moved.roundToInt().coerceIn(0, values.lastIndex)
-                if (step != shownIndex) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val now = System.nanoTime() / 1_000_000
+                val tick = sliderTick(shownIndex, step, values.lastIndex, now, lastTick[0].takeIf { it != Long.MIN_VALUE })
+                if (tick != SliderTick.None) {
+                    lastTick[0] = now
+                    ticks.slide(tick)
+                }
                 if (commitOnRelease) {
                     dragging = moved
                 } else {

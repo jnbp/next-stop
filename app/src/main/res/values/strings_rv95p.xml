@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv95: the folded row of Plan B, short enough for one line ("Plan B · 5 Wege · bis 7′ früher"). -->
+    <plurals name="rv95_ways">
+        <item quantity="one">%d way</item>
+        <item quantity="other">%d ways</item>
+    </plurals>
+    <string name="rv95_gain_earlier">up to %d′ sooner</string>
+    <string name="rv95_gain_same">same arrival</string>
+    <string name="rv95_gain_later">at best +%d′</string>
+    <!-- The plan's column in Plan B's small chart and list (dashed). -->
+    <string name="rv95_your_plan">Your plan</string>
+    <!-- The setup step "Verbindungen als Liste oder Diagramm?": a line under each picture. -->
+    <string name="rv95_view_chart_caption">Every trip on one time axis</string>
+    <string name="rv95_view_list_caption">Compact list with times</string>
+</resources>

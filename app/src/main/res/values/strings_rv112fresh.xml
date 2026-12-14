@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv112 / rv124 (design A): the age of Plan B at the right of its head (rv132: plain text; a long press on the head reloads). -->
+    <!-- The age in the head row before the arrow (short). -->
+    <string name="rv112_fresh_short_seconds">%1$d s ago</string>
+    <string name="rv112_fresh_short_minutes">%1$d min ago</string>
+    <!-- Read out with the age: in full words. -->
+    <plurals name="rv112_fresh_head_seconds">
+        <item quantity="one">updated %d second ago</item>
+        <item quantity="other">updated %d seconds ago</item>
+    </plurals>
+    <plurals name="rv112_fresh_head_minutes">
+        <item quantity="one">updated %d minute ago</item>
+        <item quantity="other">updated %d minutes ago</item>
+    </plurals>
+    <string name="rv112_fresh_head_loading">loading</string>
+</resources>

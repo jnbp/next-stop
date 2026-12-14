@@ -111,8 +111,24 @@ data class NoticeMarker(val key: String, val stop: Stop, val items: List<Disrupt
  * The markers of [items] on the map: each notice not among [hidden] at its places (see
  * [noticePlaces]), the notices of one stop together (see [groupNoticePlaces]).
  */
-fun noticeMarkers(items: List<Disruption>, names: NamedStops, hidden: Set<String>): List<NoticeMarker> =
-    groupNoticePlaces(items.filter { it.id !in hidden }.flatMap { item -> noticePlaces(item, names).map { item to it } })
+fun noticeMarkers(items: List<Disruption>, names: NamedStops, hidden: Set<String>, acknowledged: (Disruption) -> Boolean = { false }): List<NoticeMarker> =
+    groupNoticePlaces(items.filter { it.id !in hidden && !acknowledged(it) }.flatMap { item -> noticePlaces(item, names).map { item to it } })
+
+/**
+ * rv130 (owner: two different "hide"s): the map's own "Auf der Karte ausblenden" is gone; a notice
+ * is hidden once, everywhere ("Ausblenden", see NoticeAcks). Of the notices hidden from the maps
+ * before ([hidden], by id), those among the notices known now ([known]) become acknowledgements
+ * (the first of the pair, as NoticeAcks.hide takes them; a cancellation remark never, see
+ * noticeHideable) and leave the old list (the second); the others stay there until seen or over.
+ */
+fun migratedMapHidden(hidden: List<HiddenNotice>, known: List<Disruption>): Pair<List<Disruption>, List<HiddenNotice>> {
+    if (hidden.isEmpty()) return emptyList<Disruption>() to hidden
+    val byId = known.associateBy { it.id }
+    val moved = hidden.mapNotNull { byId[it.id] }
+    if (moved.isEmpty()) return emptyList<Disruption>() to hidden
+    val movedIds = moved.mapTo(HashSet()) { it.id }
+    return moved.filter { noticeHideable(it) } to hidden.filter { it.id !in movedIds }
+}
 
 /**
  * The notices of [placed] by stop: one marker for stops closer than [NOTICE_SAME_SPOT_METERS],

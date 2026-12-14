@@ -1,0 +1,258 @@
+# Regions of the station packs of the whole world: tools/build-world-packs.command builds them, one
+# Geofabrik extract at a time; tools/regions.py reads the names and countries from here.
+# Columns (tab-separated): id, country (ISO 3166-1), extract size in MB (Geofabrik, December 2026;
+# only for the estimate and the disk check), extract URL (or repo:<folder> for a pack made from the
+# app's own assets), German name, English name, box south,west,north,east (optional: cut a pack
+# out of an extract that holds several countries), options (optional: date=YYYY-MM-DD).
+# Regions of one URL are built from one download, which is deleted after the last of them.
+# Countries of region-coverage.json without a pack here: no timetable at Transitous (CD, DO, HN,
+# PH, RW, SL, UG, ZW). Russia and Indonesia: only the parts Transitous has feeds for.
+id	country	mb	url	name_de	name_en	box	options
+berlin	DE	0	repo:app/src/main/assets	Berlin	Berlin		date=2026-11-13
+baden-wuerttemberg	DE	625	https://download.geofabrik.de/europe/germany/baden-wuerttemberg-latest.osm.pbf	Baden-Württemberg	Baden-Württemberg		
+bayern	DE	820	https://download.geofabrik.de/europe/germany/bayern-latest.osm.pbf	Bayern	Bavaria		
+brandenburg	DE	285	https://download.geofabrik.de/europe/germany/brandenburg-latest.osm.pbf	Brandenburg	Brandenburg		
+bremen	DE	20	https://download.geofabrik.de/europe/germany/bremen-latest.osm.pbf	Bremen	Bremen		
+hamburg	DE	52	https://download.geofabrik.de/europe/germany/hamburg-latest.osm.pbf	Hamburg	Hamburg		
+hessen	DE	333	https://download.geofabrik.de/europe/germany/hessen-latest.osm.pbf	Hessen	Hesse		
+mecklenburg-vorpommern	DE	123	https://download.geofabrik.de/europe/germany/mecklenburg-vorpommern-latest.osm.pbf	Mecklenburg-Vorpommern	Mecklenburg-Western Pomerania		
+niedersachsen	DE	488	https://download.geofabrik.de/europe/germany/niedersachsen-latest.osm.pbf	Niedersachsen	Lower Saxony		
+nordrhein-westfalen	DE	877	https://download.geofabrik.de/europe/germany/nordrhein-westfalen-latest.osm.pbf	Nordrhein-Westfalen	North Rhine-Westphalia		
+rheinland-pfalz	DE	265	https://download.geofabrik.de/europe/germany/rheinland-pfalz-latest.osm.pbf	Rheinland-Pfalz	Rhineland-Palatinate		
+saarland	DE	53	https://download.geofabrik.de/europe/germany/saarland-latest.osm.pbf	Saarland	Saarland		
+sachsen	DE	258	https://download.geofabrik.de/europe/germany/sachsen-latest.osm.pbf	Sachsen	Saxony		
+sachsen-anhalt	DE	170	https://download.geofabrik.de/europe/germany/sachsen-anhalt-latest.osm.pbf	Sachsen-Anhalt	Saxony-Anhalt		
+schleswig-holstein	DE	152	https://download.geofabrik.de/europe/germany/schleswig-holstein-latest.osm.pbf	Schleswig-Holstein	Schleswig-Holstein		
+thueringen	DE	153	https://download.geofabrik.de/europe/germany/thueringen-latest.osm.pbf	Thüringen	Thuringia		
+poland-dolnoslaskie	PL	175	https://download.geofabrik.de/europe/poland/dolnoslaskie-latest.osm.pbf	Niederschlesien	Lower Silesia		
+poland-kujawsko-pomorskie	PL	101	https://download.geofabrik.de/europe/poland/kujawsko-pomorskie-latest.osm.pbf	Kujawien-Pommern	Kuyavia-Pomerania		
+poland-lodzkie	PL	127	https://download.geofabrik.de/europe/poland/lodzkie-latest.osm.pbf	Łódź	Łódź		
+poland-lubelskie	PL	134	https://download.geofabrik.de/europe/poland/lubelskie-latest.osm.pbf	Lublin	Lublin		
+poland-lubuskie	PL	60	https://download.geofabrik.de/europe/poland/lubuskie-latest.osm.pbf	Lebus	Lubusz		
+poland-malopolskie	PL	195	https://download.geofabrik.de/europe/poland/malopolskie-latest.osm.pbf	Kleinpolen	Lesser Poland		
+poland-mazowieckie	PL	290	https://download.geofabrik.de/europe/poland/mazowieckie-latest.osm.pbf	Masowien	Masovia		
+poland-opolskie	PL	53	https://download.geofabrik.de/europe/poland/opolskie-latest.osm.pbf	Oppeln	Opole		
+poland-podkarpackie	PL	149	https://download.geofabrik.de/europe/poland/podkarpackie-latest.osm.pbf	Karpatenvorland	Subcarpathia		
+poland-podlaskie	PL	75	https://download.geofabrik.de/europe/poland/podlaskie-latest.osm.pbf	Podlachien	Podlaskie		
+poland-pomorskie	PL	114	https://download.geofabrik.de/europe/poland/pomorskie-latest.osm.pbf	Pommern	Pomerania		
+poland-slaskie	PL	179	https://download.geofabrik.de/europe/poland/slaskie-latest.osm.pbf	Schlesien	Silesia		
+poland-swietokrzyskie	PL	85	https://download.geofabrik.de/europe/poland/swietokrzyskie-latest.osm.pbf	Heiligkreuz	Świętokrzyskie		
+poland-warminsko-mazurskie	PL	82	https://download.geofabrik.de/europe/poland/warminsko-mazurskie-latest.osm.pbf	Ermland-Masuren	Warmia-Masuria		
+poland-wielkopolskie	PL	153	https://download.geofabrik.de/europe/poland/wielkopolskie-latest.osm.pbf	Großpolen	Greater Poland		
+poland-zachodniopomorskie	PL	94	https://download.geofabrik.de/europe/poland/zachodniopomorskie-latest.osm.pbf	Westpommern	West Pomerania		
+austria	AT	780	https://download.geofabrik.de/europe/austria-latest.osm.pbf	Österreich	Austria		
+belgium	BE	669	https://download.geofabrik.de/europe/belgium-latest.osm.pbf	Belgien	Belgium		
+czech-republic	CZ	911	https://download.geofabrik.de/europe/czech-republic-latest.osm.pbf	Tschechien	Czechia		
+denmark	DK	476	https://download.geofabrik.de/europe/denmark-latest.osm.pbf	Dänemark	Denmark		
+hungary	HU	317	https://download.geofabrik.de/europe/hungary-latest.osm.pbf	Ungarn	Hungary		
+luxembourg	LU	46	https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf	Luxemburg	Luxembourg		
+netherlands	NL	1300	https://download.geofabrik.de/europe/netherlands-latest.osm.pbf	Niederlande	Netherlands		
+switzerland	CH	528	https://download.geofabrik.de/europe/switzerland-latest.osm.pbf	Schweiz	Switzerland		
+albania	AL	52	https://download.geofabrik.de/europe/albania-latest.osm.pbf	Albanien	Albania		
+andorra	AD	3	https://download.geofabrik.de/europe/andorra-latest.osm.pbf	Andorra	Andorra		
+bosnia-herzegovina	BA	155	https://download.geofabrik.de/europe/bosnia-herzegovina-latest.osm.pbf	Bosnien und Herzegowina	Bosnia and Herzegovina		
+bulgaria	BG	171	https://download.geofabrik.de/europe/bulgaria-latest.osm.pbf	Bulgarien	Bulgaria		
+croatia	HR	193	https://download.geofabrik.de/europe/croatia-latest.osm.pbf	Kroatien	Croatia		
+cyprus	CY	36	https://download.geofabrik.de/europe/cyprus-latest.osm.pbf	Zypern	Cyprus		
+estonia	EE	119	https://download.geofabrik.de/europe/estonia-latest.osm.pbf	Estland	Estonia		
+finland	FI	744	https://download.geofabrik.de/europe/finland-latest.osm.pbf	Finnland	Finland		
+georgia	GE	99	https://download.geofabrik.de/europe/georgia-latest.osm.pbf	Georgien	Georgia		
+greece	GR	328	https://download.geofabrik.de/europe/greece-latest.osm.pbf	Griechenland	Greece		
+guernsey-jersey	GG	4	https://download.geofabrik.de/europe/guernsey-jersey-latest.osm.pbf	Guernsey und Jersey	Guernsey and Jersey		
+iceland	IS	62	https://download.geofabrik.de/europe/iceland-latest.osm.pbf	Island	Iceland		
+ireland-and-northern-ireland	IE	400	https://download.geofabrik.de/europe/ireland-and-northern-ireland-latest.osm.pbf	Irland und Nordirland	Ireland and Northern Ireland		
+kosovo	XK	30	https://download.geofabrik.de/europe/kosovo-latest.osm.pbf	Kosovo	Kosovo		
+latvia	LV	136	https://download.geofabrik.de/europe/latvia-latest.osm.pbf	Lettland	Latvia		
+lithuania	LT	214	https://download.geofabrik.de/europe/lithuania-latest.osm.pbf	Litauen	Lithuania		
+macedonia	MK	29	https://download.geofabrik.de/europe/macedonia-latest.osm.pbf	Nordmazedonien	North Macedonia		
+moldova	MD	97	https://download.geofabrik.de/europe/moldova-latest.osm.pbf	Moldau	Moldova		
+monaco	MC	1	https://download.geofabrik.de/europe/monaco-latest.osm.pbf	Monaco	Monaco		
+montenegro	ME	33	https://download.geofabrik.de/europe/montenegro-latest.osm.pbf	Montenegro	Montenegro		
+norway	NO	1300	https://download.geofabrik.de/europe/norway-latest.osm.pbf	Norwegen	Norway		
+portugal	PT	411	https://download.geofabrik.de/europe/portugal-latest.osm.pbf	Portugal	Portugal		
+romania	RO	320	https://download.geofabrik.de/europe/romania-latest.osm.pbf	Rumänien	Romania		
+serbia	RS	233	https://download.geofabrik.de/europe/serbia-latest.osm.pbf	Serbien	Serbia		
+slovakia	SK	333	https://download.geofabrik.de/europe/slovakia-latest.osm.pbf	Slowakei	Slovakia		
+slovenia	SI	301	https://download.geofabrik.de/europe/slovenia-latest.osm.pbf	Slowenien	Slovenia		
+sweden	SE	1000	https://download.geofabrik.de/europe/sweden-latest.osm.pbf	Schweden	Sweden		
+turkey	TR	626	https://download.geofabrik.de/europe/turkey-latest.osm.pbf	Türkei	Turkey		
+ukraine	UA	846	https://download.geofabrik.de/europe/ukraine-latest.osm.pbf	Ukraine	Ukraine		
+england	GB	1600	https://download.geofabrik.de/europe/united-kingdom/england-latest.osm.pbf	England	England		
+scotland	GB	316	https://download.geofabrik.de/europe/united-kingdom/scotland-latest.osm.pbf	Schottland	Scotland		
+wales	GB	145	https://download.geofabrik.de/europe/united-kingdom/wales-latest.osm.pbf	Wales	Wales		
+bermuda	BM	2	https://download.geofabrik.de/europe/united-kingdom/bermuda-latest.osm.pbf	Bermuda	Bermuda		
+france-alsace	FR	126	https://download.geofabrik.de/europe/france/alsace-latest.osm.pbf	Elsass	Alsace		
+france-aquitaine	FR	284	https://download.geofabrik.de/europe/france/aquitaine-latest.osm.pbf	Aquitanien	Aquitaine		
+france-auvergne	FR	150	https://download.geofabrik.de/europe/france/auvergne-latest.osm.pbf	Auvergne	Auvergne		
+france-basse-normandie	FR	138	https://download.geofabrik.de/europe/france/basse-normandie-latest.osm.pbf	Basse-Normandie	Lower Normandy		
+france-bourgogne	FR	192	https://download.geofabrik.de/europe/france/bourgogne-latest.osm.pbf	Burgund	Burgundy		
+france-bretagne	FR	316	https://download.geofabrik.de/europe/france/bretagne-latest.osm.pbf	Bretagne	Brittany		
+france-centre	FR	235	https://download.geofabrik.de/europe/france/centre-latest.osm.pbf	Centre-Val de Loire	Centre-Val de Loire		
+france-champagne-ardenne	FR	101	https://download.geofabrik.de/europe/france/champagne-ardenne-latest.osm.pbf	Champagne-Ardenne	Champagne-Ardenne		
+france-corse	FR	33	https://download.geofabrik.de/europe/france/corse-latest.osm.pbf	Korsika	Corsica		
+france-franche-comte	FR	120	https://download.geofabrik.de/europe/france/franche-comte-latest.osm.pbf	Franche-Comté	Franche-Comté		
+france-guadeloupe	FR	24	https://download.geofabrik.de/europe/france/guadeloupe-latest.osm.pbf	Guadeloupe	Guadeloupe		
+france-guyane	FR	14	https://download.geofabrik.de/europe/france/guyane-latest.osm.pbf	Französisch-Guayana	French Guiana		
+france-haute-normandie	FR	103	https://download.geofabrik.de/europe/france/haute-normandie-latest.osm.pbf	Haute-Normandie	Upper Normandy		
+france-ile-de-france	FR	325	https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf	Île-de-France	Île-de-France		
+france-languedoc-roussillon	FR	259	https://download.geofabrik.de/europe/france/languedoc-roussillon-latest.osm.pbf	Languedoc-Roussillon	Languedoc-Roussillon		
+france-limousin	FR	95	https://download.geofabrik.de/europe/france/limousin-latest.osm.pbf	Limousin	Limousin		
+france-lorraine	FR	165	https://download.geofabrik.de/europe/france/lorraine-latest.osm.pbf	Lothringen	Lorraine		
+france-martinique	FR	19	https://download.geofabrik.de/europe/france/martinique-latest.osm.pbf	Martinique	Martinique		
+france-mayotte	FR	11	https://download.geofabrik.de/europe/france/mayotte-latest.osm.pbf	Mayotte	Mayotte		
+france-midi-pyrenees	FR	349	https://download.geofabrik.de/europe/france/midi-pyrenees-latest.osm.pbf	Midi-Pyrénées	Midi-Pyrénées		
+france-nord-pas-de-calais	FR	231	https://download.geofabrik.de/europe/france/nord-pas-de-calais-latest.osm.pbf	Nord-Pas-de-Calais	Nord-Pas-de-Calais		
+france-pays-de-la-loire	FR	358	https://download.geofabrik.de/europe/france/pays-de-la-loire-latest.osm.pbf	Pays de la Loire	Pays de la Loire		
+france-picardie	FR	128	https://download.geofabrik.de/europe/france/picardie-latest.osm.pbf	Picardie	Picardy		
+france-poitou-charentes	FR	221	https://download.geofabrik.de/europe/france/poitou-charentes-latest.osm.pbf	Poitou-Charentes	Poitou-Charentes		
+france-provence-alpes-cote-d-azur	FR	375	https://download.geofabrik.de/europe/france/provence-alpes-cote-d-azur-latest.osm.pbf	Provence-Alpes-Côte d'Azur	Provence-Alpes-Côte d'Azur		
+france-reunion	FR	33	https://download.geofabrik.de/europe/france/reunion-latest.osm.pbf	Réunion	Réunion		
+france-rhone-alpes	FR	510	https://download.geofabrik.de/europe/france/rhone-alpes-latest.osm.pbf	Rhône-Alpes	Rhône-Alpes		
+italy-centro	IT	371	https://download.geofabrik.de/europe/italy/centro-latest.osm.pbf	Mittelitalien	Central Italy		
+italy-isole	IT	207	https://download.geofabrik.de/europe/italy/isole-latest.osm.pbf	Sizilien und Sardinien	Sicily and Sardinia		
+italy-nord-est	IT	599	https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf	Nordostitalien	Northeast Italy		
+italy-nord-ovest	IT	570	https://download.geofabrik.de/europe/italy/nord-ovest-latest.osm.pbf	Nordwestitalien	Northwest Italy		
+italy-sud	IT	406	https://download.geofabrik.de/europe/italy/sud-latest.osm.pbf	Süditalien	Southern Italy		
+spain-andalucia	ES	190	https://download.geofabrik.de/europe/spain/andalucia-latest.osm.pbf	Andalusien	Andalusia		
+spain-aragon	ES	92	https://download.geofabrik.de/europe/spain/aragon-latest.osm.pbf	Aragonien	Aragon		
+spain-asturias	ES	35	https://download.geofabrik.de/europe/spain/asturias-latest.osm.pbf	Asturien	Asturias		
+spain-cantabria	ES	34	https://download.geofabrik.de/europe/spain/cantabria-latest.osm.pbf	Kantabrien	Cantabria		
+spain-castilla-y-leon	ES	171	https://download.geofabrik.de/europe/spain/castilla-y-leon-latest.osm.pbf	Kastilien und León	Castile and León		
+spain-castilla-la-mancha	ES	103	https://download.geofabrik.de/europe/spain/castilla-la-mancha-latest.osm.pbf	Kastilien-La Mancha	Castilla-La Mancha		
+spain-cataluna	ES	263	https://download.geofabrik.de/europe/spain/cataluna-latest.osm.pbf	Katalonien	Catalonia		
+spain-ceuta	ES	1	https://download.geofabrik.de/europe/spain/ceuta-latest.osm.pbf	Ceuta	Ceuta		
+spain-extremadura	ES	39	https://download.geofabrik.de/europe/spain/extremadura-latest.osm.pbf	Extremadura	Extremadura		
+spain-galicia	ES	108	https://download.geofabrik.de/europe/spain/galicia-latest.osm.pbf	Galicien	Galicia		
+spain-islas-baleares	ES	45	https://download.geofabrik.de/europe/spain/islas-baleares-latest.osm.pbf	Balearen	Balearic Islands		
+spain-la-rioja	ES	14	https://download.geofabrik.de/europe/spain/la-rioja-latest.osm.pbf	La Rioja	La Rioja		
+spain-madrid	ES	82	https://download.geofabrik.de/europe/spain/madrid-latest.osm.pbf	Madrid	Madrid		
+spain-melilla	ES	1	https://download.geofabrik.de/europe/spain/melilla-latest.osm.pbf	Melilla	Melilla		
+spain-murcia	ES	34	https://download.geofabrik.de/europe/spain/murcia-latest.osm.pbf	Murcia	Murcia		
+spain-navarra	ES	36	https://download.geofabrik.de/europe/spain/navarra-latest.osm.pbf	Navarra	Navarre		
+spain-pais-vasco	ES	66	https://download.geofabrik.de/europe/spain/pais-vasco-latest.osm.pbf	Baskenland	Basque Country		
+spain-valencia	ES	136	https://download.geofabrik.de/europe/spain/valencia-latest.osm.pbf	Valencia	Valencia		
+canary-islands	ES	58	https://download.geofabrik.de/africa/canary-islands-latest.osm.pbf	Kanarische Inseln	Canary Islands		
+russia-central-fed-district	RU	849	https://download.geofabrik.de/russia/central-fed-district-latest.osm.pbf	Zentralrussland (Moskau)	Central Russia (Moscow)		
+russia-northwestern-fed-district	RU	630	https://download.geofabrik.de/russia/northwestern-fed-district-latest.osm.pbf	Nordwestrussland (Sankt Petersburg)	Northwestern Russia (Saint Petersburg)		
+armenia	AM	51	https://download.geofabrik.de/asia/armenia-latest.osm.pbf	Armenien	Armenia		
+azerbaijan	AZ	45	https://download.geofabrik.de/asia/azerbaijan-latest.osm.pbf	Aserbaidschan	Azerbaijan		
+us-alabama	US	146	https://download.geofabrik.de/north-america/us/alabama-latest.osm.pbf	Alabama	Alabama		
+us-alaska	US	138	https://download.geofabrik.de/north-america/us/alaska-latest.osm.pbf	Alaska	Alaska		
+us-arizona	US	293	https://download.geofabrik.de/north-america/us/arizona-latest.osm.pbf	Arizona	Arizona		
+us-arkansas	US	97	https://download.geofabrik.de/north-america/us/arkansas-latest.osm.pbf	Arkansas	Arkansas		
+us-california	US	1200	https://download.geofabrik.de/north-america/us/california-latest.osm.pbf	Kalifornien	California		
+us-colorado	US	373	https://download.geofabrik.de/north-america/us/colorado-latest.osm.pbf	Colorado	Colorado		
+us-connecticut	US	208	https://download.geofabrik.de/north-america/us/connecticut-latest.osm.pbf	Connecticut	Connecticut		
+us-delaware	US	21	https://download.geofabrik.de/north-america/us/delaware-latest.osm.pbf	Delaware	Delaware		
+us-district-of-columbia	US	20	https://download.geofabrik.de/north-america/us/district-of-columbia-latest.osm.pbf	Washington, D.C.	Washington, D.C.		
+us-florida	US	633	https://download.geofabrik.de/north-america/us/florida-latest.osm.pbf	Florida	Florida		
+us-georgia	US	343	https://download.geofabrik.de/north-america/us/georgia-latest.osm.pbf	Georgia	Georgia		
+us-hawaii	US	27	https://download.geofabrik.de/north-america/us/hawaii-latest.osm.pbf	Hawaii	Hawaii		
+us-idaho	US	125	https://download.geofabrik.de/north-america/us/idaho-latest.osm.pbf	Idaho	Idaho		
+us-illinois	US	349	https://download.geofabrik.de/north-america/us/illinois-latest.osm.pbf	Illinois	Illinois		
+us-indiana	US	195	https://download.geofabrik.de/north-america/us/indiana-latest.osm.pbf	Indiana	Indiana		
+us-iowa	US	129	https://download.geofabrik.de/north-america/us/iowa-latest.osm.pbf	Iowa	Iowa		
+us-kansas	US	113	https://download.geofabrik.de/north-america/us/kansas-latest.osm.pbf	Kansas	Kansas		
+us-kentucky	US	149	https://download.geofabrik.de/north-america/us/kentucky-latest.osm.pbf	Kentucky	Kentucky		
+us-louisiana	US	141	https://download.geofabrik.de/north-america/us/louisiana-latest.osm.pbf	Louisiana	Louisiana		
+us-maine	US	87	https://download.geofabrik.de/north-america/us/maine-latest.osm.pbf	Maine	Maine		
+us-maryland	US	208	https://download.geofabrik.de/north-america/us/maryland-latest.osm.pbf	Maryland	Maryland		
+us-massachusetts	US	298	https://download.geofabrik.de/north-america/us/massachusetts-latest.osm.pbf	Massachusetts	Massachusetts		
+us-michigan	US	305	https://download.geofabrik.de/north-america/us/michigan-latest.osm.pbf	Michigan	Michigan		
+us-minnesota	US	279	https://download.geofabrik.de/north-america/us/minnesota-latest.osm.pbf	Minnesota	Minnesota		
+us-mississippi	US	91	https://download.geofabrik.de/north-america/us/mississippi-latest.osm.pbf	Mississippi	Mississippi		
+us-missouri	US	193	https://download.geofabrik.de/north-america/us/missouri-latest.osm.pbf	Missouri	Missouri		
+us-montana	US	97	https://download.geofabrik.de/north-america/us/montana-latest.osm.pbf	Montana	Montana		
+us-nebraska	US	97	https://download.geofabrik.de/north-america/us/nebraska-latest.osm.pbf	Nebraska	Nebraska		
+us-nevada	US	119	https://download.geofabrik.de/north-america/us/nevada-latest.osm.pbf	Nevada	Nevada		
+us-new-hampshire	US	70	https://download.geofabrik.de/north-america/us/new-hampshire-latest.osm.pbf	New Hampshire	New Hampshire		
+us-new-jersey	US	159	https://download.geofabrik.de/north-america/us/new-jersey-latest.osm.pbf	New Jersey	New Jersey		
+us-new-mexico	US	131	https://download.geofabrik.de/north-america/us/new-mexico-latest.osm.pbf	New Mexico	New Mexico		
+us-new-york	US	477	https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf	New York	New York		
+us-north-carolina	US	412	https://download.geofabrik.de/north-america/us/north-carolina-latest.osm.pbf	North Carolina	North Carolina		
+us-north-dakota	US	123	https://download.geofabrik.de/north-america/us/north-dakota-latest.osm.pbf	North Dakota	North Dakota		
+us-ohio	US	314	https://download.geofabrik.de/north-america/us/ohio-latest.osm.pbf	Ohio	Ohio		
+us-oklahoma	US	164	https://download.geofabrik.de/north-america/us/oklahoma-latest.osm.pbf	Oklahoma	Oklahoma		
+us-oregon	US	244	https://download.geofabrik.de/north-america/us/oregon-latest.osm.pbf	Oregon	Oregon		
+us-pennsylvania	US	336	https://download.geofabrik.de/north-america/us/pennsylvania-latest.osm.pbf	Pennsylvania	Pennsylvania		
+us-rhode-island	US	50	https://download.geofabrik.de/north-america/us/rhode-island-latest.osm.pbf	Rhode Island	Rhode Island		
+us-south-carolina	US	160	https://download.geofabrik.de/north-america/us/south-carolina-latest.osm.pbf	South Carolina	South Carolina		
+us-south-dakota	US	49	https://download.geofabrik.de/north-america/us/south-dakota-latest.osm.pbf	South Dakota	South Dakota		
+us-tennessee	US	183	https://download.geofabrik.de/north-america/us/tennessee-latest.osm.pbf	Tennessee	Tennessee		
+us-texas	US	697	https://download.geofabrik.de/north-america/us/texas-latest.osm.pbf	Texas	Texas		
+us-utah	US	165	https://download.geofabrik.de/north-america/us/utah-latest.osm.pbf	Utah	Utah		
+us-vermont	US	44	https://download.geofabrik.de/north-america/us/vermont-latest.osm.pbf	Vermont	Vermont		
+us-virginia	US	411	https://download.geofabrik.de/north-america/us/virginia-latest.osm.pbf	Virginia	Virginia		
+us-washington	US	350	https://download.geofabrik.de/north-america/us/washington-latest.osm.pbf	Washington	Washington		
+us-west-virginia	US	95	https://download.geofabrik.de/north-america/us/west-virginia-latest.osm.pbf	West Virginia	West Virginia		
+us-wisconsin	US	283	https://download.geofabrik.de/north-america/us/wisconsin-latest.osm.pbf	Wisconsin	Wisconsin		
+us-wyoming	US	92	https://download.geofabrik.de/north-america/us/wyoming-latest.osm.pbf	Wyoming	Wyoming		
+puerto-rico	PR	71	https://download.geofabrik.de/north-america/us/puerto-rico-latest.osm.pbf	Puerto Rico	Puerto Rico		
+canada-alberta	CA	337	https://download.geofabrik.de/north-america/canada/alberta-latest.osm.pbf	Alberta	Alberta		
+canada-british-columbia	CA	1200	https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf	British Columbia	British Columbia		
+canada-manitoba	CA	200	https://download.geofabrik.de/north-america/canada/manitoba-latest.osm.pbf	Manitoba	Manitoba		
+canada-new-brunswick	CA	64	https://download.geofabrik.de/north-america/canada/new-brunswick-latest.osm.pbf	New Brunswick	New Brunswick		
+canada-newfoundland-and-labrador	CA	248	https://download.geofabrik.de/north-america/canada/newfoundland-and-labrador-latest.osm.pbf	Neufundland und Labrador	Newfoundland and Labrador		
+canada-nova-scotia	CA	95	https://download.geofabrik.de/north-america/canada/nova-scotia-latest.osm.pbf	Nova Scotia	Nova Scotia		
+canada-ontario	CA	972	https://download.geofabrik.de/north-america/canada/ontario-latest.osm.pbf	Ontario	Ontario		
+canada-prince-edward-island	CA	11	https://download.geofabrik.de/north-america/canada/prince-edward-island-latest.osm.pbf	Prince Edward Island	Prince Edward Island		
+canada-quebec	CA	1100	https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf	Québec	Quebec		
+canada-saskatchewan	CA	113	https://download.geofabrik.de/north-america/canada/saskatchewan-latest.osm.pbf	Saskatchewan	Saskatchewan		
+mexico	MX	620	https://download.geofabrik.de/north-america/mexico-latest.osm.pbf	Mexiko	Mexico		
+greenland	GL	25	https://download.geofabrik.de/north-america/greenland-latest.osm.pbf	Grönland	Greenland		
+costa-rica	CR	37	https://download.geofabrik.de/central-america/costa-rica-latest.osm.pbf	Costa Rica	Costa Rica		
+nicaragua	NI	60	https://download.geofabrik.de/central-america/nicaragua-latest.osm.pbf	Nicaragua	Nicaragua		
+argentina	AR	418	https://download.geofabrik.de/south-america/argentina-latest.osm.pbf	Argentinien	Argentina		
+bolivia	BO	168	https://download.geofabrik.de/south-america/bolivia-latest.osm.pbf	Bolivien	Bolivia		
+chile	CL	337	https://download.geofabrik.de/south-america/chile-latest.osm.pbf	Chile	Chile		
+colombia	CO	320	https://download.geofabrik.de/south-america/colombia-latest.osm.pbf	Kolumbien	Colombia		
+peru	PE	247	https://download.geofabrik.de/south-america/peru-latest.osm.pbf	Peru	Peru		
+uruguay	UY	54	https://download.geofabrik.de/south-america/uruguay-latest.osm.pbf	Uruguay	Uruguay		
+venezuela	VE	123	https://download.geofabrik.de/south-america/venezuela-latest.osm.pbf	Venezuela	Venezuela		
+brazil-centro-oeste	BR	200	https://download.geofabrik.de/south-america/brazil/centro-oeste-latest.osm.pbf	Brasilien Mittelwest	Brazil Central-West		
+brazil-nordeste	BR	426	https://download.geofabrik.de/south-america/brazil/nordeste-latest.osm.pbf	Brasilien Nordost	Brazil Northeast		
+brazil-norte	BR	155	https://download.geofabrik.de/south-america/brazil/norte-latest.osm.pbf	Brasilien Nord	Brazil North		
+brazil-sudeste	BR	825	https://download.geofabrik.de/south-america/brazil/sudeste-latest.osm.pbf	Brasilien Südost	Brazil Southeast		
+brazil-sul	BR	414	https://download.geofabrik.de/south-america/brazil/sul-latest.osm.pbf	Brasilien Süd	Brazil South		
+japan-chubu	JP	500	https://download.geofabrik.de/asia/japan/chubu-latest.osm.pbf	Chūbu	Chūbu		
+japan-chugoku	JP	229	https://download.geofabrik.de/asia/japan/chugoku-latest.osm.pbf	Chūgoku	Chūgoku		
+japan-hokkaido	JP	181	https://download.geofabrik.de/asia/japan/hokkaido-latest.osm.pbf	Hokkaidō	Hokkaido		
+japan-kansai	JP	341	https://download.geofabrik.de/asia/japan/kansai-latest.osm.pbf	Kansai	Kansai		
+japan-kanto	JP	506	https://download.geofabrik.de/asia/japan/kanto-latest.osm.pbf	Kantō (Tokio)	Kantō (Tokyo)		
+japan-kyushu	JP	305	https://download.geofabrik.de/asia/japan/kyushu-latest.osm.pbf	Kyūshū	Kyushu		
+japan-shikoku	JP	89	https://download.geofabrik.de/asia/japan/shikoku-latest.osm.pbf	Shikoku	Shikoku		
+japan-tohoku	JP	300	https://download.geofabrik.de/asia/japan/tohoku-latest.osm.pbf	Tōhoku	Tōhoku		
+india-central-zone	IN	337	https://download.geofabrik.de/asia/india/central-zone-latest.osm.pbf	Indien Mitte	India Central		
+india-eastern-zone	IN	237	https://download.geofabrik.de/asia/india/eastern-zone-latest.osm.pbf	Indien Ost	India East		
+india-north-eastern-zone	IN	105	https://download.geofabrik.de/asia/india/north-eastern-zone-latest.osm.pbf	Indien Nordost	India Northeast		
+india-northern-zone	IN	215	https://download.geofabrik.de/asia/india/northern-zone-latest.osm.pbf	Indien Nord	India North		
+india-southern-zone	IN	535	https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf	Indien Süd	India South		
+india-western-zone	IN	213	https://download.geofabrik.de/asia/india/western-zone-latest.osm.pbf	Indien West	India West		
+china	CN	1500	https://download.geofabrik.de/asia/china-latest.osm.pbf	China	China		
+hong-kong	HK	36	https://download.geofabrik.de/asia/china/hong-kong-latest.osm.pbf	Hongkong	Hong Kong		
+indonesia-java	ID	859	https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf	Java	Java		
+cambodia	KH	40	https://download.geofabrik.de/asia/cambodia-latest.osm.pbf	Kambodscha	Cambodia		
+israel-and-palestine	IL	117	https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf	Israel und Palästina	Israel and Palestine		
+pakistan	PK	151	https://download.geofabrik.de/asia/pakistan-latest.osm.pbf	Pakistan	Pakistan		
+south-korea	KR	280	https://download.geofabrik.de/asia/south-korea-latest.osm.pbf	Südkorea	South Korea		
+sri-lanka	LK	138	https://download.geofabrik.de/asia/sri-lanka-latest.osm.pbf	Sri Lanka	Sri Lanka		
+taiwan	TW	315	https://download.geofabrik.de/asia/taiwan-latest.osm.pbf	Taiwan	Taiwan		
+thailand	TH	316	https://download.geofabrik.de/asia/thailand-latest.osm.pbf	Thailand	Thailand		
+malaysia	MY	243	https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf	Malaysia	Malaysia		
+singapore	SG	243	https://download.geofabrik.de/asia/malaysia-singapore-brunei-latest.osm.pbf	Singapur	Singapore	1.15,103.59,1.48,104.10	
+united-arab-emirates	AE	247	https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf	Vereinigte Arabische Emirate	United Arab Emirates	22.60,51.50,26.10,56.40	
+oman	OM	247	https://download.geofabrik.de/asia/gcc-states-latest.osm.pbf	Oman	Oman	16.60,52.00,24.30,59.90	
+algeria	DZ	289	https://download.geofabrik.de/africa/algeria-latest.osm.pbf	Algerien	Algeria		
+cameroon	CM	214	https://download.geofabrik.de/africa/cameroon-latest.osm.pbf	Kamerun	Cameroon		
+egypt	EG	171	https://download.geofabrik.de/africa/egypt-latest.osm.pbf	Ägypten	Egypt		
+ethiopia	ET	134	https://download.geofabrik.de/africa/ethiopia-latest.osm.pbf	Äthiopien	Ethiopia		
+ghana	GH	112	https://download.geofabrik.de/africa/ghana-latest.osm.pbf	Ghana	Ghana		
+ivory-coast	CI	82	https://download.geofabrik.de/africa/ivory-coast-latest.osm.pbf	Elfenbeinküste	Ivory Coast		
+kenya	KE	336	https://download.geofabrik.de/africa/kenya-latest.osm.pbf	Kenia	Kenya		
+mali	ML	166	https://download.geofabrik.de/africa/mali-latest.osm.pbf	Mali	Mali		
+morocco	MA	234	https://download.geofabrik.de/africa/morocco-latest.osm.pbf	Marokko	Morocco		
+nigeria	NG	687	https://download.geofabrik.de/africa/nigeria-latest.osm.pbf	Nigeria	Nigeria		
+south-africa	ZA	406	https://download.geofabrik.de/africa/south-africa-latest.osm.pbf	Südafrika	South Africa		
+tunisia	TN	81	https://download.geofabrik.de/africa/tunisia-latest.osm.pbf	Tunesien	Tunisia		
+australia	AU	936	https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf	Australien	Australia		
+new-zealand	NZ	389	https://download.geofabrik.de/australia-oceania/new-zealand-latest.osm.pbf	Neuseeland	New Zealand		

@@ -26,7 +26,12 @@ data class BoardingEstimate(
 )
 
 /** An estimate, or why there is none, for the log. */
-data class BoardingDecision(val estimate: BoardingEstimate?, val reason: String)
+data class BoardingDecision(
+    val estimate: BoardingEstimate?,
+    val reason: String,
+    /** True where the train's place on the platform is known but not which end it leans to (r40board): no coarser estimate either. */
+    val unclear: Boolean = false,
+)
 
 /** Pure geometry for [BoardingEstimate], with no Android in it. Positions are latitude and longitude. */
 object BoardingGeometry {
@@ -195,10 +200,18 @@ object BoardingGeometry {
         // The middle of the train lies half a train behind the front end of the platform.
         val along = alongPlatform - (length / 2.0 - train / 2.0)
         val limit = minOf(threshold(product), train / 3.0)
-        val part = when {
-            along > limit -> 2
-            along < -limit -> 0
-            else -> 1
+        val part = trainPart(along, limit)
+        // A regional train is as long as one railcar or as half the platform (r40board): only
+        // where a short and a long train both give this part is the end it leans to clear.
+        if (product in VARIABLE_LENGTH) {
+            val parts = VARIABLE_LENGTHS.map { meters ->
+                val other = minOf(meters, length)
+                trainPart(alongPlatform - (length / 2.0 - other / 2.0), minOf(threshold(product), other / 3.0))
+            }
+            if (parts.any { it != part }) {
+                val tried = VARIABLE_LENGTHS.joinToString("/") { it.toInt().toString() }
+                return BoardingDecision(null, "length unknown: part $part, by $tried m ${parts.joinToString("/")}", unclear = true)
+            }
         }
         val estimate = BoardingEstimate(part, along, across, bearing(previous, middle), limit)
         return BoardingDecision(
@@ -207,10 +220,38 @@ object BoardingGeometry {
         )
     }
 
+    /** The third of the train (0 rear, 1 middle, 2 front) a point [along] from its middle lies in, with [limit] to an end. */
+    private fun trainPart(along: Double, limit: Double): Int = when {
+        along > limit -> 2
+        along < -limit -> 0
+        else -> 1
+    }
+
+    /** Trains whose length the app does not know: from one railcar to a long double-deck train. */
+    val VARIABLE_LENGTH = setOf("regional", "express")
+
+    /** The lengths (metres) a [VARIABLE_LENGTH] train is tried with, besides [trainLength]: a railcar and a long train. */
+    val VARIABLE_LENGTHS = listOf(60.0, 220.0)
+
     /** A position [north] and [east] metres from [from]; for tests with made-up coordinates. */
     fun moved(from: Pair<Double, Double>, north: Double, east: Double): Pair<Double, Double> {
         val lat = from.first + Math.toDegrees(north / EARTH)
         val lon = from.second + Math.toDegrees(east / (EARTH * cos(Math.toRadians(from.first))))
         return lat to lon
     }
+}
+
+/**
+ * Where the ride [next] leaves from, for the estimate by the points of the stations (see
+ * [BoardingGeometry.estimate]): for a bus or tram its own stop position where it is known
+ * ([Leg.boardingSpot]), which the source often gives only as the point of the whole station;
+ * else the source's position of its stop, of the first of [nextStops], or the start of its way.
+ */
+fun departurePointOf(next: Leg, nextStops: List<Stopover> = next.stopovers): Pair<Double, Double>? {
+    val road = when (modeFamily(next.product)) {
+        ModeFamily.Bus, ModeFamily.Tram -> true
+        else -> false
+    }
+    return (if (road) next.boardingSpot?.position else null)
+        ?: next.fromPlace?.position ?: nextStops.firstOrNull()?.place?.position ?: next.path.firstOrNull()
 }

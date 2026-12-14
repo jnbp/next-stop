@@ -10,9 +10,9 @@ import io.github.jnbp.nextstop.data.searchTokens
  */
 class DisruptionSearchEntry(val item: Disruption) {
     val lines: Set<String> = buildSet {
-        item.lines.forEach { add(compactLine(it)) }
-        item.carriers.forEach { add(compactLine(it.line)) }
-        item.about.forEach { add(compactLine(it.line)) }
+        item.lines.forEach { add(searchLineKey(it)) }
+        item.carriers.forEach { add(searchLineKey(it.line)) }
+        item.about.forEach { add(searchLineKey(it.line)) }
     }.filterTo(HashSet()) { it.isNotEmpty() }
 
     val words: Set<String> = buildSet {
@@ -47,4 +47,6 @@ private fun DisruptionSearchEntry.has(token: String): Boolean =
     }
 
 /** A line name as one lower-case word without spaces or signs: "RE 1" → "re1", "M10" → "m10". */
-internal fun compactLine(line: String): String = searchTokens(line).joinToString("")
+// Not "compactLine": that name is the badge form of a line (LineNames.kt), and a call with a
+// non-null String picked this one over it.
+private fun searchLineKey(line: String): String = searchTokens(line).joinToString("")

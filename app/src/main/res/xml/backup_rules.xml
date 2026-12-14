@@ -12,4 +12,6 @@
     <exclude domain="sharedpref" path="lift_keys.xml" />
     <!-- Which widget previews were published to this device's launcher (Widgets.publishOnce). -->
     <exclude domain="sharedpref" path="next-stop-widgets.xml" />
+    <!-- rv145: when the update check last asked and what it found (UpdatePrefs.CACHE_NAME): this install's own. -->
+    <exclude domain="sharedpref" path="update-check.xml" />
 </full-backup-content>

@@ -92,6 +92,8 @@ class SourceHealth(
     fun reset() {
         states.clear()
         _answered.value = null
+        // rv138: the app's breaker of the provider families too (a changed setting, a retry asked for by hand).
+        if (this === shared) ProviderBreaker.shared.reset()
     }
 
     companion object {
@@ -150,6 +152,12 @@ class SourceChain(
                     throw e
                 }
                 DiagLog.w(LOG_TAG) { "${family.key}: ${backend.key} failed after ${millisSince(started)} ms: HTTP ${e.code}" }
+                tried.add(backend)
+                health.failed(backend)
+                lastError = e
+            } catch (e: VbbApiException) {
+                // The status and the code of the VBB API (API_AUTH, SVC_LOC, …); its text may name places.
+                DiagLog.w(LOG_TAG) { "${family.key}: ${backend.key} failed after ${millisSince(started)} ms: HTTP ${e.status} ${e.errorCode ?: ""}" }
                 tried.add(backend)
                 health.failed(backend)
                 lastError = e

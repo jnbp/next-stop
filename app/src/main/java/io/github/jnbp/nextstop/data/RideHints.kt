@@ -89,3 +89,69 @@ fun bikeRemarkText(hints: List<Pair<String?, String?>>): String? {
 fun vbbNoteHints(notes: List<Triple<String?, String?, String?>>): List<Pair<String?, String?>> =
     notes.filter { (type, _, _) -> type.isNullOrBlank() || type.trim().equals("A", ignoreCase = true) }
         .map { (_, key, text) -> key to text }
+
+/**
+ * True while a hint where to board [arriving] for a short change to [next] is still true:
+ * the change can be made by the live times, with [walkMinutes] on foot between the two (as
+ * [ChangeTime.possible] says it), and the connection is not cancelled. Once the app itself
+ * rates the change "zu spät", "kurzer Weg zur S2" promises a train that is gone: the hint goes.
+ */
+fun boardingHintHolds(arriving: Leg, next: Leg, walkMinutes: Long = 0): Boolean =
+    !next.cancelled && changeGapMinutes(arriving, next) >= walkMinutes.coerceAtLeast(0)
+
+/**
+ * A change that looked missed is still given its hint for this long after it was first seen so
+ * (see [boardingHintShown]): one poll of live data with a delay that is gone at the next one
+ * (every 30 s in a trip) does not take the hint away and bring it back; a change still missed
+ * at the next poll loses it within 45 to 60 s.
+ */
+const val BOARDING_HINT_GRACE_MILLIS = 45_000L
+
+/**
+ * The changes seen while their boarding hint held, and since when one has looked missed (see
+ * [boardingHintShown]); the last [MAX_KEPT] of each, while the app runs. Thread-safe: the
+ * screens, the notification and the watch ask from different threads.
+ */
+object BoardingHintGrace {
+    private const val MAX_KEPT = 32
+    private val heldAt = object : LinkedHashMap<String, Long>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > MAX_KEPT
+    }
+    private val missedSince = object : LinkedHashMap<String, Long>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean = size > MAX_KEPT
+    }
+
+    /**
+     * Whether the hint of the change [key] is shown at [nowMillis], where its change can be
+     * made by the live times ([holds]) or not: always while it can; where it cannot, only where
+     * it could before and for less than [BOARDING_HINT_GRACE_MILLIS] since it first could not.
+     */
+    fun shown(key: String, holds: Boolean, nowMillis: Long): Boolean = synchronized(this) {
+        if (holds) {
+            missedSince.remove(key)
+            heldAt[key] = nowMillis
+            return true
+        }
+        if (!heldAt.containsKey(key)) return false
+        val since = missedSince.getOrPut(key) { nowMillis }
+        nowMillis - since < BOARDING_HINT_GRACE_MILLIS
+    }
+
+    /** Forgets everything (for tests). */
+    fun clear() = synchronized(this) {
+        heldAt.clear()
+        missedSince.clear()
+    }
+}
+
+/**
+ * True where the hint where to board [arriving] for the change to [next] is shown: while
+ * [boardingHintHolds], and for a short grace after a change that held looks missed (see
+ * [BoardingHintGrace]); never for a cancelled connection.
+ */
+fun boardingHintShown(arriving: Leg, next: Leg, walkMinutes: Long = 0, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    if (next.cancelled) return false
+    // With the walk: a place that asks with another walk (the short hint asks with none) keeps its own state.
+    val key = "${arriving.tripId ?: arriving.line}|${arriving.plannedArrival}|${next.tripId ?: next.line}|${next.plannedDeparture}|$walkMinutes"
+    return BoardingHintGrace.shown(key, boardingHintHolds(arriving, next, walkMinutes), nowMillis)
+}

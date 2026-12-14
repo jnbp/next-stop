@@ -57,9 +57,8 @@ internal class VehicleLook(
         return made
     }
 
-    // The offsets of text and live dot for a badge right on its point (the usual case), made once.
+    // The offset of the text for a badge right on its point (the usual case), made once.
     private var restText: JsonArray? = null
-    private var restPulse: JsonArray? = null
 
     /** The offset of the text for a badge moved by ([dx], [dy]) dp; shared where it is not moved. */
     fun textOffset(dx: Float, dy: Float, textSp: Float): JsonArray {
@@ -72,13 +71,19 @@ internal class VehicleLook(
         return made
     }
 
-    /** The offset of the pulse of the live dot for a badge moved by ([dx], [dy]) dp; shared where it is not moved. */
+    // rv146: the offset of the pulse of the live dot for a badge right on its point, made once.
+    private var restPulse: JsonArray? = null
+
+    /**
+     * rv146: the "poff" of a live badge moved by ([dx], [dy]) dp (see pulseOffsetAtScale), from the
+     * measured width of its label; shared where it is not moved.
+     */
     fun pulseOffset(dx: Float, dy: Float): JsonArray {
         if (dx == 0f && dy == 0f) restPulse?.let { return it }
-        val corner = liveDotOffset(label.length)
+        val at = pulseOffsetAtScale(label, dx, dy)
         val made = JsonArray().apply {
-            add(dx + corner[0])
-            add(dy + corner[1])
+            add(at[0])
+            add(at[1])
         }
         if (dx == 0f && dy == 0f) restPulse = made
         return made

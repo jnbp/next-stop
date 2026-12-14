@@ -1,5 +1,9 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.tripIdAt
+import io.github.jnbp.nextstop.data.withRunStops
+import io.github.jnbp.nextstop.data.withLeadWalkOnTime
+import io.github.jnbp.nextstop.data.ridesToRefresh
 import io.github.jnbp.nextstop.data.withKnownNames
 import io.github.jnbp.nextstop.data.keptKinds
 import io.github.jnbp.nextstop.data.ReturnProbe
@@ -21,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,10 +35,14 @@ import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.ownServerUrl
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.ChangePositions
+import io.github.jnbp.nextstop.data.OsmStations
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.RoutingSource
 import io.github.jnbp.nextstop.data.TransitousSource
+import io.github.jnbp.nextstop.data.TripProgressPin
 import io.github.jnbp.nextstop.data.TripStats
+import io.github.jnbp.nextstop.data.awaitChange
+import io.github.jnbp.nextstop.data.tripMarkPinKey
 import io.github.jnbp.nextstop.data.refreshed
 import io.github.jnbp.nextstop.data.tripMarkKey
 import io.github.jnbp.nextstop.data.tripRefreshMillis
@@ -84,6 +93,7 @@ fun endFollowedTrip(context: Context) {
     TripState.everyMinute.value = false
     TripState.shortcutAlert.value = false
     TripState.journey.value = null
+    ReplacementRuns.clear()
 }
 
 /**
@@ -153,7 +163,29 @@ internal suspend fun RoutingSource.followedFresh(known: Journey, probe: ReturnPr
         }
         probe.failed(now)
     }
-    return refreshed(known, stopovers = true, polylines = true)?.let { withKnownNames(it, known) }
+    val fresh = refreshed(known, stopovers = true, polylines = true)
+    // rv71: rides that came back without fresh data (taken in on the way, a part without a
+    // handle or that did not load) are loaded by their own run (see RideRefresh.kt).
+    val base = fresh ?: known
+    val stale = ridesToRefresh(known, base, java.time.OffsetDateTime.now())
+    var result = base
+    for (index in stale) {
+        val leg = result.legs[index]
+        val run = leg.tripIdAt(java.time.OffsetDateTime.now()) ?: leg.tripId ?: continue
+        val stops = try {
+            tripStopovers(run)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            continue
+        }
+        val live = leg.withRunStops(stops)
+        if (live !== leg) result = result.copy(legs = result.legs.toMutableList().also { it[index] = live })
+    }
+    if (fresh == null && result === known) return null
+    // A first ride with new live times moves the walk before it (see withLeadWalkOnTime).
+    // rv104: notices known for a ride that the fresh answer leaves out stay (see withKnownNotices).
+    return io.github.jnbp.nextstop.data.withKnownNotices(withKnownNames(result.withLeadWalkOnTime(), known), known)
 }
 
 private const val TRIP_SOURCE_LOG_TAG = "Sources"
@@ -227,6 +259,10 @@ class TripService : Service() {
             // A planned trip's reminder for the journey now followed goes (#172).
             scope.launch(Dispatchers.IO) { PlannedTripAlarms.sweepNotices(this@TripService) }
             scope.launch { keepShown() }
+            // Where no record of the dataset knows where to board, the hint is estimated from the
+            // stations of OpenStreetMap, as on the trip page (see CarriageHint); read beside, so
+            // the notification does not wait for it, and taken at the next refresh of the trip.
+            scope.launch { OsmStations.load(this@TripService) }
             scope.launch { PhoneBridge.mirrorTrip(this@TripService) }
             scope.launch { AlightReminders.follow(this@TripService) }
             scope.launch { WakeAlarm.follow(this@TripService) }
@@ -239,12 +275,21 @@ class TripService : Service() {
             }
             // The mark of the trip, so an update of the app does not end it (#117): written
             // only when another trip is followed, not with every refresh of the live times.
+            // rv96: and when the traveller says where they are ("Wo bin ich?"), so it survives as well.
             scope.launch(Dispatchers.IO) {
                 var written: String? = null
-                TripState.journey.collect { journey ->
-                    val key = tripMarkKey(journey)
-                    if (journey != null && key != written) {
-                        TripMark.write(this@TripService, journey)
+                combine(TripState.journey, TripProgressPin.pin) { journey, pin -> journey to pin }.collect { (journey, pin) ->
+                    val key = tripMarkKey(journey) + "|" + tripMarkPinKey(pin)
+                    // rv116: a simulated trip is never kept: it does not come back after an update. The
+                    // mark of a real trip it took the place of goes too (that trip was ended), so an update
+                    // or the end of the process during the simulation brings neither back.
+                    if (journey != null && io.github.jnbp.nextstop.data.simulatedJourney(journey)) {
+                        if (written != null) {
+                            TripMark.clear(this@TripService)
+                            written = null
+                        }
+                    } else if (journey != null && key != written) {
+                        TripMark.write(this@TripService, journey, pin)
                         written = key
                     }
                 }
@@ -339,13 +384,24 @@ class TripService : Service() {
                 try {
                     // After a switch on the way each half is loaded by its own handle.
                     val fresh = source.followedFresh(known, probe)
-                    if (fresh != null && TripState.journey.compareAndSet(known, followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()))) {
-                        LiveFreshness.mark(LiveSource.Trip)
+                    if (fresh != null && TripState.journey.compareAndSet(known, ReplacementRuns.applied(followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()), known))) {
+                        LiveFreshness.mark(LiveSource.Trip, io.github.jnbp.nextstop.data.journeysCarryRealtime(listOf(fresh)))
                     }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     // Keep the last known times and try again.
+                }
+                // The ride to board is cancelled: the run that stands in for it on the board of its
+                // stop, if there is one, before anything is said about ways on.
+                TripState.journey.value?.let { followed ->
+                    try {
+                        ReplacementRuns.check(source, followed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Next round again.
+                    }
                 }
                 // The change ahead broke by a delay: the ways on, once per change, for the
                 // notification and the watch's card, also with the app off the screen (#98).
@@ -358,10 +414,33 @@ class TripService : Service() {
                         // Next round again.
                     }
                 }
+                // rr144 review: Plan B of the change ahead for the watch while the app is not in front
+                // (searched once per change, only with a watch with Next Stop; see PlanBInBackground).
+                TripState.journey.value?.let { followed ->
+                    try {
+                        io.github.jnbp.nextstop.ui.companion.PlanBInBackground.check(applicationContext, followed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Next round again.
+                    }
+                }
+                // r65: with "Anschluss automatisch nach GPS-Ankunft prüfen", the ways on from the
+                // GPS arrival at the change, once (GpsReplanCheck); only here, in the live trip.
+                TripState.journey.value?.let { followed ->
+                    try {
+                        GpsReplanCheck.check(applicationContext, followed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Next round again.
+                    }
+                }
                 // Sooner when the user asks for fresh times (a tap on the age of the data).
                 // In the last minutes before a departure every 20 s (see tripRefreshMillis): the board moves then.
                 val next = TripState.journey.value?.let { tripRefreshMillis(it, OffsetDateTime.now(), REFRESH_MILLIS) } ?: REFRESH_MILLIS
-                LiveFreshness.awaitRefresh(LiveSource.Trip, next)
+                // "Jede Minute zählt": twice as often while the trip runs, at most every 15 s.
+                LiveFreshness.awaitRefresh(LiveSource.Trip, everyMinuteRefreshMillis(next, TripState.everyMinute.value))
             }
         }
     }
@@ -394,7 +473,8 @@ class TripService : Service() {
                 postTripNotification(this, tripNotification(this, journey, now))
                 // The trip and automatic widgets follow every change of the next step.
                 WidgetUpdates.tripChanged(this)
-                delay(NOTE_MILLIS)
+                // rv96: at once when the traveller says where they are ("Wo bin ich?"), not at the next round.
+                awaitChange(TripProgressPin.pin, NOTE_MILLIS)
             }
         }
     }

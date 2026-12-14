@@ -14,6 +14,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <!-- The wake-up alarm of long rides rings over the lock screen like an alarm clock. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- The wake-up alarm vibrates and rings by itself, and keeps the device awake while it does. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Exact times for the wake-up alarm and the start of a planned trip, where the user allows
          them (denied by default from Android 14 on; without it the alarms may come a little late). -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -22,6 +25,12 @@
     <!-- Lets the notification of a trip be shown as a Live Update from Android 16 on. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- Whether the network is metered: the large realtime feed (gtfs.de) only on Wi-Fi. A normal permission. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- A station pack download that started while the app was on screen may finish after the
+         app leaves the screen, as a user-initiated data transfer job with its notification
+         (Android 14 and newer; see ui/PackTransferJob.kt). A normal permission. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
 
     <application
         android:name=".NextStopApp"
@@ -31,13 +40,16 @@
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.NextStop">
         <activity
             android:name=".MainActivity"
+            android:documentLaunchMode="never"
             android:exported="true"
             android:label="@string/app_name"
+            android:launchMode="singleTask"
             android:theme="@style/Theme.NextStop.Main"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -49,6 +61,23 @@
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
+            <!-- rv129share: one page in one task (singleTask, never a document of its own): a
+                 notification, a widget, a shortcut or another app finds the page already open and
+                 hands it what it brings (onNewIntent); there is only ever one card of the app in
+                 the recent apps. Other apps come in through ShareReceiverActivity below. -->
+        </activity>
+        <!-- rv129share: the entry of other apps (shares, links, "navigate here", calendar entries):
+             shows nothing, is in no task's history and not in the recent apps; it hands what
+             came on to MainActivity in the app's own task, brought to the front (see
+             ShareReceiverActivity). The filters sat on MainActivity before. -->
+        <activity
+            android:name=".ShareReceiverActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
             <!-- Links of the app (see AppLinks): nextstop://open from the watch ("Open Next Stop on the
                  phone", RemoteActivityHelper allows only VIEW + BROWSABLE), /route from web/route and
                  the launcher shortcuts, /departures from the shortcuts and stops on the home screen. -->
@@ -63,8 +92,9 @@
                     android:scheme="nextstop" />
             </intent-filter>
             <!-- A place shared by another app (a maps app, a message): the destination of a new
-                 search, to confirm (see AppLinks.sharedPlace). -->
-            <intent-filter>
+                 search, to confirm (see AppLinks.sharedPlace). rv136: the share sheet names it
+                 "Importieren" (short, so it is never cut off; the system shows the app's name with it). -->
+            <intent-filter android:label="@string/share_import_label">
                 <action android:name="android.intent.action.SEND" />
 
                 <category android:name="android.intent.category.DEFAULT" />
@@ -116,6 +146,40 @@
                 <data android:pathPrefix="/maps" />
             </intent-filter>
         </activity>
+        <!-- rv119: a trip shared by another app, as "Importieren" in the share sheet (rv136, before "Reise übernehmen"): a
+             calendar entry (.ics) or a ticket (PDF), one or several (see ui/TripImportFlow.kt);
+             "Open with" for calendar entries only (as a viewer of every PDF the app would stand in
+             the way of the real one). A shared text goes to the filter of ShareReceiverActivity
+             above: it is a trip where it reads as one, else a place. rv129share: through the
+             entry of other apps too, so the import opens in the app's own task. -->
+        <activity-alias
+            android:name=".TripImport"
+            android:exported="true"
+            android:label="@string/share_import_label"
+            android:targetActivity=".ShareReceiverActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+            <!-- rv136 review: "Open with" keeps the app's name; only the share target reads "Importieren". -->
+            <intent-filter android:label="@string/app_name">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:scheme="content" />
+                <data android:mimeType="text/calendar" />
+                <data android:mimeType="text/x-vcalendar" />
+                <data android:mimeType="application/ics" />
+            </intent-filter>
+        </activity-alias>
         <!-- Keeps a followed trip current with the screen off and shows its next step: its special
              use. With "Standort im Begleiter nutzen" it also follows the position of the device
              while it runs (type location, only then), to tell the next stop and when to get off. -->
@@ -127,6 +191,11 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Live trip companion: refreshes the public transport journey the user started and shows its next step in an ongoing notification until the trip ends." />
         </service>
+        <!-- Keeps a station pack download that started on screen going until it ends (ui/PackTransferJob.kt). -->
+        <service
+            android:name=".ui.PackTransferJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
         <!-- The buttons Take it / Ignore of the notification of a faster connection. -->
         <receiver
             android:name=".ui.FasterReceiver"
@@ -164,12 +233,40 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- rv116: the simulated live trip of the developer options from adb, for the UI walkthroughs
+             (see ui/TripSimulationDriver.kt). Only the shell and the system hold DUMP; the receiver
+             also needs a debug build or the developer options unlocked; the trip runs only in front. -->
+        <receiver
+            android:name=".ui.TripSimulationReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="io.github.jnbp.nextstop.debug.SIMULATE_TRIP" />
+                <action android:name="io.github.jnbp.nextstop.debug.SIMULATE_TRIP_STOP" />
+            </intent-filter>
+        </receiver>
         <!-- The alarm of the next reminder to get off during a followed trip. -->
         <receiver
             android:name=".ui.AlightReceiver"
             android:exported="false" />
+        <!-- rv149: "Ausblenden" in a notification of the disruption watch (see ui/DisruptionHide.kt). -->
+        <receiver
+            android:name=".ui.DisruptionHideReceiver"
+            android:exported="false" />
         <!-- Home screen widgets (Jetpack Glance). Each has its own receiver and picture in the
              picker; one activity sets them all up. -->
+        <!-- The automatic widget first: the main one, first in the widget picker where it keeps the order of the app. -->
+        <receiver
+            android:name=".widget.AutoWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_auto_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_auto_info" />
+        </receiver>
         <receiver
             android:name=".widget.DeparturesWidgetReceiver"
             android:exported="true"
@@ -225,17 +322,6 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_appointment_info" />
         </receiver>
-        <receiver
-            android:name=".widget.AutoWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_auto_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/widget_auto_info" />
-        </receiver>
         <activity
             android:name=".widget.WidgetConfigActivity"
             android:exported="true"
@@ -262,6 +348,14 @@
                 <data
                     android:host="*"
                     android:pathPrefix="/nextstop/watch-settings-w"
+                    android:scheme="wear" />
+            </intent-filter>
+            <!-- The places picked on the watch, for the history of picked places (PhoneBridge.PATH_RECENT_WATCH, r39whint). -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/nextstop/recent-w"
                     android:scheme="wear" />
             </intent-filter>
         </service>

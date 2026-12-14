@@ -81,4 +81,75 @@ class RideHintsTest {
         assertEquals(setOf(RideFeature.BikeCarriage), rideFeatures(vbbNoteHints(listOf(Triple(null, "FK", null)))))
         assertEquals(emptyList<Pair<String?, String?>>(), vbbNoteHints(listOf(Triple("M", "FB", "Fahrrad"))))
     }
+
+    // ---- the boarding hint only while its change can still be made ----
+
+    private val noon: java.time.OffsetDateTime = java.time.OffsetDateTime.parse("2026-12-01T12:00:00+01:00")
+
+    private fun rideAt(line: String, departure: java.time.OffsetDateTime, arrival: java.time.OffsetDateTime, cancelled: Boolean = false) = Leg(
+        line = line, product = "suburban", walking = false, from = "A", to = "B", departure = departure, plannedDeparture = departure,
+        arrival = arrival, plannedArrival = arrival, departurePlatform = null, arrivalPlatform = null, direction = null, cancelled = cancelled,
+    )
+
+    @Test
+    fun theHintStaysWhileTheChangeCanBeMade() {
+        val arriving = rideAt("S1", noon, noon.plusMinutes(10))
+        org.junit.Assert.assertTrue(boardingHintHolds(arriving, rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30))))
+        // Arriving in the minute it leaves is still rated as a change, not as "zu spät".
+        org.junit.Assert.assertTrue(boardingHintHolds(arriving, rideAt("S2", noon.plusMinutes(10), noon.plusMinutes(30))))
+        org.junit.Assert.assertTrue(boardingHintHolds(arriving, rideAt("S2", noon.plusMinutes(13), noon.plusMinutes(30)), walkMinutes = 3))
+    }
+
+    @Test
+    fun theHintGoesOnceTheChangeIsMissedByTheLiveTimes() {
+        // The S1 is 9 minutes late by now: the S2 leaves before it arrives ("zu spät").
+        val late = rideAt("S1", noon.plusMinutes(9), noon.plusMinutes(19))
+        val next = rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30))
+        org.junit.Assert.assertFalse(boardingHintHolds(late, next))
+        // Before the walk to it is done: too late as well, as ChangeTime.possible says.
+        val arriving = rideAt("S1", noon, noon.plusMinutes(10))
+        org.junit.Assert.assertFalse(boardingHintHolds(arriving, rideAt("S2", noon.plusMinutes(12), noon.plusMinutes(30)), walkMinutes = 3))
+        assertEquals(changeTime(arriving, next, 3).possible, boardingHintHolds(arriving, next, 3))
+        // A cancelled connection is no reason to board anywhere either.
+        org.junit.Assert.assertFalse(boardingHintHolds(arriving, rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30), cancelled = true)))
+    }
+
+    @Test
+    fun oneLatePollDoesNotTakeTheHintAwayButTwoDo() {
+        BoardingHintGrace.clear()
+        val next = rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30))
+        val onTime = rideAt("S1", noon, noon.plusMinutes(10))
+        // The same ride by later live times (its timetable stays).
+        val late = onTime.copy(departure = noon.plusMinutes(9), arrival = noon.plusMinutes(19))
+        val t = 1_000_000L
+        org.junit.Assert.assertTrue(boardingHintShown(onTime, next, nowMillis = t))
+        // One poll 30 s later says the S1 is 9 minutes late, the next one says it is not: the hint stays.
+        org.junit.Assert.assertTrue(boardingHintShown(late, next, nowMillis = t + 30_000))
+        org.junit.Assert.assertTrue(boardingHintShown(late, next, nowMillis = t + 50_000))
+        org.junit.Assert.assertTrue(boardingHintShown(onTime, next, nowMillis = t + 60_000))
+        // Late on two polls in a row: gone, as the rating says "zu spät".
+        org.junit.Assert.assertTrue(boardingHintShown(late, next, nowMillis = t + 90_000))
+        org.junit.Assert.assertTrue(boardingHintShown(late, next, nowMillis = t + 120_000))
+        org.junit.Assert.assertFalse(boardingHintShown(late, next, nowMillis = t + 135_000))
+        org.junit.Assert.assertFalse(boardingHintShown(late, next, nowMillis = t + 150_000))
+        // Back in time: back.
+        org.junit.Assert.assertTrue(boardingHintShown(onTime, next, nowMillis = t + 180_000))
+        BoardingHintGrace.clear()
+    }
+
+    @Test
+    fun aChangeMissedFromTheStartOrCancelledGetsNoGrace() {
+        BoardingHintGrace.clear()
+        val next = rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30))
+        val onTime = rideAt("S1", noon, noon.plusMinutes(10))
+        val late = onTime.copy(departure = noon.plusMinutes(9), arrival = noon.plusMinutes(19))
+        org.junit.Assert.assertFalse(boardingHintShown(late, next, nowMillis = 5_000L))
+        org.junit.Assert.assertTrue(boardingHintShown(onTime, next, nowMillis = 10_000L))
+        val cancelled = rideAt("S2", noon.plusMinutes(14), noon.plusMinutes(30), cancelled = true)
+        org.junit.Assert.assertFalse(boardingHintShown(onTime, cancelled, nowMillis = 11_000L))
+        // Another walk is another question: the short hint (no walk) does not keep the one with a walk alive.
+        org.junit.Assert.assertTrue(boardingHintShown(onTime, rideAt("S2", noon.plusMinutes(12), noon.plusMinutes(30)), 0, nowMillis = 12_000L))
+        org.junit.Assert.assertFalse(boardingHintShown(onTime, rideAt("S2", noon.plusMinutes(12), noon.plusMinutes(30)), 3, nowMillis = 13_000L))
+        BoardingHintGrace.clear()
+    }
 }

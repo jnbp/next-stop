@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv120: eine zur Kenntnis genommene Meldung ("Ausblenden") zeigt kein Warnzeichen mehr. -->
+    <string name="rv120_notice_hide">Ausblenden</string>
+    <string name="rv120_notice_hidden">Ausgeblendet</string>
+    <string name="rv120_notice_show_again">Wieder anzeigen</string>
+    <plurals name="rv120_notices_hidden">
+        <item quantity="one">%1$d ausgeblendeter Hinweis</item>
+        <item quantity="other">%1$d ausgeblendete Hinweise</item>
+    </plurals>
+    <string name="rv120_notices_hidden_note">Eine ausgeblendete Meldung kommt wieder, sobald sie sich ändert.</string>
+    <!-- Auf der Seite einer Verbindung heißen sie "Hinweise" (wie "2 Hinweise" darüber), in "Störungen" "Meldungen". -->
+    <string name="rv120_notices_hidden_note_journey">Ein ausgeblendeter Hinweis kommt wieder, sobald er sich ändert.</string>
+    <string name="rv120_disruptions_hidden">Ausgeblendet · %1$d</string>
+</resources>

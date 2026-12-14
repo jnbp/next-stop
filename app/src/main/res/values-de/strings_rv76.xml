@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv76: Plan B under a change of the Live-Fahrt (one block for all ways on). -->
+    <plurals name="rv76_ways_here">
+        <item quantity="one">%d Weg ab hier</item>
+        <item quantity="other">%d Wege ab hier</item>
+    </plurals>
+    <string name="rv76_best">bester: %s</string>
+    <string name="rv76_goal_earlier">%d′ früher am Ziel</string>
+    <string name="rv76_goal_later">%d′ später am Ziel</string>
+    <string name="rv76_goal_same">gleich am Ziel</string>
+    <string name="rv76_earlier">%d′ früher</string>
+    <string name="rv76_later">%d′ später</string>
+    <string name="rv76_later_than_now">%d′ später als jetzt</string>
+    <string name="rv76_same">gleich</string>
+    <string name="rv76_now">jetzt</string>
+    <string name="rv76_current_plan">Aktueller Plan</string>
+    <string name="rv76_searching">sucht Wege …</string>
+    <string name="rv76_none">keine anderen Wege</string>
+    <string name="rv76_failed">Suche fehlgeschlagen – nochmal</string>
+    <string name="rv76_take">Nehmen</string>
+    <string name="rv76_take_line">%s nehmen</string>
+    <string name="rv76_preview">Vorschau</string>
+    <string name="rv76_all">Alle in der Verbindungsübersicht ›</string>
+    <string name="rv76_sheet_title">Plan B ab %s, jetzt</string>
+    <string name="rv76_exit">Früher aussteigen in %1$s · dann %2$s</string>
+    <string name="rv76_arrival_delta">an %1$s · %2$s</string>
+    <string name="rv76_open">Plan B aufklappen</string>
+    <string name="rv76_close">Plan B zuklappen</string>
+    <string name="rv76_option_spoken">%1$s, an %2$s, %3$s, %4$s</string>
+    <string name="rv76_bar_entry">Wege ab dem Umstieg</string>
+    <string name="rv76_bar_entry_text">Plan B: alle Wege ab dem nächsten Umstieg, auch früher aussteigen</string>
+</resources>

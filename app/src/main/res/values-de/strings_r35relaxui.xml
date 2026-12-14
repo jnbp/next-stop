@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="r35rx_title">Entspanntere Wege zeigen</string>
+    <string name="r35rx_before">bis</string>
+    <string name="r35rx_after">später als der schnellste Weg</string>
+    <string name="r35rx_all_text">ohne zeitliche Grenze</string>
+    <string name="r35rx_minutes">%1$d Min.</string>
+    <string name="r35rx_all">Alle</string>
+    <string name="r35rx_edit">Minuten eingeben</string>
+    <string name="r35rx_normal">Normal %1$s</string>
+    <string name="r35rx_plus">+%1$d Min.</string>
+    <string name="r35rx_hidden">ausgeblendet</string>
+    <string name="r35rx_off">Aus: alle entspannteren Wege sichtbar</string>
+    <string name="r35rx_explain">Entspanntere Verbindungen geben dir mehr Zeit beim Umsteigen. Sie erscheinen nur, wenn sie höchstens so viel später ankommen. Gibt es keine Verbindung in deinem Tempo, siehst du alle. Direktverbindungen bleiben immer.</string>
+</resources>

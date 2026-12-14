@@ -1,64 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The appointment widget in the picker: the next appointment and when to leave. -->
-<LinearLayout
-    xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@drawable/widget_preview_card"
-    android:orientation="vertical"
-    android:padding="12dp">
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="@string/widget_preview_appointment"
-        android:textColor="#171A21"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="14:00"
-        android:textColor="#454A57"
-        android:textSize="12sp"
-        android:textStyle="bold" />
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:maxLines="1"
-        android:ellipsize="end"
-        android:text="@string/widget_preview_leave"
-        android:textColor="#1B4FD8"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical">
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:ellipsize="end"
-            android:text="in 18′ · "
-            android:textColor="#454A57"
-            android:textSize="12sp" />
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="20dp"
-            android:minWidth="30dp"
-            android:gravity="center"
-            android:paddingHorizontal="6dp"
-            android:background="@drawable/widget_preview_pill"
-            android:backgroundTint="#013F75"
-            android:text="U8"
-            android:textColor="#FFFFFF"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+<!-- The appointment widget in the picker: the next appointment and when to leave for it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_c_card" android:orientation="vertical" android:padding="12dp">
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<TextView android:layout_width="0dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="@string/appointment_title" android:textColor="@color/r34w_ink" android:textSize="13sp" android:textStyle="bold" android:layout_weight="1" />
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="14:00" android:textColor="@color/r34w_muted" android:textSize="12sp" />
+</LinearLayout>
+<FrameLayout android:layout_width="0dp" android:layout_height="4dp" />
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="@string/widget_preview_appointment" android:textColor="@color/r34w_ink" android:textSize="16sp" android:textStyle="bold" />
+<FrameLayout android:layout_width="1dp" android:layout_height="0dp" android:layout_weight="1" />
+<LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:background="@drawable/widget_c_tile" android:gravity="center_horizontal" android:paddingHorizontal="12dp" android:paddingVertical="6dp">
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="@string/r34w_leave_at_label" android:textColor="@color/r34w_muted" android:textSize="10sp" />
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="13:22" android:textColor="@color/r34w_on_tile" android:textSize="20sp" android:textStyle="bold" />
+</LinearLayout>
+<LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:layout_marginStart="10dp">
+<LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+<TextView android:layout_width="wrap_content" android:layout_height="18dp" android:minWidth="28dp" android:gravity="center" android:paddingHorizontal="6dp" android:background="@drawable/widget_preview_pill" android:backgroundTint="#013F75" android:text="U8" android:textColor="#FFFFFF" android:textSize="11sp" android:textStyle="bold" />
+</LinearLayout>
+<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:text="in 18′" android:textColor="@color/r34w_muted" android:textSize="11sp" />
+</LinearLayout>
+</LinearLayout>
 </LinearLayout>

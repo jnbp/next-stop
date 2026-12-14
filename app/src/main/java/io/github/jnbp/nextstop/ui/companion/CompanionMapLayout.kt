@@ -1,5 +1,10 @@
 package io.github.jnbp.nextstop.ui.companion
 
+import io.github.jnbp.nextstop.data.transferComfort
+import io.github.jnbp.nextstop.ui.levelNameRes
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -26,7 +31,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
-import io.github.jnbp.nextstop.ui.pinRoom
 import io.github.jnbp.nextstop.ui.clock
 import io.github.jnbp.nextstop.ui.appendEstimatedTime
 import androidx.compose.ui.text.buildAnnotatedString
@@ -43,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
 import io.github.jnbp.nextstop.ui.Chevron
 import io.github.jnbp.nextstop.ui.FadeSwap
+import io.github.jnbp.nextstop.ui.estimateWhy
 import io.github.jnbp.nextstop.ui.GlassSurface
 import io.github.jnbp.nextstop.ui.Glyph
 import io.github.jnbp.nextstop.ui.GlyphIcon
@@ -63,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +101,7 @@ import kotlin.math.floor
  * The companion with the map ("Mit Karte"): the map fills the screen, on top only the compact
  * blue box ([hero]); the rest lies in a sheet at the bottom that starts put away, showing one
  * line about the ride ("U9 → Osloer Str. · 4 stops to go · then 66 10:02 · safe"), and pulled
- * up shows the same stops and next ride as the calm view, fully up it reaches the bar on top
+ * up shows the same stops and next ride as the calm view, fully up it stops under the blue box
  * (#128). The compass (once the map was turned) stands top right under the blue box (#113);
  * "centre on me" ([onRecentre]) floats at the bottom right above the sheet, drawn by the root
  * of the app for every map page (#165).
@@ -115,6 +121,9 @@ internal fun MapCompanion(
     walkDetour: io.github.jnbp.nextstop.ui.WalkDetour?,
 ) {
     var stage by rememberSaveable { mutableStateOf(SheetStage.Away) }
+    // The bar's "Anschluss verpasst" and its kin: the sheet comes up (fully from away) and the
+    // list glides to the choice they opened, below the status line (ChangeReveal.kt).
+    val reveal = remember { ChangeRevealAnchor() }
     val mapCover = LocalMapCover.current
     val density = LocalDensity.current
     val animate = rememberAnimationsOn()
@@ -122,7 +131,10 @@ internal fun MapCompanion(
     // them as before, its top stage reaches up to the bar on top (#128).
     var heroHeight by remember { mutableIntStateOf(0) }
     var chipsHeight by remember { mutableIntStateOf(0) }
-    val restTop = with(density) { (heroHeight + if (chipsHeight > 0) chipsHeight + CHIP_GAP.roundToPx() else 0).toDp() }
+    // r37: the blue box stays in view in every stage (the owner 21.11.): even fully up the sheet stops
+    // under it, so the stages below the top one only leave room for the chips besides.
+    val heroRoom = with(density) { if (heroHeight > 0) heroHeight.toDp() + CHIP_GAP else 0.dp }
+    val restTop = with(density) { (if (chipsHeight > 0) chipsHeight + CHIP_GAP.roundToPx() else 0).toDp() }
     // Settled at another height, the sheet leaves the map another room: the trip is framed into it (#137).
     val seenStage = remember { arrayOf(stage) }
     LaunchedEffect(stage) {
@@ -132,20 +144,29 @@ internal fun MapCompanion(
         CompanionLayout.coverChanged()
     }
     val full = stage == SheetStage.Full
-    // The pinned status line (#225): where the blue box and the top edge of the sheet are on the
-    // screen; the line shows once the sheet covers most of the box (see heroPinShown). Only the
-    // yes or no is read in composition, not every frame of the sheet's move.
+    // Where the blue box and the top edge of the sheet are on the screen (see heroClipBottom). The
+    // sheet never covers the box any more (r37), so no status line is pinned over the list in its place.
     var heroTop by remember { mutableFloatStateOf(0f) }
-    var heroBottom by remember { mutableFloatStateOf(0f) }
     var sheetTop by remember { mutableFloatStateOf(Float.MAX_VALUE) }
-    val pinBefore = remember { booleanArrayOf(false) }
-    val pinShown by remember {
-        derivedStateOf { heroPinShown(heroCovered(heroTop, heroBottom, sheetTop), pinBefore[0]).also { pinBefore[0] = it } }
-    }
     val listScroll = rememberScrollState()
-    // How high the status line over the list is right now (0 while it is not there), set while measuring.
-    val pinHeight = remember { mutableIntStateOf(0) }
-    val pinScope = rememberCoroutineScope()
+    // The list opens at the current step, at the top of the sheet's list (see CurrentStepScroll).
+    val stepAnchor = remember { CurrentStepAnchor() }
+    CurrentStepScroll(
+        scroll = listScroll,
+        anchor = stepAnchor,
+        currentKey = currentStepIndex(model.rows)?.let { model.rows[it].key },
+        topCover = { 0 },
+        gap = with(density) { 4.dp.roundToPx() },
+    )
+    ChangeRevealScroll(
+        scroll = listScroll,
+        anchor = reveal,
+        journeyId = model.journey.id,
+        here = CompanionLayout.showsMap,
+        bottomCover = 0,
+        gap = with(density) { REVEAL_GAP.roundToPx() },
+        onAsked = { if (stage == SheetStage.Away) stage = SheetStage.Full },
+    )
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -156,7 +177,7 @@ internal fun MapCompanion(
         Column(modifier = Modifier.fillMaxWidth().coversMapTop()) {
             Column(
                 modifier = Modifier
-                    // Hero corners (Joel 19.11.): drawn only above the sheet's top edge (read while drawing, no
+                    // Hero corners (the owner 19.11.): drawn only above the sheet's top edge (read while drawing, no
                     // recomposition), so nothing of the blue box shimmers through the sheet or
                     // peeks out beside its rounded top corners once it is pulled over the box.
                     .drawWithContent {
@@ -170,14 +191,10 @@ internal fun MapCompanion(
                         }
                     }
                     .onSizeChanged { heroHeight = it.height }
-                    .onGloballyPositioned {
-                        val top = it.positionInRoot().y
-                        heroTop = top
-                        heroBottom = top + it.size.height
-                    },
+                    .onGloballyPositioned { heroTop = it.positionInRoot().y },
             ) { hero() }
-            // Under the blue box: the chips at the start, the round buttons of the map in one
-            // column at the end (#113), always at the same place; under the sheet pulled up to
+            // Under the blue box: the chips and the round buttons of the map at the end (#113,
+            // rv71: all at the right edge), always at the same place; under the sheet pulled up to
             // the top they are not needed (#128).
             AnimatedVisibility(
                 visible = !full,
@@ -185,9 +202,13 @@ internal fun MapCompanion(
                 exit = if (animate) fadeOut(tween(CHIPS_FADE_MILLIS)) else ExitTransition.None,
             ) {
                 Row(modifier = Modifier.fillMaxWidth().padding(top = CHIP_GAP), verticalAlignment = Alignment.Top) {
+                    // rv71: every floating button of the map at the right edge, where the thumb
+                    // reaches it (the owner 8.12.): the chips right-aligned beside the compass.
+                    Spacer(modifier = Modifier.weight(1f))
                     Column(
-                        modifier = Modifier.weight(1f).onSizeChanged { chipsHeight = it.height },
+                        modifier = Modifier.onSizeChanged { chipsHeight = it.height },
                         verticalArrangement = Arrangement.spacedBy(CHIP_GAP),
+                        horizontalAlignment = Alignment.End,
                     ) {
                         // Before boarding the map frames the traveller and the stop; the vehicle far away only on
                         // a tap (#91). A second tap goes back to the traveller.
@@ -225,7 +246,8 @@ internal fun MapCompanion(
             // The round buttons stand in their own column under the blue box (see MapButtonColumn).
             onRecentre = null,
             modifier = sheetModifier.fillMaxSize(),
-            restTop = restTop + CHIP_GAP,
+            restTop = restTop,
+            topGap = heroRoom,
             // No grip line over the one line of the sheet: it is the handle itself, with a chevron (#79).
             header = { SheetSummary(model, away = stage == SheetStage.Away, modifier = Modifier.padding(start = 14.dp, end = 12.dp, top = 6.dp, bottom = 8.dp)) },
             onSheetTop = { y ->
@@ -233,57 +255,22 @@ internal fun MapCompanion(
                 if (mapCover != null) io.github.jnbp.nextstop.ui.MapEdges.report(mapCover, 1, y)
             },
             noGrip = true,
+            handleTag = io.github.jnbp.nextstop.ui.UiTags.TRIP_SHEET_HANDLE,
         ) {
-            // The list scrolls beneath the status line (#245): the line lies over its top, the list
-            // leaves room for it at rest and fades out beneath it once scrolled (see rememberPinFade).
-            val pinTop = with(density) { PIN_TOP_GAP.toPx() }
-            val pinFade = rememberPinFade(top = { pinTop }, bottom = { pinHeight.intValue.toFloat() }, scrolled = { listScroll.value })
+            // The list fades out beneath the sheet's header once scrolled (#245, the same curve as under
+            // the calm view's blue box), over a thin band at its top.
+            val fadeBand = with(density) { LIST_FADE_BAND.toPx() }
+            val pinFade = rememberPinFade(top = { 0f }, bottom = { fadeBand }, scrolled = { listScroll.value })
             Box {
-                // Measured first (its height is the list's room), drawn over the list.
-                Box(
-                    modifier = Modifier
-                        .zIndex(1f)
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            pinHeight.intValue = placeable.height
-                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                        },
-                ) {
-                    // Over the list, under the handle: the next step in one line while the sheet hides the blue box (#225).
-                    AnimatedVisibility(
-                        visible = pinShown && !model.arrived,
-                        enter = if (animate) {
-                            fadeIn(tween(PIN_MOVE_MILLIS)) +
-                                expandVertically(tween(PIN_MOVE_MILLIS), expandFrom = Alignment.Top) +
-                                slideInVertically(tween(PIN_MOVE_MILLIS)) { -it / 2 }
-                        } else {
-                            EnterTransition.None
-                        },
-                        exit = if (animate) {
-                            fadeOut(tween(PIN_MOVE_MILLIS)) +
-                                shrinkVertically(tween(PIN_MOVE_MILLIS), shrinkTowards = Alignment.Top) +
-                                slideOutVertically(tween(PIN_MOVE_MILLIS)) { -it / 2 }
-                        } else {
-                            ExitTransition.None
-                        },
-                    ) {
-                        CompanionPinnedStatus(
-                            model = model,
-                            now = now,
-                            // Back to the top of the list, and the sheet down to its middle: the blue box shows again.
-                            onClick = {
-                                pinScope.launch { if (animate) listScroll.animateScrollTo(0) else listScroll.scrollTo(0) }
-                                stage = SheetStage.Half
-                            },
-                            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = PIN_TOP_GAP),
-                        )
-                    }
-                }
+                // Where the bar's choices glide to: the top of the list (ChangeReveal.kt).
+                Box(modifier = Modifier.fillMaxWidth().then(reveal.cover))
                 Column(
                     modifier = Modifier
                         .then(pinFade)
+                        .then(stepAnchor.userWatch)
+                        .testTag(io.github.jnbp.nextstop.ui.UiTags.TRIP_LIST)
                         .verticalScroll(listScroll)
-                        .pinRoom { pinHeight.intValue }
+                        .then(stepAnchor.content)
                         .padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -291,10 +278,10 @@ internal fun MapCompanion(
                     // No small maps here: the big map behind shows every walk; its cards say so (#81).
                     // One form of the sun chip on the whole page (#236).
                     val sunChipPage = remember(model.journey.id) { io.github.jnbp.nextstop.data.SunChipPage() }
-                    CompositionLocalProvider(LocalWalkCardStyle provides WalkCardStyle.Map, io.github.jnbp.nextstop.ui.LocalSunChipPage provides sunChipPage) {
-                        CompanionTimeline(model, alternatives, onSwitch, onFocusWalk, now = now, maps = false, walkDetour = walkDetour)
+                    CompositionLocalProvider(LocalWalkCardStyle provides WalkCardStyle.Map, io.github.jnbp.nextstop.ui.LocalSunChipPage provides sunChipPage, LocalCurrentStepAnchor provides stepAnchor) {
+                        CompanionTimeline(model, alternatives, onSwitch, onFocusWalk, now = now, maps = false, walkDetour = walkDetour, reveal = reveal)
                         // What the colours of the times mean and where the data comes from (#277b).
-                        io.github.jnbp.nextstop.ui.TimesFooter(model.journey, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
+                        io.github.jnbp.nextstop.ui.TimesFooter(model.journey, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp), live = true)
                     }
                 }
             }
@@ -302,11 +289,8 @@ internal fun MapCompanion(
     }
 }
 
-// The pinned status line stands this far below the handle of the sheet.
-private val PIN_TOP_GAP = 2.dp
-
-// The pinned status line fades and slides in and out this long (#225).
-private const val PIN_MOVE_MILLIS = 220
+// The band at the top of the sheet's list beneath which it fades out once scrolled (r37).
+private val LIST_FADE_BAND = 8.dp
 
 // The gap between the blue box, the chips under it and the sheet.
 private val CHIP_GAP = 8.dp
@@ -333,8 +317,8 @@ private fun SheetSummary(model: CompanionModel, away: Boolean, modifier: Modifie
             model.change?.takeIf { it.next === next }?.let { change ->
                 val minutes = change.time.minutes.coerceAtLeast(0)
                 val reach = when (changeReach(change.time)) {
-                    ChangeReach.Safe -> stringResource(R.string.companion_reach_safe, minutes)
-                    ChangeReach.Tight -> stringResource(R.string.companion_reach_tight, minutes)
+                    ChangeReach.Safe -> reachText(change, minutes)
+                    ChangeReach.Tight -> reachText(change, minutes)
                     ChangeReach.Late -> stringResource(R.string.companion_reach_late)
                 }
                 add(AnnotatedString(reach))
@@ -346,8 +330,11 @@ private fun SheetSummary(model: CompanionModel, away: Boolean, modifier: Modifie
         HGap(10.dp)
         Column(modifier = Modifier.weight(1f)) {
             Text(text = towards(leg), fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val partsText = joinedText(parts)
             Text(
-                text = joinedText(parts),
+                text = partsText,
+                // Read out "ca. 09:20" as before the mark.
+                modifier = io.github.jnbp.nextstop.ui.estimatesSpoken(partsText),
                 color = AppColors.Muted,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -380,27 +367,33 @@ private fun SheetStepSummary(model: CompanionModel, away: Boolean, modifier: Mod
         }
         HGap(10.dp)
         Column(modifier = Modifier.weight(1f)) {
+            val spokenLabel = io.github.jnbp.nextstop.ui.stepLabel(step, spoken = true)
             Text(
                 text = io.github.jnbp.nextstop.ui.stepLabel(step),
+                modifier = Modifier.semantics { contentDescription = spokenLabel },
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (kind == SheetSummaryKind.Step) {
-                // #277: a time the app estimated is blue with "ca.".
-                val about = stringResource(R.string.estimated_prefix)
+                // #277, rv110: a time the app estimated is "~09:20" in italics and blue.
                 val template = stringResource(R.string.arrival_at, "\u0000")
-                Text(
-                    text = buildAnnotatedString {
-                        template.forEach { char ->
-                            when {
-                                char != '\u0000' -> append(char)
-                                step.estimated -> appendEstimatedTime(about, step.time)
-                                else -> append(step.time.clock())
-                            }
+                val arrivalText = buildAnnotatedString {
+                    template.forEach { char ->
+                        when {
+                            char != '\u0000' -> append(char)
+                            step.estimated -> appendEstimatedTime(step.time)
+                            else -> append(step.time.clock())
                         }
-                    },
+                    }
+                }
+                Text(
+                    text = arrivalText,
+                    // Read out "ca. 09:20" as before the mark.
+                    // rv111: a tap on the estimated time says why (the arrival of the last walk).
+                    modifier = io.github.jnbp.nextstop.ui.estimatesSpoken(arrivalText)
+                        .estimateWhy(step.time, model.journey.legs.lastOrNull()?.arrivalBasis, step.estimated, live = true),
                     color = AppColors.Muted,
                     fontSize = 13.sp,
                     maxLines = 1,

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r58watch: the minutes of a change under the label "Change", e.g. "4′ to change · Tight" (the time the change has; the walk below has minutes of its own). -->
+    <string name="r58watch_gap_time">%2$d′ to change · %1$s</string>
+</resources>

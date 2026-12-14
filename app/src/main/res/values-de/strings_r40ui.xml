@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The setting whether the nearest stop is marked on the map when the app opens. -->
+    <string name="r40ui_preselect_stop_title">Haltestelle beim Öffnen vorauswählen</string>
+    <string name="r40ui_preselect_stop_text">Die nächste Haltestelle ist auf der Karte markiert, wenn du die App öffnest. Aus: keine Haltestelle markiert, bis du eine antippst.</string>
+</resources>

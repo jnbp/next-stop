@@ -1,6 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
 import io.github.jnbp.nextstop.data.TimeTone
+import io.github.jnbp.nextstop.data.estimatedClockText
 import io.github.jnbp.nextstop.data.distinctStopNames
 import io.github.jnbp.nextstop.data.StopAction
 import android.os.SystemClock
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextDecoration
@@ -70,6 +72,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.graphics.RectF
+import androidx.compose.ui.platform.testTag
 import java.time.OffsetDateTime
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -129,6 +132,9 @@ fun courseAsRequested(course: TripCourse, request: CourseRequest?): TripCourse {
     )
 }
 
+/** rv103: how long the sheet of a line course takes to go away or come back before the line is framed anew (ms). */
+const val COURSE_SHEET_SETTLE_MILLIS = 450L
+
 // Every stop of a course takes one row of this height.
 private val COURSE_ROW = 40.dp
 
@@ -149,6 +155,8 @@ fun CourseScreen(
     liveProgress: ((Long) -> Float?)? = null,
     onWholeLine: (() -> Unit)? = null,
     wholeShown: Boolean = false,
+    /** rv103: the user put the sheet away (true) or brought it back: the map frames the line in the room it leaves. */
+    onSheetMoved: (Boolean) -> Unit = {},
 ) {
     var sheetAway by remember { mutableStateOf(false) }
     // The times as shown: an implausible prognosis of the provider gives way to an estimate.
@@ -220,12 +228,18 @@ fun CourseScreen(
             Spacer(modifier = Modifier.weight(1f))
             CollapsibleBottom(
                 collapsed = sheetAway,
-                onCollapsed = { sheetAway = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .coversMapBottom(),
+                onCollapsed = {
+                    sheetAway = it
+                    onSheetMoved(it)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                // rv137: its edge as drawn, in every frame of a pull and of its going and coming:
+                // the names of the ends on the map follow it (see CourseMarkers).
+                edge = Modifier.coversMapBottom(),
+                reportsRest = true,
             ) {
-                GlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp)) {
+                // The sheet's glass and its handle are CollapsibleBottom's: the handle moves with it.
+                Box(modifier = Modifier.fillMaxWidth()) {
                     // Loading, a note or the stops: a change between them cross-fades.
                     val phase = when {
                         course == null && !failed -> COURSE_LOADING
@@ -477,43 +491,62 @@ private fun CourseRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                modifier = Modifier.width(64.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            // rv131 (Warsaw, 11.12.: the leg arrives 05:00, the course said 05:15, its departure
+            // after a long stop): where a stop has a stop of some minutes, its arrival stands
+            // small above the departure ("an 05:00"), so both agree with the ride (see courseArrivalLine).
+            val arrivalLine = courseArrivalLine(stop)
+            Column(
+                // Room for an estimated "~09:20" also at a large font size (rv110).
+                modifier = Modifier.width(maxOf(64.dp, estimatedTimeWidth(), courseArrivalWidth())),
+                horizontalAlignment = Alignment.End,
             ) {
-                // With the delay next to it; live times are green or red, timetable times dark.
-                // A time the app estimated is blue with "ca." and without a delay (#277): it is a guess.
-                if (stop.estimated && !passed) {
+                if (arrivalLine != null) {
                     Text(
-                        text = stringResource(R.string.estimated_prefix),
-                        color = timeToneColor(TimeTone.Estimated, AppColors.Ink),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        text = stringResource(R.string.rv131_course_arrival, arrivalLine.clock()),
+                        color = AppColors.Muted,
+                        fontSize = COURSE_ARRIVAL_SIZE,
+                        lineHeight = 11.sp,
                         maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag(UiTags.COURSE_ARRIVAL),
                     )
-                } else if (delayMinutes != null && delayMinutes != 0 && !passed && display.strikesPlanned && planned != null) {
-                    StruckTime(planned)
-                } else if (delayMinutes != null && delayMinutes != 0 && !passed && display.showsDelay) {
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                ) {
+                    // With the delay next to it; live times are green or red, timetable times dark.
+                    // A time the app estimated is "~09:20" in italics and blue, without a delay (#277, rv110): it is a guess.
+                    val estimatedHere = stop.estimated && !passed
+                    if (!estimatedHere && delayMinutes != null && delayMinutes != 0 && !passed && display.strikesPlanned && planned != null) {
+                        StruckTime(planned)
+                    } else if (!estimatedHere && delayMinutes != null && delayMinutes != 0 && !passed && display.showsDelay) {
+                        Text(
+                            text = stringResource(R.string.delay_short, delayMinutes),
+                            color = if (delayMinutes > 0) AppColors.DelayRed else AppColors.Early,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    val clockText = time?.let { (if (stop.estimated) it else display.clockOf(it, planned)).clock() }
+                        ?.let { if (estimatedHere) estimatedClockText(it) else it } ?: ""
                     Text(
-                        text = stringResource(R.string.delay_short, delayMinutes),
-                        color = if (delayMinutes > 0) AppColors.DelayRed else AppColors.Early,
+                        text = clockText,
+                        fontStyle = if (estimatedHere) FontStyle.Italic else null,
+                        // Read out "ca. 09:20" as before the mark.
+                        // rv111: a tap says why it is estimated.
+                        modifier = estimatesSpoken(clockText).estimateWhy(time, stop.basis, estimatedHere),
+                        color = when {
+                            passed -> AppColors.Muted
+                            stop.estimated -> timeToneColor(TimeTone.Estimated, AppColors.Ink)
+                            else -> display.timeColor(delayMinutes != null, (delayMinutes ?: 0).toLong(), AppColors.Ink)
+                        },
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontSize = 14.sp,
                         maxLines = 1,
                     )
                 }
-                Text(
-                    text = time?.let { (if (stop.estimated) it else display.clockOf(it, planned)).clock() } ?: "",
-                    color = when {
-                        passed -> AppColors.Muted
-                        stop.estimated -> timeToneColor(TimeTone.Estimated, AppColors.Ink)
-                        else -> display.timeColor(delayMinutes != null, (delayMinutes ?: 0).toLong(), AppColors.Ink)
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                )
             }
             Canvas(
                 modifier = Modifier
@@ -532,13 +565,14 @@ private fun CourseRow(
                     drawCircle(rail, radius = 4.5.dp.toPx(), center = middle, style = Stroke(3.dp.toPx()))
                 }
             }
-            Text(
-                text = name,
+            // rv99: the fullest wording that fits the row ("Karl-Bonhoeffer-Nervenklinik" without its
+            // signs), not the full name cut at its end (see FittedName).
+            FittedName(
+                name = name,
                 color = if (passed) AppColors.Muted else AppColors.Ink,
                 fontWeight = if (strong) FontWeight.ExtraBold else FontWeight.SemiBold,
                 fontSize = 15.sp,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
             // The menu of the stop in plain sight; the long press on the row is a shortcut. The
@@ -677,6 +711,11 @@ fun CourseMarkers(
             // between the header and the list (see mapLabelSpot).
             cameraTick()
             onMapTick.intValue
+            // rv137 (the owner's Pixel: the arrow to the far end and the name of the start stayed
+            // where they were while the sheet went away, and jumped later): the edges of the free
+            // part are read here, so every reported move of the sheet places them anew at once,
+            // in step with it, not only once the camera moves.
+            MapEdges.tick
             if (!MapAlive.alive(map)) return@layout
             val count = named.size
             val vehicle = vehicleAt(vehicleSpot)
@@ -685,8 +724,8 @@ fun CourseMarkers(
             map.projection.toScreenLocations(labelPlaces, labelPoints)
             val vehicleX = labelPoints[2 * count].toFloat()
             val vehicleY = labelPoints[2 * count + 1].toFloat()
-            val top = freeTop().takeIf { !it.isNaN() && it in 0f..height.toFloat() } ?: 0f
-            val bottom = freeBottom().takeIf { !it.isNaN() && it > top && it <= height } ?: height.toFloat()
+            val top = freeSpanTop(freeTop(), height.toFloat())
+            val bottom = freeSpanBottom(freeBottom(), top, height.toFloat())
             val margin = 8.dp.toPx()
             for (index in 0 until count) {
                 val arrow = placeables[2 * index]
@@ -694,26 +733,28 @@ fun CourseMarkers(
                 val strong = named[index].first.name == fromStop
                 val stopX = labelPoints[2 * index].toFloat()
                 val stopY = labelPoints[2 * index + 1].toFloat()
-                val away = edgePointer(
-                    stopX, stopY, 0f, top, width.toFloat(), bottom,
-                    inset = margin + arrow.width / 2f, out = edgeSpot,
+                val away = edgeMarkerSpot(
+                    stopX, stopY, arrow.width.toFloat(), placeable.width.toFloat(), placeable.height.toFloat(),
+                    width.toFloat(), top, bottom, margin, gap = 4.dp.toPx(), out = edgeSpot, label = labelSpot,
                 )
                 if (away) {
                     // Off the free part: the arrow at its edge toward the stop, the name beside the arrow.
                     val arrowX = edgeSpot[0]
                     val arrowY = edgeSpot[1]
                     val angle = edgeSpot[2]
+                    // rv165: the arrow and name of an end off the map give way where they would
+                    // cover the vehicle, as the names beside their rings do: the vehicle matters more.
+                    val pad = 6.dp.toPx()
+                    val hidesVehicle = vehicle && (
+                        boxCovers(arrowX - arrow.width / 2f, arrowY - arrow.height / 2f, arrowX + arrow.width / 2f, arrowY + arrow.height / 2f, vehicleX, vehicleY, pad) ||
+                            boxCovers(labelSpot[0], labelSpot[1], labelSpot[0] + placeable.width, labelSpot[1] + placeable.height, vehicleX, vehicleY, pad)
+                        )
+                    val shown = if (hidesVehicle) 0f else 1f
                     arrow.placeWithLayer((arrowX - arrow.width / 2f).roundToInt(), (arrowY - arrow.height / 2f).roundToInt()) {
                         rotationZ = angle
-                        alpha = 1f
+                        alpha = shown
                     }
-                    mapLabelSpot(
-                        arrowX, arrowY,
-                        placeable.width.toFloat(), placeable.height.toFloat(),
-                        left = 0f, top = top, right = width.toFloat(), bottom = bottom,
-                        gap = arrow.width / 2f + 4.dp.toPx(), margin = margin, out = labelSpot,
-                    )
-                    placeable.placeWithLayer(labelSpot[0].roundToInt(), labelSpot[1].roundToInt()) { alpha = 1f }
+                    placeable.placeWithLayer(labelSpot[0].roundToInt(), labelSpot[1].roundToInt()) { alpha = shown }
                     continue
                 }
                 arrow.placeWithLayer(0, 0) { alpha = 0f }
@@ -856,3 +897,39 @@ internal fun snapToPath(position: Pair<Double, Double>, path: List<Pair<Double, 
     }
     return if (sqrt(best) * 111_320.0 <= SNAP_METRES) bestPoint else position
 }
+
+/** rv131: a stop of a course waits at least this long (min) before its arrival shows above its departure. */
+internal const val COURSE_ARRIVAL_DWELL_MINUTES = 3L
+
+/**
+ * rv131: the arrival a row of a course shows above its departure: where the vehicle stays at the
+ * stop for [COURSE_ARRIVAL_DWELL_MINUTES] or more (a coach's break at Warsaw: in 05:00, out 05:15),
+ * by the times shown or else by the timetable; null for every other stop (one time says all).
+ */
+internal fun courseArrivalLine(stop: Stopover): OffsetDateTime? {
+    val arrival = stop.arrival ?: return null
+    val departure = stop.departure ?: return null
+    val dwell = java.time.Duration.between(arrival, departure).toMinutes()
+    val planned = stop.plannedArrival?.let { a -> stop.plannedDeparture?.let { d -> java.time.Duration.between(a, d).toMinutes() } }
+    return arrival.takeIf { dwell >= COURSE_ARRIVAL_DWELL_MINUTES || (planned ?: 0) >= COURSE_ARRIVAL_DWELL_MINUTES }
+}
+
+/**
+ * rv131 review: the width the small arrival of a course ("an 00:00", "arr. 00:00") needs at the
+ * font size of the phone, so the column of times is the same in every row and the arrival never
+ * clips at a large font size (the column was as wide as an estimated time only).
+ */
+@Composable
+private fun courseArrivalWidth(): androidx.compose.ui.unit.Dp {
+    val text = stringResource(R.string.rv131_course_arrival, "00:00")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val base = androidx.compose.material3.LocalTextStyle.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(cacheSize = 0)
+    return remember(measurer, text, density.density, density.fontScale) {
+        val style = base.merge(androidx.compose.ui.text.TextStyle(fontSize = COURSE_ARRIVAL_SIZE))
+        with(density) { measurer.measure(text, style, softWrap = false, maxLines = 1).size.width.toDp() } + 2.dp
+    }
+}
+
+/** rv131 review: the size of the small arrival of a course (see courseArrivalWidth). */
+private val COURSE_ARRIVAL_SIZE = 10.sp

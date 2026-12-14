@@ -37,5 +37,25 @@ class JourneyPlanTest {
         assertEquals(ChangeRating.Comfortable, plan.rides[1].rating)
         assertEquals("S Golm (Potsdam)", plan.rides[1].to)
         assertEquals(6, plan.walkEnd)
+        // No positions known: no map of the way to the end.
+        assertNull(plan.mapEnd)
+    }
+
+    @Test
+    fun aStretchedWalkOfAChangeKeepsThePhonesMinutes() {
+        // r43wwalk: the provider stretched 2 minutes on foot over the wait of 7; the phone says 2.
+        val stretched = walk("S Westkreuz (Berlin)", "S Westkreuz (Berlin)", 10, 17).copy(changeWalkMinutes = 2)
+        val journey = Journey(
+            listOf(
+                ride("S41", "S+U Westhafen (Berlin)", "S Westkreuz (Berlin)", 0, 10),
+                stretched,
+                ride("S7", "S Westkreuz (Berlin)", "S Golm (Potsdam)", 20, 50),
+            ),
+            null,
+        )
+        val plan = journeyPlan(journey, "Berlin")
+        assertEquals(7, plan.rides[1].walkBefore)
+        assertEquals(2, plan.rides[1].changeWalk)
+        assertNull(plan.rides[0].changeWalk)
     }
 }

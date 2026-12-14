@@ -24,6 +24,8 @@ data class StopTime(
     val realtime: Boolean,
     val delayMinutes: Long,
     val estimated: Boolean = false,
+    /** rv111: why it is [estimated] (see EstimateBasis); null where not, or not known. */
+    val basis: EstimateBasis? = null,
 )
 
 /** The time of the boarding stop of [leg]: its live departure. */
@@ -32,7 +34,7 @@ fun boardingTime(leg: Leg): StopTime =
 
 /** The time of the stop where [leg] is left: its live arrival. */
 fun alightingTime(leg: Leg): StopTime =
-    StopTime(leg.arrival, leg.plannedArrival, leg.realtime, leg.arrivalDelayMinutes, leg.arrivalEstimated)
+    StopTime(leg.arrival, leg.plannedArrival, leg.realtime, leg.arrivalDelayMinutes, leg.arrivalEstimated, leg.arrivalBasis)
 
 /**
  * The time of the stop [index] of the stops [stops] of [leg] (from boarding to getting off):
@@ -59,5 +61,5 @@ fun stopTimeBetween(stop: Stopover): StopTime? {
         planned != null -> Duration.between(planned, actual).toMinutes()
         else -> (stop.delaySeconds ?: 0) / 60L
     }
-    return StopTime(actual, planned, realtime, delay, stop.estimated)
+    return StopTime(actual, planned, realtime, delay, stop.estimated, stop.basis)
 }

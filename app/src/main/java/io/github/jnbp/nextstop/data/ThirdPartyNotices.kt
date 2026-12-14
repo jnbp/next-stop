@@ -31,6 +31,9 @@ object ProjectLinks {
     /** The website in the app's language [language] ("de" or "en", see AppLanguage). */
     fun website(language: String): String = if (language == "de") "$SITE/" else "$SITE/en/"
 
+    /** The imprint (provider, postal address, contact): the one of bapo.me, which covers nextstop.bapo.me too. German only. */
+    const val IMPRINT = "https://bapo.me/rechtliches.html#impressum"
+
     /** The privacy policy in [language]: web/datenschutz/ in German, web/en/privacy/ in English. */
     fun privacyPolicy(language: String): String =
         if (language == "de") "$SITE/datenschutz/" else "$SITE/en/privacy/"
@@ -49,6 +52,8 @@ data class ThirdPartyNotice(
     val license: String,
     val url: String,
     val aliases: List<String> = emptyList(),
+    /** rv145: only in the build of this product flavour ("play", "github"); null: in both. */
+    val onlyIn: String? = null,
 )
 
 // The maintainers that come up more than once.
@@ -73,11 +78,47 @@ val THIRD_PARTY_LIBRARIES: List<ThirdPartyNotice> = listOf(
         aliases = listOf("maplibre-android"),
     ),
     ThirdPartyNotice(
+        name = "MapLibre Android Gestures",
+        maintainer = "MapLibre, Mapbox",
+        license = "BSD-2-Clause",
+        url = "https://github.com/maplibre/maplibre-gestures-android",
+    ),
+    ThirdPartyNotice(
+        name = "MapLibre Java (GeoJSON, Turf)",
+        maintainer = "MapLibre, Mapbox",
+        license = APACHE,
+        url = "https://github.com/maplibre/maplibre-java",
+    ),
+    ThirdPartyNotice(
         name = "OkHttp",
         maintainer = "Square",
         license = APACHE,
         url = "https://square.github.io/okhttp/",
         aliases = listOf("okhttp-bom"),
+    ),
+    ThirdPartyNotice(
+        name = "Okio",
+        maintainer = "Square",
+        license = APACHE,
+        url = "https://square.github.io/okio/",
+    ),
+    ThirdPartyNotice(
+        name = "Gson",
+        maintainer = "Google",
+        license = APACHE,
+        url = "https://github.com/google/gson",
+    ),
+    ThirdPartyNotice(
+        name = "Timber",
+        maintainer = "Jake Wharton",
+        license = APACHE,
+        url = "https://github.com/JakeWharton/timber",
+    ),
+    ThirdPartyNotice(
+        name = "SLF4J API",
+        maintainer = "QOS.ch",
+        license = "MIT",
+        url = "https://www.slf4j.org",
     ),
     ThirdPartyNotice(
         name = "Kotlin Standard Library",
@@ -206,6 +247,15 @@ val THIRD_PARTY_LIBRARIES: List<ThirdPartyNotice> = listOf(
         url = "https://developer.android.com/studio/terms",
         aliases = listOf("play-services-wearable"),
     ),
+    ThirdPartyNotice(
+        name = "Google Play In-App Updates",
+        maintainer = "Google",
+        // Not open source: the Play Core Software Development Kit Terms of Service apply.
+        license = "Play Core SDK Terms",
+        url = "https://developer.android.com/guide/playcore",
+        aliases = listOf("play-app-update-ktx"),
+        onlyIn = "play",
+    ),
 )
 
 /** The fonts bundled with the apps (see NOTICE). */
@@ -216,6 +266,27 @@ val BUNDLED_FONTS: List<ThirdPartyNotice> = listOf(
         license = "OFL-1.1",
         url = "https://github.com/jnbp/next-stop/blob/main/docs/licenses/GoogleSansFlex-OFL.txt",
     ),
+)
+
+/**
+ * A license text bundled with the app (app/src/main/assets/[asset]), shown in full under
+ * "Open-source licenses": the licenses whose terms ask that their text, or the copyright
+ * notices, go with every copy of the app. [title] names it in the list.
+ */
+data class BundledLicenseText(val title: String, val asset: String)
+
+/** The license texts of the app, in the order the settings list them (see AboutUi). */
+val BUNDLED_LICENSE_TEXTS: List<BundledLicenseText> = listOf(
+    BundledLicenseText("Next Stop · GNU GPL 3.0", "licenses/GPL-3.0.txt"),
+    BundledLicenseText("Next Stop · GPL section 7 permission", "licenses/GPL-3.0-app-store-permission.md"),
+    BundledLicenseText("Apache License 2.0", "licenses/Apache-2.0.txt"),
+    BundledLicenseText("MapLibre Native (BSD-2-Clause and bundled components)", "licenses/MapLibre-Native-Android.txt"),
+    BundledLicenseText("MapLibre Android Gestures (BSD-2-Clause)", "licenses/MapLibre-gestures-BSD-2-Clause.txt"),
+    BundledLicenseText("SLF4J (MIT)", "licenses/SLF4J-MIT.txt"),
+    BundledLicenseText("Google Sans Flex (SIL OFL 1.1)", "licenses/OFL-1.1-GoogleSansFlex.txt"),
+    BundledLicenseText("OpenStreetMap data (ODbL 1.0)", "licenses/ODbL-data-notice.txt"),
+    // rv83: the outlines of the coverage map (assets/coverage-map.txt).
+    BundledLicenseText("Natural Earth outlines (public domain)", "licenses/NaturalEarth-public-domain.txt"),
 )
 
 /**

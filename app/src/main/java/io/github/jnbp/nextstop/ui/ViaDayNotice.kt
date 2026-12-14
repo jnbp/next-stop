@@ -54,7 +54,8 @@ object ViaDayNotice {
             return
         }
         val first = journeys.minOf { it.departure }
-        val nextDay = first.atZoneSameInstant(BERLIN).toLocalDate() != time.atZoneSameInstant(BERLIN).toLocalDate()
+        // rv106: the day on the clocks of the stop the first journey leaves from (Berlin's at home).
+        val nextDay = !sameClockDay(first, time)
         state.value = ViaDayNote(via.place.name.plainStopName(), first, nextDay)
     }
 }

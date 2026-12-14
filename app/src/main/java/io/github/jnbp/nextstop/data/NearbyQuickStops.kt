@@ -24,7 +24,7 @@ const val QUICK_STOPS_METERS = 800
 private fun lineKey(line: StopLine): String = "${line.product}|${normalLine(line.line)}"
 
 /**
- * The quick picks under "Aktueller Standort" in "Von wo?" (#173), Joel's rule: the stops of
+ * The quick picks under "Aktueller Standort" in "Von wo?" (#173), the owner's rule: the stops of
  * [candidates] within [maxMeters] on foot (their straight line x [WALK_DETOUR]), nearest first; a stop is offered only when it serves at least
  * one line (whatever its direction) that no nearer stop already offered serves. At most
  * [maxStops]. Each carries the lines it adds ([QuickStop.newLines]) and its minutes on foot

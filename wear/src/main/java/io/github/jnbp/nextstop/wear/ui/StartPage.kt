@@ -1,6 +1,14 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import java.time.ZoneId
+import io.github.jnbp.nextstop.wear.data.plannedShown
+import io.github.jnbp.nextstop.wear.data.headerVeil
+import io.github.jnbp.nextstop.wear.data.plannedGlanceText
+import io.github.jnbp.nextstop.wear.data.PlannedGlanceWords
+import io.github.jnbp.nextstop.wear.data.SyncedPlanned
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandVertically
@@ -27,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -42,6 +51,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,6 +65,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -68,13 +79,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
-import androidx.wear.compose.foundation.lazy.itemsIndexed
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.ListHeader
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -83,6 +94,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.jnbp.nextstop.wear.R
 import io.github.jnbp.nextstop.wear.data.BvgClient
+import io.github.jnbp.nextstop.wear.data.BoardRow
 import io.github.jnbp.nextstop.wear.data.Departure
 import io.github.jnbp.nextstop.wear.data.DepartureCache
 import io.github.jnbp.nextstop.wear.data.NEARBY_GLANCE_REFRESH_MILLIS
@@ -92,11 +104,14 @@ import io.github.jnbp.nextstop.wear.data.NearbyGlances
 import io.github.jnbp.nextstop.wear.data.PhoneLink
 import io.github.jnbp.nextstop.wear.data.Place
 import io.github.jnbp.nextstop.wear.data.PlaceKind
+import io.github.jnbp.nextstop.wear.data.RoundScreen
 import io.github.jnbp.nextstop.wear.data.StopLine
 import io.github.jnbp.nextstop.wear.data.SyncedPlace
 import io.github.jnbp.nextstop.wear.data.UsualLines
+import io.github.jnbp.nextstop.wear.data.uniqueKeys
 import io.github.jnbp.nextstop.wear.data.WatchStore
 import io.github.jnbp.nextstop.wear.data.LiveBoard
+import io.github.jnbp.nextstop.wear.data.PhoneSetup
 import io.github.jnbp.nextstop.wear.data.hasLocationPermission
 import io.github.jnbp.nextstop.wear.data.liveBoard
 import io.github.jnbp.nextstop.wear.data.locationGrants
@@ -147,16 +162,21 @@ private const val FAVORITE_READ_MILLIS = 30_000L
 private val HEADER_MARK = 26.dp
 private const val HEADER_NAME_DELAY_MILLIS = 120L
 
+// r39wui: the extra room above the header of the nearby part while a trip runs.
+private val NEARBY_SECTION_GAP = 8.dp
+
+// r40wear: how far inside the round edge the trip card's corners stay.
+private val TRIP_CARD_EDGE = 2.dp
+
 // An adaptive launcher icon is 108 units of which the launcher shows the middle 72: the mark is
 // drawn this much larger than the circle it shows in, as on the launcher.
 private const val ADAPTIVE_ICON_SCALE = 108f / 72f
 
-// How strong the grey bars of the loading rows are.
-private const val SKELETON_ALPHA = 0.14f
 
 /**
  * The start page (see the comment at the top of this file). [onStop] opens the departure board
  * of a stop, [onPlace] a favourite: the departures of a stop, the connections to any other place.
+ * [onAllDepartures] (r41wear): "Alle Abfahrten" below the live departures, the full list of the stop.
  */
 @Composable
 fun StartScreen(
@@ -167,6 +187,9 @@ fun StartScreen(
     onStop: (Place) -> Unit,
     onSettings: () -> Unit,
     onPlace: (Place) -> Unit,
+    onPosition: (Place, Departure) -> Unit = { _, _ -> },
+    onCourse: (Place, Departure) -> Unit = { _, _ -> },
+    onAllDepartures: (Place) -> Unit = onStop,
 ) {
     val trip by WatchStore.trip.collectAsState()
     val places by WatchStore.places.collectAsState()
@@ -186,16 +209,52 @@ fun StartScreen(
     }
     // Counts the taps on "try again" after a failed load: each one loads the live departures anew.
     var glanceRetry by remember { mutableIntStateOf(0) }
-    val glance by rememberNearbyGlance(running = resumed && live, retry = glanceRetry)
+    // Counts the loads asked for by pulling the list at its top or "Refresh": the rows stay meanwhile.
+    var glanceReload by remember { mutableIntStateOf(0) }
+    // A load asked for by pulling the list at its top or "Refresh": the live departures and the
+    // phone's data (favourites, trip) both; the indicator turns until both are back.
+    var glanceAsked by remember { mutableStateOf(false) }
+    var phoneAsked by remember { mutableStateOf(false) }
+    val glance by rememberNearbyGlance(
+        running = resumed && live, retry = glanceRetry, reload = glanceReload,
+        onLoaded = { glanceAsked = false },
+    )
+    val pull = rememberPullRefresh(refreshing = glanceAsked || phoneAsked)
+    val onRefresh: () -> Unit = {
+        glanceAsked = resumed && live
+        phoneAsked = true
+        glanceReload++
+        scope.launch {
+            try {
+                WatchStore.refresh(context)
+            } finally {
+                phoneAsked = false
+            }
+        }
+    }
+    // Never turning for good: a load that does not come back ends the indicator after a while.
+    LaunchedEffect(glanceAsked, phoneAsked) {
+        if (glanceAsked || phoneAsked) {
+            delay(PULL_GIVE_UP_MILLIS)
+            glanceAsked = false
+            phoneAsked = false
+        }
+    }
     val favorites = (places.favorites + places.saved).distinctBy { it.place.id }
     val favoriteDepartures by rememberFavoriteDepartures(favorites, resumed)
     // One clock for every countdown of the page: it ticks when one of the minutes changes.
     val shownGlance = (glance as? GlanceState.Shown)?.glance?.takeIf { live }
-    val times = remember(shownGlance, favoriteDepartures) {
-        (shownGlance?.departures.orEmpty() + favoriteDepartures.values.flatten()).mapNotNull { it.time }
+    val times = remember(shownGlance, favoriteDepartures, places.planned) {
+        (shownGlance?.departures.orEmpty() + favoriteDepartures.values.flatten()).mapNotNull { it.time } + listOfNotNull(places.planned?.leaveMillis)
     }
     val now by rememberCountdownClock(times, resumed)
     val rows = if (LocalConfiguration.current.screenHeightDp >= FIVE_ROWS_MIN_HEIGHT_DP) LIVE_ROWS else LIVE_ROWS_SMALL
+    // The live departure unfolded by a tap (r33wear), as on the board; folds when it has gone.
+    val liveShown = shownGlance?.let { upcomingDepartures(it.departures, now, rows) }.orEmpty()
+    val liveKeys = departureKeys(liveShown)
+    val folded = rememberFoldedRows(shownGlance?.stop?.id, liveKeys, ambient = false)
+    // A departure that has gone fades and shrinks away (r33wear), the rows below glide up.
+    val leaving = rememberLeavingRows(shownGlance?.stop?.id, liveKeys, liveShown, animate = rememberWatchAnimationsOn())
     val onReconnect: () -> Unit = { scope.launch { WatchStore.refresh(context) } }
     // The short explanation behind the crossed-out phone; closes itself once the phone is back.
     var phoneInfo by rememberSaveable { mutableStateOf(false) }
@@ -205,35 +264,80 @@ fun StartScreen(
         PhoneOffInfo(onReconnect = onReconnect, onClose = { phoneInfo = false })
         return
     }
-    ScreenScaffold(scrollState = listState) { contentPadding ->
-        ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
+    // The end of the list (r30wear): Wear's edge button opens Next Stop on the phone (or its
+    // download page while it is not there, see PhoneSetup).
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }, edgeButton = { PhoneEdgeButton(phone) }) { contentPadding ->
+        // r37wear: no auto-centring above an edge button (Wear M3): the last item ends right above it, no gap.
+        ScalingLazyColumn(
+            state = listState,
+            autoCentering = null,
+            contentPadding = contentPadding,
+            modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding())
+                .pullRefresh(listState, pull, onRefresh = onRefresh).crownFocus(),
+        ) {
             // Without the phone (as with an LTE watch) only a small crossed-out phone under the
-            // time, in the same item as the header so the list keeps its first centred item.
+            // time, in the same item as the header so the list keeps its first centred item. The
+            // icon and name of the app give way to the trip card while a trip runs (r30wear).
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PhoneOffMark(shown = phone == PhoneLink.NotConnected, onClick = { phoneInfo = true })
-                    BrandHeader(play = entering)
+                    // rv135: the header gives way to the disc of the pull, which stands where its name is.
+                    if (!trip.active) BrandHeader(play = entering, veil = { headerVeil(pull.fraction, pull.refreshing) })
                 }
             }
             // Shown whenever the phone does not answer, even with favourites cached from earlier.
             val dataKnown = places.synced || !places.isEmpty
             val phoneNote = phone == PhoneLink.NotConnected || phone == PhoneLink.NoApp ||
                 (phone == PhoneLink.Connected && !dataKnown)
-            if (phone != PhoneLink.NotConnected) phoneNoteItems(phone, synced = dataKnown, onReconnect = onReconnect)
+            if (phone != PhoneLink.NotConnected) phoneNoteItems(phone, synced = dataKnown, onReconnect = onReconnect, openButton = false)
             var row = 0
             if (trip.active) {
+                // r40wear: a label of its own above the trip card, as the headers of the parts below,
+                // at least as high as keeps the card's upper corners clear of the round edge.
+                val labelAt = row++
+                item {
+                    ListHeader(modifier = Modifier.heightIn(min = liveLabelRoom(contentPadding.calculateTopPadding())).watchEnter(labelAt, entering)) {
+                        Text(stringResource(R.string.r40wear_live_trip_section), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 val at = row++
-                item { Box(Modifier.watchEnter(at, entering)) { TripCard(trip, onClick = onTrip) } }
+                item { Box(Modifier.watchEnter(at, entering).testTag(WatchUiTags.START_TRIP_CARD)) { TripCard(trip, onClick = onTrip) } }
+            }
+            // rv88plan: the next planned trip of the phone, with its countdown, while no trip runs.
+            val planned = plannedShown(places.planned, now)
+            if (!trip.active && planned != null) {
+                val at = row++
+                item(key = "planned") { PlannedEntry(planned, now, modifier = Modifier.watchEnter(at, entering).testTag(WatchUiTags.START_PLANNED)) }
+            }
+            // r39wui: with a trip running, the nearby part gets a header of its own with some room
+            // above it, so the trip card and the stop nearby with its departures do not read as one list.
+            val sectioned = trip.active && live
+            if (sectioned) {
+                val at = row++
+                item {
+                    ListHeader(modifier = Modifier.padding(top = NEARBY_SECTION_GAP).watchEnter(at, entering)) {
+                        Text(stringResource(R.string.r39wui_nearby_section), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             row = if (live) {
                 liveDepartureItems(
-                    glance, now, rows, firstRow = row, entering = entering, onNearby = onNearby, onStop = onStop,
+                    glance, now, rows, firstRow = row, entering = entering, sectioned = sectioned, onNearby = onNearby, onAllDepartures = onAllDepartures,
                     onRetry = { glanceRetry++ },
+                    folded = folded, leaving = leaving, onPosition = onPosition, onCourse = onCourse,
                 )
             } else {
                 val at = row++
                 item { NearbyButton(hint = null, onClick = onNearby, modifier = Modifier.watchEnter(at, entering)) }
                 row
+            }
+            // r41wear: Route and Map form a part of their own, below the departures and "All departures",
+            // with the same room above its header as the nearby part has.
+            val fromHereAt = row++
+            item {
+                ListHeader(modifier = Modifier.padding(top = NEARBY_SECTION_GAP).watchEnter(fromHereAt, entering)) {
+                    Text(stringResource(R.string.r41wear_from_here_section), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             val routeAt = row++
             item {
@@ -248,36 +352,102 @@ fun StartScreen(
                 )
             }
             val mapAt = row++
-            item { MapButton(onClick = onMap, modifier = Modifier.watchEnter(mapAt, entering)) }
+            item { MapButton(onClick = onMap, modifier = Modifier.watchEnter(mapAt, entering).testTag(WatchUiTags.START_MAP)) }
             val headerAt = row++
             item { ListHeader(modifier = Modifier.watchEnter(headerAt, entering)) { Text(stringResource(R.string.favorites)) } }
             if (favorites.isEmpty()) {
                 if (!phoneNote) item { Note(stringResource(R.string.no_favorites)) }
             }
             val firstFavorite = row
-            itemsIndexed(favorites) { index, favorite ->
-                FavoriteButton(
-                    favorite = favorite,
-                    departure = nextCatchable(favoriteDepartures[favorite.place.id], now),
-                    usual = usual[favorite.place.id].orEmpty(),
-                    now = now,
-                    onClick = { onPlace(favorite.place) },
-                    modifier = Modifier.watchEnter(firstFavorite + index, entering),
-                )
+            // Keyed by place (distinct above), so a favourite keeps its row when others come or go.
+            favorites.forEachIndexed { index, favorite ->
+                item(key = "favorite|" + favorite.place.id) {
+                    FavoriteButton(
+                        favorite = favorite,
+                        departure = nextCatchable(favoriteDepartures[favorite.place.id], now),
+                        usual = usual[favorite.place.id].orEmpty(),
+                        now = now,
+                        onClick = { onPlace(favorite.place) },
+                        modifier = Modifier.watchEnter(firstFavorite + index, entering),
+                    )
+                }
             }
             item {
                 val press2 = rememberWatchPress()
                 Button(
                     onClick = onSettings,
-                    modifier = Modifier.fillMaxWidth().then(press2.modifier),
+                    modifier = Modifier.fillMaxWidth().then(press2.modifier).testTag(WatchUiTags.START_SETTINGS),
                     interactionSource = press2.source,
                     colors = brandTonalButtonColors(),
                     icon = { Icon(painterResource(R.drawable.ic_settings), contentDescription = null) },
                     label = { Text(stringResource(R.string.settings), maxLines = 1) },
                 )
             }
+            // r41wear: no "Aktualisieren" button any more; pulling the list at its top (crown or finger) loads it again.
         }
+        PullRefreshIndicator(pull)
     }
+}
+
+/**
+ * rv88plan: the next planned trip of the phone: where to, and the countdown to leaving with the
+ * state of the phone's last check ("los in 1 h 20 min · pünktlich"). A tap opens Next Stop on
+ * the phone, where the trip is.
+ */
+@Composable
+private fun PlannedEntry(planned: SyncedPlanned, now: Long, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val press = rememberWatchPress()
+    val words = PlannedGlanceWords(
+        now = stringResource(R.string.rv88w_now),
+        inMinutes = stringResource(R.string.rv88w_in_min),
+        inHoursMinutes = stringResource(R.string.rv88w_in_hm),
+        inHours = stringResource(R.string.rv88w_in_h),
+        at = stringResource(R.string.rv88w_at),
+        atTomorrow = stringResource(R.string.rv88w_tomorrow),
+        onTime = stringResource(R.string.rv88w_on_time),
+        late = stringResource(R.string.rv88w_late),
+        planB = stringResource(R.string.rv88w_plan_b),
+        fails = stringResource(R.string.rv88w_fails),
+    )
+    Button(
+        onClick = { PhoneSetup.open(context, installed = true) },
+        modifier = modifier.fillMaxWidth().then(press.modifier),
+        interactionSource = press.source,
+        colors = brandTonalButtonColors(),
+        icon = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null) },
+        label = { Text(stringResource(R.string.rv88w_planned_to, planned.to), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        secondaryLabel = { Text(plannedGlanceText(planned, now, ZoneId.systemDefault(), words), maxLines = 2) },
+    )
+}
+
+/**
+ * The edge button at the end of a list (r30wear): opens Next Stop on the phone, or its download
+ * page when the phone has none ("Install on phone"); "Look at your phone" once it opened there.
+ */
+@Composable
+internal fun PhoneEdgeButton(phone: PhoneLink) {
+    val context = LocalContext.current
+    val opened by PhoneSetup.opened.collectAsState()
+    // Short on the button (r31wear: "Auf dem Handy öffnen" ended in "Auf …"), in full for TalkBack.
+    EdgeAction(
+        text = stringResource(
+            when {
+                opened -> R.string.r31wear_edge_look_phone
+                phone == PhoneLink.NoApp -> R.string.r31wear_edge_install_phone
+                else -> R.string.r31wear_edge_open_phone
+            },
+        ),
+        spoken = stringResource(
+            when {
+                opened -> R.string.look_at_phone
+                phone == PhoneLink.NoApp -> R.string.install_on_phone
+                else -> R.string.open_on_phone
+            },
+        ),
+        onClick = { PhoneSetup.open(context, installed = phone != PhoneLink.NoApp) },
+        icon = R.drawable.ic_phone,
+    )
 }
 
 /**
@@ -297,22 +467,30 @@ private fun ScalingLazyListScope.liveDepartureItems(
     rows: Int,
     firstRow: Int,
     entering: Boolean,
+    sectioned: Boolean,
     onNearby: () -> Unit,
-    onStop: (Place) -> Unit,
+    onAllDepartures: (Place) -> Unit,
     onRetry: () -> Unit,
+    folded: FoldedRows,
+    leaving: LeavingRows<Departure>,
+    onPosition: (Place, Departure) -> Unit,
+    onCourse: (Place, Departure) -> Unit,
 ): Int {
     var row = firstRow
     when (state) {
         GlanceState.Loading -> {
-            val at = row++
-            item {
-                ListHeader(modifier = Modifier.watchEnter(at, entering)) {
-                    Text(stringResource(R.string.nearby_departures), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // Under the section header of a running trip (r39wui) no second header.
+            if (!sectioned) {
+                val at = row++
+                item {
+                    ListHeader(modifier = Modifier.watchEnter(at, entering)) {
+                        Text(stringResource(R.string.nearby_departures), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
             repeat(rows) {
                 val skeletonAt = row++
-                item { SkeletonRow(Modifier.watchEnter(skeletonAt, entering)) }
+                item { CapsuleSkeleton(Modifier.watchEnter(skeletonAt, entering)) }
             }
         }
         GlanceState.NoPosition -> {
@@ -343,35 +521,55 @@ private fun ScalingLazyListScope.liveDepartureItems(
                 }
                 LiveBoard.Departures -> Unit
             }
-            // Another stop: the list of the stops nearby, nearest first, with their distances.
-            val otherAt = row++
-            item { OtherStopButton(onClick = onNearby, modifier = Modifier.watchEnter(otherAt, entering)) }
+            // Another stop: the header itself opens the stops nearby (its chevron; r30wear).
             // Each departure keeps its item while it is shown, so when the first one has gone the
             // others glide up to their new places (watchSlide) and a new one fades in at the end.
-            val keys = departureKeys(shown)
-            shown.forEachIndexed { slot, departure ->
+            // The rows as the page keeps them (r33wear): a gone departure on its way out at its place.
+            val boardRows = leaving.rows.takeIf { rowsOf -> rowsOf.filter { !it.leaving }.map { it.key } == departureKeys(shown) }
+                ?: departureKeys(shown).zip(shown) { key, departure -> BoardRow(key, departure) }
+            boardRows.forEachIndexed { slot, boardRow ->
                 val at = row++
-                item(key = keys[slot]) {
-                    Box(Modifier.watchEnter(at, entering).watchSlide(slot).watchAppear().watchSoftSize()) {
-                        DepartureRow(departure, now = now)
+                val key = boardRow.key
+                val departure = boardRow.item
+                item(key = key) {
+                    LeavingRow(boardRow, leaving) {
+                        Box(Modifier.watchEnter(at, entering).watchSlide(slot, collapsed = leaving.collapsed).watchAppear().watchSoftSize()) {
+                            // A tap unfolds it in place (r33wear), as on the departure board.
+                            DepartureCapsule(
+                                departure, now = now, details = false,
+                                expanded = folded.open == key,
+                                onToggle = { folded.toggle(key) },
+                                actions = {
+                                    DepartureFoldActions(
+                                        departure,
+                                        onPosition = { onPosition(glance.stop, departure) },
+                                        onCourse = departure.tripId?.let { { onCourse(glance.stop, departure) } },
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
             val allAt = row++
-            item {
-                val press3 = rememberWatchPress()
-                Button(
-                    onClick = { onStop(glance.stop) },
-                    modifier = Modifier.fillMaxWidth().watchEnter(allAt, entering).then(press3.modifier),
-                    interactionSource = press3.source,
-                    colors = brandTonalButtonColors(),
-                    icon = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null) },
-                    label = { Text(stringResource(R.string.all_departures), maxLines = 1) },
-                )
-            }
+            item { AllDeparturesButton(onClick = { onAllDepartures(glance.stop) }, modifier = Modifier.watchEnter(allAt, entering)) }
         }
     }
     return row
+}
+
+/** "Alle Abfahrten" below departure rows (start page, and a stop's board since r41wear): the full list of the stop. */
+@Composable
+fun AllDeparturesButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val press = rememberWatchPress()
+    Button(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().then(modifier).then(press.modifier),
+        interactionSource = press.source,
+        colors = brandTonalButtonColors(),
+        icon = { Icon(painterResource(R.drawable.ic_schedule), contentDescription = null) },
+        label = { Text(stringResource(R.string.all_departures), maxLines = 1) },
+    )
 }
 
 /**
@@ -395,14 +593,8 @@ private fun LiveHeader(glance: NearbyGlance, onClick: () -> Unit, modifier: Modi
         onClick = onClick,
         modifier = modifier,
         framed = true,
+        lines = glance.stop.lines,
     )
-}
-
-/** The button under the stop of the live departures that opens the list of stops nearby. */
-@Composable
-private fun OtherStopButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    // A full-width tonal action as the other actions of the watch (#145).
-    WatchAction(stringResource(R.string.other_stop), onClick = onClick, icon = R.drawable.ic_place, modifier = modifier)
 }
 
 /** The live departures could not be loaded: a full-size button that says so and loads them again. */
@@ -438,27 +630,6 @@ private fun NearbyButton(hint: Int?, onClick: () -> Unit, modifier: Modifier = M
     )
 }
 
-/** A departure row while the live departures load: badge, direction and minutes as grey bars with a shimmer. */
-@Composable
-private fun SkeletonRow(modifier: Modifier = Modifier) {
-    val loading = stringResource(R.string.loading)
-    val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = SKELETON_ALPHA)
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .semantics { contentDescription = loading }
-            .watchShimmer(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.width(30.dp).height(16.dp).clip(RoundedCornerShape(6.dp)).background(bar))
-        Spacer(Modifier.width(6.dp))
-        Box(Modifier.weight(1f).height(10.dp).clip(RoundedCornerShape(5.dp)).background(bar))
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.width(22.dp).height(18.dp).clip(RoundedCornerShape(5.dp)).background(bar))
-    }
-}
-
 /**
  * The app's icon as the launcher shows it on a round watch: its background
  * (ic_launcher_background) in a circle of [size], its mark (ic_launcher_foreground) over it at
@@ -489,15 +660,8 @@ private val PHONE_OFF_TOUCH = 48.dp
  * Keys for the live departure rows that stay with a departure while it is shown (line,
  * direction and planned time), numbered where two would be alike, so no key is used twice.
  */
-internal fun departureKeys(departures: List<Departure>): List<String> {
-    val seen = HashMap<String, Int>()
-    return departures.map { d ->
-        val base = "departure|${d.line}|${d.direction}|${d.plannedTime ?: d.time}"
-        val n = seen[base] ?: 0
-        seen[base] = n + 1
-        if (n == 0) base else "$base#$n"
-    }
-}
+internal fun departureKeys(departures: List<Departure>): List<String> =
+    uniqueKeys(departures.map { d -> "departure|${d.line}|${d.direction}|${d.plannedTime ?: d.time}" })
 
 // The space between two items of the start page's list, as the list puts it (ScalingLazyColumn).
 private val LIST_ITEM_GAP = 4.dp
@@ -514,13 +678,15 @@ private class SlideState {
  * Lets a row of the list that moves to another [slot] (one row up when the departure above it
  * has gone) glide there from its old place instead of jumping; at once with animations off.
  */
-private fun Modifier.watchSlide(slot: Int): Modifier = composed {
+internal fun Modifier.watchSlide(slot: Int, collapsed: Boolean = false): Modifier = composed {
     val on = rememberWatchAnimationsOn()
     val gap = with(LocalDensity.current) { LIST_ITEM_GAP.roundToPx() }
     val state = remember { SlideState() }
     if (state.slot >= 0 && slot != state.slot && on && state.height > 0) {
-        // From where it is drawn now (mid-glide included) to its new place.
-        state.from = (state.slot - slot) * (state.height + gap) + state.from * state.progress.floatValue
+        // From where it is drawn now (mid-glide included) to its new place. A row above that
+        // [collapsed] (r33wear: a departure that shrank away, see LeavingRows) leaves only its gap.
+        val step = if (collapsed) gap else state.height + gap
+        state.from = (state.slot - slot) * step + state.from * state.progress.floatValue
         state.progress.floatValue = 1f
     }
     state.slot = slot
@@ -537,7 +703,24 @@ private fun Modifier.watchSlide(slot: Int): Modifier = composed {
 // How long a departure row glides to its new place.
 private const val SLIDE_MILLIS = 320
 
+// After this long a load asked for by a pull no longer shows as running (see PullRefreshIndicator).
+private const val PULL_GIVE_UP_MILLIS = 15_000L
+
 // How long the crossed-out phone takes to show or go.
+/**
+ * The least height of the "Live trip" label above the trip card (r40wear): the list starts
+ * [top] below the top of the screen, and on a round one the card below the label must start
+ * low enough that its rounded upper corners stay inside the circle. 0 on a square screen.
+ */
+@Composable
+private fun liveLabelRoom(top: Dp): Dp {
+    val configuration = LocalConfiguration.current
+    if (!configuration.isScreenRound) return 0.dp
+    val diameter = minOf(configuration.screenWidthDp, configuration.screenHeightDp).toFloat()
+    val cardTop = RoundScreen.roundedCardTop(diameter, RoundScreen.listItemWidth(diameter), TRIP_CARD_CORNER.value, TRIP_CARD_EDGE.value)
+    return (cardTop.dp - top).coerceAtLeast(0.dp)
+}
+
 private const val PHONE_OFF_MILLIS = 250
 
 /**
@@ -570,10 +753,12 @@ private fun PhoneOffMark(shown: Boolean, onClick: () -> Unit) {
 @Composable
 private fun PhoneOffIcon(onClick: () -> Unit) {
     val description = stringResource(R.string.phone_off_icon)
+    // A pill of a full touch target's width, so it is easy to hit (r30wear).
     Box(
         modifier = Modifier
-            .size(PHONE_OFF_TOUCH)
-            .clip(CircleShape)
+            .size(width = PHONE_OFF_TOUCH, height = 28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(onClick = onClick)
             .semantics {
                 contentDescription = description
@@ -597,8 +782,8 @@ private fun PhoneOffIcon(onClick: () -> Unit) {
 @Composable
 private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit) {
     val listState = rememberScalingLazyListState()
-    ScreenScaffold(scrollState = listState) { contentPadding ->
-        ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().crownFocus()) {
+    ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
+        ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
             item {
                 Icon(
                     painterResource(R.drawable.ic_phone_off),
@@ -607,7 +792,7 @@ private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit) {
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            item { Note(stringResource(R.string.phone_off_info)) }
+            item { Note(stringResource(R.string.r30wear_phone_off_info)) }
             item { SmallAction(stringResource(R.string.reconnect), onClick = onReconnect, icon = R.drawable.ic_refresh, primary = true) }
             item { SmallAction(stringResource(R.string.phone_off_close), onClick = onClose, icon = R.drawable.ic_close) }
         }
@@ -620,7 +805,8 @@ private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit) {
  * once [play] is over) both are simply there.
  */
 @Composable
-private fun BrandHeader(play: Boolean) {
+private fun BrandHeader(play: Boolean, veil: () -> Float = { 0f }) {
+    val gone by animateFloatAsState(targetValue = veil(), animationSpec = if (rememberWatchAnimationsOn()) tween(160) else snap(), label = "headerVeil")
     val on = play && rememberWatchAnimationsOn()
     val mark = remember { Animatable(if (on) 0f else 1f) }
     val name = remember { Animatable(if (on) 0f else 1f) }
@@ -634,6 +820,7 @@ private fun BrandHeader(play: Boolean) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 2.dp, bottom = 4.dp)
+            .graphicsLayer { alpha = 1f - gone }
             .semantics(mergeDescendants = true) { heading() },
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -670,13 +857,14 @@ private fun BrandHeader(play: Boolean) {
  * which shows the loading rows meanwhile). It starts with what was shown last while the app runs.
  */
 @Composable
-private fun rememberNearbyGlance(running: Boolean, retry: Int): State<GlanceState> {
+private fun rememberNearbyGlance(running: Boolean, retry: Int, reload: Int = 0, onLoaded: () -> Unit = {}): State<GlanceState> {
+    val loaded by rememberUpdatedState(onLoaded)
     val context = LocalContext.current
     val grants by locationGrants.collectAsState()
     val state = remember { mutableStateOf<GlanceState>(NearbyGlances.last?.let { GlanceState.Shown(it) } ?: GlanceState.Loading) }
     // The last retry handled: only a new one shows the loading rows, not the page coming back.
     val retried = remember { intArrayOf(0) }
-    LaunchedEffect(running, grants, retry) {
+    LaunchedEffect(running, grants, retry, reload) {
         if (!running) return@LaunchedEffect
         if (retry != retried[0]) {
             retried[0] = retry
@@ -695,6 +883,7 @@ private fun rememberNearbyGlance(running: Boolean, retry: Int): State<GlanceStat
                 is NearbyGlanceResult.Failed -> GlanceState.Failed
                 is NearbyGlanceResult.Ready -> GlanceState.Shown(result.glance)
             }
+            loaded()
             delay(NEARBY_GLANCE_REFRESH_MILLIS)
         }
     }
@@ -762,24 +951,30 @@ private fun FavoriteButton(
     val secondary: (@Composable RowScope.() -> Unit)? = when {
         departure != null && time != null -> {
             {
-                LineBadge(departure.line, departure.product, color = departure.color)
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    departure.direction,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                // The next run crossfades in when the one before has left (r32wear).
+                WatchSwap(
+                    target = Triple(departure.line, departure.product, departure.direction) to departure.color,
                     modifier = Modifier.weight(1f, fill = false),
-                )
+                    contentAlignment = Alignment.CenterStart,
+                ) { (run, color) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LineBadge(run.first, run.second, color = color)
+                        Spacer(Modifier.width(4.dp))
+                        StopNameLine(run.third)
+                    }
+                }
                 Spacer(Modifier.width(4.dp))
-                WatchSwap(target = bigMinutesLabel(time, now), roll = true) { label -> Text(label, maxLines = 1, fontWeight = FontWeight.Bold) }
+                // "now" breathes gently, as in the lists.
+                val nowText = stringResource(R.string.now)
+                WatchSwap(target = bigMinutesLabel(time, now), roll = true) { label ->
+                    PrimeText(label, maxLines = 1, fontWeight = FontWeight.Bold, modifier = rememberWatchNowPulse(on = label == nowText))
+                }
             }
         }
         usual.isNotEmpty() -> {
             {
-                usual.forEach { line ->
-                    LineBadge(line.name, line.product)
-                    Spacer(Modifier.width(3.dp))
-                }
+                // Lines that do not fit become "+N" (r30wear).
+                BadgeRow(usual)
             }
         }
         subline != null -> {

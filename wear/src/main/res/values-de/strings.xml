@@ -91,9 +91,9 @@
     <string name="install_on_phone">Auf dem Handy installieren</string>
     <string name="look_at_phone">Schau aufs Handy</string>
     <string name="comfort_chip">Umstieg: %s</string>
-    <string name="comfort_relaxed">relaxed</string>
-    <string name="comfort_normal">normal</string>
-    <string name="comfort_risky">knapp</string>
+    <string name="comfort_relaxed">Relaxed</string>
+    <string name="comfort_normal">Normal</string>
+    <string name="comfort_risky">Knapp</string>
     <string name="comfort_very_risky">Sprint</string>
     <string name="start">Start</string>
     <string name="get_off_at_time">Aussteigen: %1$s · %2$s</string>
@@ -176,7 +176,7 @@
     <string name="about_title">Über Next Stop</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_open_source">Open Source · GPL-3.0</string>
-    <string name="about_on_phone">Lizenzen und Datenquellen findest du in den Einstellungen auf dem Handy.</string>
+    <string name="about_on_phone">Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap-Mitwirkende (ODbL). Lizenzen und alle Datenquellen findest du in den Einstellungen auf dem Handy.</string>
     <!-- Start page (live departures, favourites) and the ride page of a trip. -->
     <string name="all_departures">Alle Abfahrten</string>
     <string name="other_stop">Andere Haltestelle ›</string>

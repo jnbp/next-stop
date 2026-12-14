@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- r30wear: the redesign of the watch (0.3) -->
+    <string name="r30wear_plus_n">+%d</string>
+    <plurals name="r30wear_more_lines">
+        <item quantity="one">%d more line</item>
+        <item quantity="other">%d more lines</item>
+    </plurals>
+    <string name="r30wear_platform_instead">instead of %s</string>
+    <string name="r30wear_refresh">Refresh</string>
+    <string name="r30wear_phone_off_info">Phone not connected. Departures still come, favourites and the live trip do not.</string>
+    <string name="r30wear_more_notices">%1$s (+%2$d)</string>
+    <plurals name="r30wear_stops">
+        <item quantity="one">%d stop</item>
+        <item quantity="other">%d stops</item>
+    </plurals>
+    <string name="r30wear_you_are_here">You are here</string>
+    <string name="r30wear_ride_cancelled">%s is cancelled – the connection does not work like this.</string>
+    <string name="r30wear_missed_search">Missed – search again</string>
+    <string name="r30wear_leave_at">Leave at %s</string>
+    <string name="r30wear_departs_in_label">Departs in</string>
+    <string name="r30wear_departs_at_label">Departs at</string>
+    <string name="r30wear_line_due">%s due</string>
+    <string name="r30wear_overdue">overdue</string>
+    <string name="r30wear_seconds">%d s</string>
+    <string name="r30wear_board">Board</string>
+    <string name="r30wear_leave">Leave</string>
+    <string name="r30wear_any_moment">any moment</string>
+    <string name="r30wear_change_in">Change in</string>
+    <string name="r30wear_get_off_in">Get off in</string>
+    <string name="r30wear_next_station">Next station</string>
+    <string name="r30wear_change_word">change</string>
+    <string name="r30wear_get_off_word">get off</string>
+    <string name="r30wear_accent">Accent colour</string>
+    <string name="r30wear_accent_phone">As on the phone</string>
+    <string name="r30wear_accent_phone_hint">The colour scheme of the phone</string>
+    <string name="r30wear_accent_next_stop">Next Stop blue</string>
+    <string name="r30wear_accent_next_stop_hint">Blue with lime</string>
+    <string name="r30wear_accent_custom">Own colour</string>
+    <string name="r30wear_accent_custom_pick">Choose an own colour</string>
+    <string name="r30wear_accent_colour">Accent colour</string>
+    <string name="r30wear_alert_change">%1$s from %2$s</string>
+</resources>

@@ -43,7 +43,7 @@ private val FLAG_GLYPH_LIGHT = Color(0xFFECECEC)
  */
 @Composable
 fun rememberFlagLook(): FlagLook {
-    val dark = isDarkMapStyle(mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark))
+    val dark = isDarkMapStyle(mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark))
     val accent = AppColors.Blue
     val second = AppColors.Lime
     return remember(dark, accent, second) {

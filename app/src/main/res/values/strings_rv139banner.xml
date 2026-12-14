@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv139: the line under "Get off at …" in the blue box of the live trip: the main time first (the countdown's), then the GPS estimate. -->
+    <string name="rv139_arrival_at">arr. %1$s</string>
+    <plurals name="rv139_delay_late_spoken">
+        <item quantity="one">%1$d minute late</item>
+        <item quantity="other">%1$d minutes late</item>
+    </plurals>
+    <plurals name="rv139_delay_early_spoken">
+        <item quantity="one">%1$d minute early</item>
+        <item quantity="other">%1$d minutes early</item>
+    </plurals>
+</resources>

@@ -67,4 +67,18 @@ class FitPlanTest {
         val used = fit.heights.sum() + 2f * (fit.kept.size - 1)
         assertTrue(used <= small - 22f - 34f + 0.5f)
     }
+
+    @Test
+    fun theBoardingPageKeepsItsCarStripOnASmallWatch() {
+        // r39whint: the boarding page (label, line with platform, direction, countdown) dropped the
+        // car strip (66) and "Eher Mitte" under it (63) on a small watch, while the overview showed
+        // them. Now one line, ranked over the direction (81 > 80): it stays.
+        val before = plan(listOf(92, 85, 80, FIT_MUST, 66, 63), listOf(26f, 22f, 16f, 46f, 21f, 17f), small)
+        assertEquals(listOf(0, 1, 2, 3), before.kept)
+        val now = plan(listOf(92, 85, 80, FIT_MUST, 81), listOf(26f, 22f, 16f, 46f, 18f), small)
+        assertEquals(listOf(0, 1, 2, 3, 4), now.kept)
+        // Where even that is too much, the direction goes before the strip.
+        val tight = plan(listOf(92, 85, 80, FIT_MUST, 81), listOf(26f, 22f, 16f, 56f, 18f), small)
+        assertEquals(listOf(0, 1, 3, 4), tight.kept)
+    }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv71_places_and">und</string>
+    <string name="rv71_disruption_places_many">Störung an %1$d gemerkten Orten</string>
+    <string name="rv71_start_reset">Start wieder dein Standort</string>
+    <string name="rv71_start_undo">Rückgängig</string>
+    <string name="rv71_start_dismiss">Hinweis schließen</string>
+    <string name="rv71_start_open_title">Startort beim Öffnen</string>
+    <string name="rv71_start_open_text">Was mit einem selbst gewählten Start passiert, wenn du die App wieder öffnest. Klug: nach über 15 Minuten oder 300 m woanders wieder dein Standort, nie während einer Fahrt.</string>
+    <string name="rv71_start_open_smart">Klug zurücksetzen</string>
+    <string name="rv71_start_open_own">Immer mein Standort</string>
+    <string name="rv71_start_open_keep">Letzten behalten</string>
+    <string name="rv71_start_far_title">Hinweis auf deinen Halt</string>
+    <string name="rv71_start_far_text">Liegt ein behaltener Start weit weg, bietet die App den Halt an, an dem du gerade bist, und deinen Standort.</string>
+</resources>

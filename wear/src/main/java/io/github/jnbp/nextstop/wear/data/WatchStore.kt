@@ -2,6 +2,7 @@ package io.github.jnbp.nextstop.wear.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Node
@@ -82,6 +83,9 @@ object WatchStore {
     /** The destination chosen in the app for the tile "To a favourite"; null when none was chosen. */
     val tileTargetChoice = MutableStateFlow<Place?>(null)
 
+    /** r34tiles: the destination chosen for the tile "Nach Hause"; null when none was chosen (then home). */
+    val homeTileTargetChoice = MutableStateFlow<Place?>(null)
+
     /** The style of the map pictures: automatic (dark on the watch), light or dark. */
     val mapStyle = MutableStateFlow(MapStyleSetting.Auto)
 
@@ -95,10 +99,22 @@ object WatchStore {
     val openCompanion = MutableStateFlow(false)
 
     /** Whether the complications show their own icons (the trip's state, home, a warning), not the app's (see complicationIcon); off by default. */
-    val stateIcons = MutableStateFlow(false)
+    val stateIcons = MutableStateFlow(STATE_ICONS_DEFAULT)
 
     /** Whether the overview of the live trip shows the time travel pill when scrolled (see timeTravelShown); off by default. */
     val crownTimeTravel = MutableStateFlow(false)
+
+    /** Whether a full-screen map raises the screen's brightness while in front (rv142, see MapBrightness.kt); off by default. */
+    val mapBrighten = MutableStateFlow(false)
+
+    /** The accent colour of the watch as ARGB (see AccentColors.kt): the phone's by default. */
+    val accent = MutableStateFlow(NEXT_STOP_BLUE)
+
+    /** Where the accent comes from (see AccentChoice). */
+    val accentChoice = MutableStateFlow(AccentChoice.Phone)
+
+    /** The own accent colour, used when [accentChoice] is Custom. */
+    val accentCustom = MutableStateFlow(WATCH_ACCENT_PRESETS.first())
 
     /** The settings edited on the watch and on the phone, with the time of their last change (see WatchSettingsSync.kt). */
     private var settings: Map<String, SyncedSetting> = emptyMap()
@@ -109,14 +125,22 @@ object WatchStore {
     // Messages to the phone sent from places without a coroutine of their own (the data listener).
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    // rv122: where a change of the trip state came from, for the log: the thread and three callers.
+    private fun tripCaller(): String = Thread.currentThread().name + ": " +
+        Thread.currentThread().stackTrace.drop(4).take(3).joinToString(" < ") { it.className.substringAfterLast('.') + "." + it.methodName }
+
     private fun prefs(context: Context) = context.getSharedPreferences("wear-store", Context.MODE_PRIVATE)
 
     /** Fills the flows from what was stored before; cheap, for every start of the app, tile or complication. */
     fun load(context: Context) {
         val prefs = prefs(context)
-        places.value = SyncedPlaces.parse(prefs.getString(KEY_PLACES, null))
+        places.value = withOwnPicks(context, SyncedPlaces.parse(prefs.getString(KEY_PLACES, null)))
         tileTargetChoice.value = chosenTileTarget(context)
+        homeTileTargetChoice.value = storedPlace(context, KEY_HOME_TILE_TARGET)
         val stored = TripSnapshot.parse(prefs.getString(KEY_TRIP, null))
+        // rv122: a running trip that a load takes away was never meant to go (the watch walkthrough's
+        // trip did not open its page and was gone a moment later): said in the log, with who loaded.
+        if (trip.value.active && !stored.active) Log.d(LOG_TAG, "trip state: a load replaces the running trip by none (${tripCaller()})")
         trip.value = stored
         // A trip of the phone that the phone stopped writing (its process died) is not shown frozen.
         if (stored.stale(System.currentTimeMillis())) saveTrip(context, TripSnapshot.NONE)
@@ -127,8 +151,10 @@ object WatchStore {
         liveDepartures.value = settingFlag(settings, WatchSettingKeys.LIVE_DEPARTURES, default = true)
         animations.value = settingFlag(settings, WatchSettingKeys.ANIMATIONS, default = true)
         openCompanion.value = settingFlag(settings, WatchSettingKeys.OPEN_COMPANION, default = false)
-        stateIcons.value = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = false)
+        stateIcons.value = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
         crownTimeTravel.value = settingFlag(settings, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
+        mapBrighten.value = settingFlag(settings, WatchSettingKeys.MAP_BRIGHTEN, default = false)
+        applyAccent(settings)
         lastPhoneTrip.value = PhoneTripSeen(prefs.getLong(KEY_PHONE_TRIP_AT, 0L), prefs.getBoolean(KEY_PHONE_TRIP_RUNNING, false))
         CompanionAutoOpen.load(context)
         seedSettings(context)
@@ -193,6 +219,33 @@ object WatchStore {
         changeSetting(context, WatchSettingKeys.CROWN_TIME_TRAVEL, value.toString())
     }
 
+    /** Switches "Karte heller anzeigen" (rv142); the phone gets the change too. */
+    fun chooseMapBrighten(context: Context, value: Boolean) {
+        mapBrighten.value = value
+        changeSetting(context, WatchSettingKeys.MAP_BRIGHTEN, value.toString())
+    }
+
+    /** Chooses where the accent comes from (r30wear); the phone gets the change too. */
+    fun chooseAccent(context: Context, value: AccentChoice) {
+        changeSetting(context, WatchSettingKeys.ACCENT, value.name)
+        applyAccent(settings)
+    }
+
+    /** Chooses the own accent colour and switches to it; the phone gets the change too. */
+    fun chooseAccentCustom(context: Context, argb: Long) {
+        changeSetting(context, WatchSettingKeys.ACCENT_CUSTOM, argbText(argb))
+        changeSetting(context, WatchSettingKeys.ACCENT, AccentChoice.Custom.name)
+        applyAccent(settings)
+    }
+
+    /** The accent flows from [values]. */
+    private fun applyAccent(values: Map<String, SyncedSetting>) {
+        val choice = accentChoice(values[WatchSettingKeys.ACCENT]?.value)
+        accentChoice.value = choice
+        accentCustom.value = parseArgb(values[WatchSettingKeys.ACCENT_CUSTOM]?.value) ?: WATCH_ACCENT_PRESETS.first()
+        accent.value = watchAccentArgb(choice, values[WatchSettingKeys.PHONE_ACCENT]?.value, values[WatchSettingKeys.ACCENT_CUSTOM]?.value)
+    }
+
     /** The complications of the trip and the ongoing activity draw their icons anew: one request each, no polling. */
     private fun onTripIconsChanged(context: Context) {
         val app = context.applicationContext
@@ -244,7 +297,9 @@ object WatchStore {
         animations.value = settingFlag(merged, WatchSettingKeys.ANIMATIONS, default = true)
         openCompanion.value = settingFlag(merged, WatchSettingKeys.OPEN_COMPANION, default = false)
         crownTimeTravel.value = settingFlag(merged, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
-        val icons = settingFlag(merged, WatchSettingKeys.STATE_ICONS, default = false)
+        mapBrighten.value = settingFlag(merged, WatchSettingKeys.MAP_BRIGHTEN, default = false)
+        applyAccent(merged)
+        val icons = settingFlag(merged, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
         if (icons != stateIcons.value) {
             stateIcons.value = icons
             onTripIconsChanged(context)
@@ -278,9 +333,42 @@ object WatchStore {
 
     fun savePlaces(context: Context, json: String) {
         prefs(context).edit().putString(KEY_PLACES, json).apply()
-        places.value = SyncedPlaces.parse(json)
+        places.value = withOwnPicks(context, SyncedPlaces.parse(json))
         updateComfort(context)
         updateAlightReminders(context)
+    }
+
+    /**
+     * A place picked on the watch as a start or destination (r39whint): on top of "Zuletzt" at
+     * once, and written for the phone, whose history takes it (see RecentPicks.kt); the phone's
+     * list comes back with it. Nothing for the own position.
+     */
+    fun rememberPick(context: Context, place: Place) {
+        val prefs = prefs(context)
+        val picks = withPick(parsePicks(prefs.getString(KEY_PICKS, null)), place, System.currentTimeMillis())
+        val json = picksJson(picks)
+        prefs.edit().putString(KEY_PICKS, json).apply()
+        places.value = places.value.copy(recent = shownRecent(SyncedPlaces.parse(prefs.getString(KEY_PLACES, null)).recent, picks, places.value.phonePicksAt))
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                val request = PutDataMapRequest.create(Protocol.PATH_RECENT_WATCH).apply {
+                    dataMap.putString(Protocol.KEY_JSON, json)
+                }.asPutDataRequest().setUrgent()
+                Wearable.getDataClient(app).putDataItem(request).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // No Google Play services on this watch: the pick shows here alone.
+            }
+        }
+    }
+
+    // The phone's places with the picks of the watch it has not taken yet on top of "Zuletzt".
+    private fun withOwnPicks(context: Context, phone: SyncedPlaces): SyncedPlaces {
+        val picks = parsePicks(prefs(context).getString(KEY_PICKS, null))
+        if (picks.isEmpty()) return phone
+        return phone.copy(recent = shownRecent(phone.recent, picks, phone.phonePicksAt))
     }
 
     /** Switches the change time on the watch; it holds until the phone sends another one. */
@@ -312,7 +400,7 @@ object WatchStore {
     private fun updateAlightReminders(context: Context) {
         val prefs = prefs(context)
         // Places may not be parsed yet when an alert comes in before the app was opened.
-        if (!places.value.synced) places.value = SyncedPlaces.parse(prefs.getString(KEY_PLACES, null))
+        if (!places.value.synced) places.value = withOwnPicks(context, SyncedPlaces.parse(prefs.getString(KEY_PLACES, null)))
         val phone = places.value.phoneAlightReminders
         val chosen = if (prefs.contains(KEY_REMINDERS)) prefs.getBoolean(KEY_REMINDERS, true) else null
         val base = prefs.getString(KEY_REMINDERS_BASE, null)
@@ -328,6 +416,8 @@ object WatchStore {
     }
 
     fun saveTrip(context: Context, snapshot: TripSnapshot) {
+        // rv122: every end of a running trip in the log, with the code that ended it (rare: once a trip).
+        if (trip.value.active && !snapshot.active) Log.d(LOG_TAG, "trip state: the running trip ends (${tripCaller()})")
         prefs(context).edit().putString(KEY_TRIP, snapshot.toJson()).apply()
         trip.value = snapshot
         // The ongoing activity follows every state of the trip, of the phone or of the watch.
@@ -346,6 +436,7 @@ object WatchStore {
         val running = snapshot.active && !snapshot.stale(now)
         noteReceived(context, snapshot, running, now)
         if (running && endedOnWatch(context, snapshot)) {
+            Log.d(LOG_TAG, "phone trip state: dropped, this trip was ended on the watch")
             val app = context.applicationContext
             scope.launch { sendToPhone(app, Protocol.MSG_STOP_TRIP, ByteArray(0)) }
         } else if (running) {
@@ -422,6 +513,23 @@ object WatchStore {
         prefs(context).getString(KEY_TILE_TARGET, null)
             ?.let { runCatching { parsePlaceJson(JSONObject(it)) }.getOrNull() }
 
+    /** r34tiles: the destination of the tile "Nach Hause": the one chosen for it, else the favourite marked as home. */
+    fun homeTileTarget(context: Context): Place? = homeTileTarget(storedPlace(context, KEY_HOME_TILE_TARGET), places.value)
+
+    /** [homeTileTarget] from what is known already, for the screens. */
+    fun homeTileTarget(chosen: Place?, places: SyncedPlaces): Place? =
+        chosen ?: (places.favorites + places.saved).firstOrNull { it.icon == "Home" }?.place
+
+    /** r34tiles: keeps the destination of the tile "Nach Hause" (on the watch only). */
+    fun saveHomeTileTarget(context: Context, place: Place) {
+        prefs(context).edit().putString(KEY_HOME_TILE_TARGET, placeJson(place).toString()).apply()
+        homeTileTargetChoice.value = place
+    }
+
+    private fun storedPlace(context: Context, key: String): Place? =
+        prefs(context).getString(key, null)
+            ?.let { runCatching { parsePlaceJson(JSONObject(it)) }.getOrNull() }
+
     fun saveTileTarget(context: Context, place: Place) {
         val json = placeJson(place).toString()
         prefs(context).edit().putString(KEY_TILE_TARGET, json).apply()
@@ -430,12 +538,23 @@ object WatchStore {
     }
 
     /**
+     * rv128 review: true only while the watch walkthrough (androidTest, no phone) feeds its made-up
+     * states through [PhoneItems]: the items and messages of a paired phone are then left alone.
+     * On the emulator of 11 Dec a paired phone with Next Stop answered every [refresh] (start,
+     * resume) with its own places and trip, so the made-up favourites were gone from the start
+     * page. Never set by the app.
+     */
+    @Volatile
+    internal var phoneIsolated = false
+
+    /**
      * Reads the data items the phone wrote, checks whether a phone with Next Stop is
      * connected ([phone]) and asks it to write them again. Called on every start and resume
      * of the app and by the retry buttons. Nothing happens without a paired phone; what is
      * stored stays.
      */
     suspend fun refresh(context: Context) {
+        if (phoneIsolated) return
         try {
             val items = Wearable.getDataClient(context).dataItems.await()
             // Every phone that ever wrote the trip keeps its own item: the one to take is chosen
@@ -523,6 +642,7 @@ object WatchStore {
     fun uri(path: String): Uri = Uri.Builder().scheme("wear").path(path).build()
 
     private const val KEY_PLACES = "places"
+    private const val KEY_PICKS = "recent-picks"
     private const val KEY_TRIP = "trip"
     private const val KEY_PHONE_TRIP_AT = "phone-trip-at"
     private const val KEY_PHONE_TRIP_RUNNING = "phone-trip-running"
@@ -530,6 +650,7 @@ object WatchStore {
     private const val KEY_ENDED_AT = "ended-at"
     private const val KEY_ALERTED = "alerted"
     private const val KEY_TILE_TARGET = "tile-target"
+    private const val KEY_HOME_TILE_TARGET = "home-tile-target"
     private const val KEY_COMFORT = "comfort"
     private const val KEY_COMFORT_BASE = "comfort-base"
     private const val KEY_REMINDERS = "alight-reminders"

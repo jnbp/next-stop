@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- rv134: "Frühere Verbindungen zeigen" (see HurryEarlier.kt). -->
+    <string name="rv134_hurry_title">Frühere Verbindungen zeigen</string>
+    <string name="rv134_hurry_text">Bei einer Suche ab jetzt auch Verbindungen, zu denen du schon vor bis zu %1$d Min. hättest losgehen müssen, solange du sie mit Eile noch erreichst – mit „Langsamer unterwegs“ oder stufenfrei nur etwas zügiger als in deinem Tempo. Sie stehen vor der ersten Verbindung und sind markiert.</string>
+    <string name="rv134_hurry_off_text">Aus: Die erste Verbindung ist immer die erste, die du in deinem Tempo noch erreichst.</string>
+    <string name="rv134_hurry_value">%1$d Min.</string>
+    <string name="rv134_hurry_off">Aus</string>
+    <string name="rv134_hurry_default">Standard (%1$d Min.)</string>
+    <string name="rv134_hurry_word_brisk">jetzt los</string>
+    <string name="rv134_hurry_word_run">hopp hopp</string>
+    <string name="rv134_hurry_row_level_brisk">Nur wenn du dich beeilst: jetzt los · %1$s</string>
+    <string name="rv134_hurry_row_level_run">Nur wenn du dich beeilst: hopp hopp · %1$s</string>
+    <string name="rv134_hurry_row_brisk">Nur wenn du dich beeilst: jetzt los</string>
+    <string name="rv134_hurry_row_run">Nur wenn du dich beeilst: hopp hopp</string>
+</resources>

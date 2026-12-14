@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rv71_places_and">and</string>
+    <string name="rv71_disruption_places_many">Disruption near %1$d saved places</string>
+    <string name="rv71_start_reset">Start is your location again</string>
+    <string name="rv71_start_undo">Undo</string>
+    <string name="rv71_start_dismiss">Close hint</string>
+    <string name="rv71_start_open_title">Start when opening</string>
+    <string name="rv71_start_open_text">What happens to a start you chose yourself when you open the app again. Smart: after more than 15 minutes away or 300 m elsewhere it is your location again, never during a trip.</string>
+    <string name="rv71_start_open_smart">Reset smartly</string>
+    <string name="rv71_start_open_own">Always my location</string>
+    <string name="rv71_start_open_keep">Keep the last</string>
+    <string name="rv71_start_far_title">Hint at the stop you are at</string>
+    <string name="rv71_start_far_text">Where a kept start is far away, the app offers the stop you are at and your location instead.</string>
+</resources>

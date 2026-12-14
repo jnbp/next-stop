@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Realtime sources on top of Transitous (Settings > Advanced). -->
+    <string name="r30rt_overlays_note">The servers marked as unofficial are the public timetable servers of the transit associations, as Öffi uses them; they may change or be blocked at any time.</string>
+    <string name="r30rt_kind_trips">Delays and cancellations</string>
+    <string name="r30rt_kind_siri">Delays</string>
+    <string name="r30rt_kind_alerts">Disruption notices (beta)</string>
+    <string name="r30rt_kind_efa">Delays at the stop</string>
+    <string name="r30rt_overlay_open">Open data · %1$s · %2$s</string>
+    <string name="r30rt_overlay_efa">%1$s · unofficial, no open licence</string>
+    <string name="r30rt_link_licence">Licence</string>
+    <string name="r30rt_sources_use">Live times and disruption notices on top of Transitous</string>
+    <!-- Developer options: the check of the realtime sources. -->
+    <string name="r30rt_check">Data source check</string>
+    <string name="r30rt_check_text">Compares the live times of Transitous with every realtime source for a stop, while this window is open.</string>
+    <string name="r30rt_check_stop">Stop</string>
+    <string name="r30rt_check_search">Search</string>
+    <string name="r30rt_check_trip">Stops of the current trip</string>
+    <string name="r30rt_check_running">Checking %1$s · round %2$d</string>
+    <string name="r30rt_check_idle">Pick a stop.</string>
+    <string name="r30rt_check_copy">Copy</string>
+    <string name="r30rt_check_copied">Check copied</string>
+    <string name="r30rt_check_close">Close</string>
+</resources>

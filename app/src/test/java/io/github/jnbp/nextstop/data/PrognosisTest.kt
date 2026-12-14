@@ -214,4 +214,19 @@ class PrognosisTest {
         val calm = course.copy(stops = m41.take(4))
         assertTrue(calm.plausible() === calm)
     }
+
+    @Test
+    fun aFirstPrognosisAtTheTimeOfTheStopBeforeIsEstimated() {
+        // Boarded at 16:07 without live data; the next stop, planned 16:09, "16:07 −2".
+        val board = Stopover("Stop A", at(7), at(7))
+        val next = call("Stop B", 9, -2)
+        val shown = plausibleStops(listOf(board, next, call("Stop C", 12, -2)))
+        assertTrue(shown[1].estimated)
+        assertTrue(shown[1].time!!.isAfter(board.time))
+        assertFalse(shown[1].delaySeconds!! < -60)
+        shown.zipWithNext().forEach { (a, b) -> assertTrue(b.time!!.isAfter(a.time!!)) }
+        // A plain stop before an early but plausible call changes nothing.
+        val fine = listOf(board, call("Stop B", 12, -2))
+        assertTrue(plausibleStops(fine) === fine)
+    }
 }

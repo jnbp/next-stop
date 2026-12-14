@@ -180,7 +180,7 @@ fun WaysMapHeader(
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val animate = rememberAnimationsOn()
-    val styleUrl = mapStyleUrl(Appearance.mapStyle, AppColors.palette.dark)
+    val styleUrl = mapStyleUrl(Appearance.shownMapStyle(AppColors.palette.dark), AppColors.palette.dark)
     val description = stringResource(R.string.ways_map_description)
     BoxWithConstraints(
         modifier = modifier

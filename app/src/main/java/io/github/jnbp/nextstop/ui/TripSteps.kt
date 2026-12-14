@@ -1,6 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
 import io.github.jnbp.nextstop.data.CompanionPosition
+import io.github.jnbp.nextstop.data.EtaExtra
 import io.github.jnbp.nextstop.data.FixKind
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.KeptJourneyId
@@ -12,6 +13,7 @@ import io.github.jnbp.nextstop.data.RideState
 import io.github.jnbp.nextstop.data.RideTracker
 import io.github.jnbp.nextstop.data.byRide
 import io.github.jnbp.nextstop.data.rideState
+import io.github.jnbp.nextstop.data.shown
 import io.github.jnbp.nextstop.data.STANDING_SPEED
 import io.github.jnbp.nextstop.data.plausible
 import java.time.OffsetDateTime
@@ -166,7 +168,8 @@ fun tripStep(journey: Journey, now: OffsetDateTime, fix: PositionFix?): TripStep
     if (fix == null) return timedStep(journey, now)
     val state = rideState(journey, now, fix, RideTracker.etaFor(journey, now.toInstant().toEpochMilli()))
     if (!state.byPosition) return positionStep(timedStep(journey, now), journey, fix, now)
-    return rideStep(journey, state, now) ?: positionStep(timedStep(journey, now), journey, fix, now)
+    // What is shown: the provider's arrival unless there is a reason for the own estimate (variant A).
+    return rideStep(journey, state.shown(), now) ?: positionStep(timedStep(journey, now), journey, fix, now)
 }
 
 /**
@@ -189,6 +192,15 @@ fun rideJourney(journey: Journey, now: OffsetDateTime): Journey {
     val shown = journey.plausible()
     return shown.byRide(currentRideState(journey, now), now)
 }
+
+/**
+ * [journey] with its times as the trip shows them at [now] (see [RideState.shown]): as
+ * [rideJourney], but the ride on board arrives at the provider's time unless there is a reason
+ * for the own estimate (variant A). For what is shown only; the reminders and the wake-up
+ * alarm keep [rideJourney].
+ */
+fun shownRideJourney(journey: Journey, now: OffsetDateTime): Journey =
+    journey.plausible().byRide(currentRideState(journey, now).shown(), now)
 
 /**
  * The step of [journey] by the ride [state] (by position) at [now]: on board, get off at the
@@ -317,9 +329,10 @@ fun positionStep(
             val late = shown.arrival.isBefore(earliest)
             val time = if (late) earliest else shown.arrival
             if (timed.kind == getOff && timed.leg === leg) {
-                if (late) timed.copy(time = time, estimated = true) else timed
+                // On a diversion the time is a guess, late or not.
+                if (late) timed.copy(time = time, estimated = true) else if (fix.diverted) timed.copy(estimated = true) else timed
             } else {
-                TripStep(getOff, time, leg, shown.to, estimated = late || shown.arrivalEstimated)
+                TripStep(getOff, time, leg, shown.to, estimated = late || shown.arrivalEstimated || fix.diverted)
             }
         }
         FixKind.AtEnd -> {
@@ -391,6 +404,16 @@ fun routePhase(index: Int, leg: Leg, now: OffsetDateTime, state: RideState): Rou
             else -> RoutePhase.Ahead
         }
     }
+    // rv81: on foot to (or waiting for) a ride by position or by the traveller's word: the walk
+    // to it is under way and the ride lies ahead, whatever the clock says (not "ridden").
+    val toRide = state.byPosition && state.legIndex >= 0 && (state.stage == RideStage.Walking || state.stage == RideStage.Waiting)
+    if (toRide) {
+        return when {
+            index < state.doneBefore -> RoutePhase.Behind
+            index < state.legIndex -> if (leg.walking) RoutePhase.Riding else RoutePhase.Behind
+            else -> RoutePhase.Ahead
+        }
+    }
     return when {
         !now.isBefore(leg.arrival) -> RoutePhase.Behind
         !now.isBefore(leg.departure) -> RoutePhase.Riding
@@ -413,3 +436,20 @@ fun ridePositionOnWay(way: List<Pair<Double, Double>>, along: Double): Pair<Doub
     }
     return way.last()
 }
+
+/**
+ * Where the ride to board of [step] goes, as a step names a place of its ride (see
+ * shownRideStop); null on board and on foot, and where the provider sent no direction.
+ */
+internal fun stepDirection(step: TripStep): String? {
+    if (step.kind != StepKind.Board) return null
+    val leg = step.leg ?: return null
+    return leg.direction?.takeIf { it.isNotBlank() }?.let { io.github.jnbp.nextstop.data.shownRideStop(leg, it) }?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * r65: the small extra line under the step of the blue box ("laut GPS ca. 17:06", see etaExtra)
+ * for [step]: only while getting off is the step, the arrival it speaks of. The same in every
+ * view of the live trip (the new ones and "Klassisch").
+ */
+fun stepEtaExtra(step: TripStep, extra: EtaExtra?): EtaExtra? = extra?.takeIf { step.kind == StepKind.GetOff }

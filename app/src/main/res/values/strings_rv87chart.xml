@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Read out for the pill at the top of the connection chart's time axis when "now" lies above the hours shown; the placeholder is the time. -->
+    <string name="chart_now_above">Now %1$s, before the times shown</string>
+</resources>

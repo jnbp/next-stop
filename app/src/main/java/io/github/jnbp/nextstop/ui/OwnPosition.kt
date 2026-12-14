@@ -276,6 +276,8 @@ internal fun ownRidePath(journey: Journey?): List<Pair<Double, Double>>? {
     if (journey == null) return null
     val fix = CompanionPosition.fixFor(journey) ?: return null
     if (fix.kind != FixKind.OnRide && fix.kind != FixKind.AtEnd || fix.byTimes) return null
+    // On a diversion the vehicle is where the traveller is, not on the planned way.
+    if (fix.diversion?.diverted == true) return null
     val leg = journey.plausible().legs.getOrNull(fix.legIndex) ?: return null
     return rideWay(leg).takeIf { it.size >= 2 }
 }

@@ -67,6 +67,16 @@ const LINK_DICTIONARY = [
 ].join('');
 
 /**
+ * The preset dictionary of v4 route links (LINK_DICTIONARY_4 in ui/JourneyShare.kt, byte for
+ * byte): the one of v3 and after it the frames of rides that route links write most (picked one by
+ * one for the shortest links of the sample connections in test/fixtures/route-samples.json).
+ * Like the one of v3 it can never change: a new dictionary needs a new format version.
+ */
+const LINK_DICTIONARY_4 = LINK_DICTIONARY + [
+  ',"tram","', ',"bus","', ',"suburban","S ', ',"subway","U ', '",0,0,0,', ',"regional","',
+].join('');
+
+/**
  * Raw deflate data (RFC 1951, as java.util.zip.Deflater(nowrap = true) writes it) unpacked to a
  * UTF-8 string by the browser itself (DecompressionStream). Rejects with Error("unsupported") in
  * browsers without it and with Error("data") for broken data.
@@ -133,14 +143,18 @@ async function inflateRawBytes(bytes) {
   return all;
 }
 
-// A v3 fragment: "3", the sender's language ("d" German, "e" English, "0" another or none) and the data.
-const V3_FRAGMENT = /^#?3([de0])([A-Za-z0-9_-]+)$/;
+// A v3 or v4 fragment: the version ("3", "4" for route links), the sender's language ("d" German,
+// "e" English, "0" another or none) and the data.
+const V3_FRAGMENT = /^#?([34])([de0])([A-Za-z0-9_-]+)$/;
 const V3_LANGUAGES = { d: 'de', e: 'en', 0: null };
+// The dictionary of each of these versions.
+const V3_DICTIONARIES = { 3: LINK_DICTIONARY, 4: LINK_DICTIONARY_4 };
 
 /**
  * The parts of a link fragment: the format version, the sender's language (null when absent)
- * and the payload as text. v3 "#3d<data>": JSON without keys (expandLive3, expandRoute3),
- * raw-deflated with LINK_DICTIONARY, then base64url; v2 "#v=2&l=de&d=<data>": JSON with keys,
+ * and the payload as text. v4 "#4d<data>" (route links only): JSON without keys (expandRoute4),
+ * raw-deflated with LINK_DICTIONARY_4, then base64url; v3 "#3d<data>": JSON without keys
+ * (expandLive3, expandRoute3), raw-deflated with LINK_DICTIONARY, then base64url; v2 "#v=2&l=de&d=<data>": JSON with keys,
  * raw-deflated, then base64url; v1 "#v=1&d=<base64url JSON>". Rejects with Error("version"),
  * Error("data") or Error("unsupported") (no DecompressionStream in this browser).
  */
@@ -149,12 +163,13 @@ async function readLinkFragment(hash) {
   if (v3) {
     let bytes;
     try {
-      bytes = base64UrlBytes(v3[2]);
+      bytes = base64UrlBytes(v3[3]);
     } catch (e) {
       throw new Error('data');
     }
     if (bytes.length === 0) throw new Error('data');
-    return { version: 3, lang: V3_LANGUAGES[v3[1]], text: await inflateRawWithDictionary(bytes, LINK_DICTIONARY) };
+    const version = Number(v3[1]);
+    return { version, lang: V3_LANGUAGES[v3[2]], text: await inflateRawWithDictionary(bytes, V3_DICTIONARIES[version]) };
   }
   const params = new URLSearchParams(String(hash || '').replace(/^#/, ''));
   const version = params.get('v');
@@ -181,7 +196,7 @@ async function readLinkFragment(hash) {
 /** The sender's language of a link fragment of any version ("de", "en", ...), null when it has none. */
 function linkLanguage(hash) {
   const v3 = V3_FRAGMENT.exec(String(hash || ''));
-  if (v3) return V3_LANGUAGES[v3[1]];
+  if (v3) return V3_LANGUAGES[v3[2]];
   return new URLSearchParams(String(hash || '').replace(/^#/, '')).get('l');
 }
 
@@ -538,6 +553,64 @@ function tripUrl(leg) {
 // network map, which belong to a U-Bahn named U... or an S-Bahn named S... in the VBB area only;
 // then by kind and product.
 // The U-Bahn colours are those of the BVG's current line signs.
+/*
+ * Rides without a trip a page can ask for (the route page, and since rv96 the live page): the
+ * app found them at a backend whose trip ids the pages cannot use (VBB HAFAS "vbb~",
+ * public-transport-enabler "pte~"), so the link has no trip for them (a route link a coarse way
+ * at most, routeLeg in ui/JourneyShare.kt; a live link no way at all). When the ride leaves from
+ * a stop with a VBB number (900100003; VBB, BVG and pte name stops alike), the page asks the BVG
+ * for the departures there at the planned minute and takes the trip of the same line, once that
+ * trip runs on to where the ride is left (confirmsRide): then the ride has live times and its
+ * true way like any other. One more request per such ride, to the same API; nothing else changes.
+ */
+const VBB_STOP = /^9\d{8}$/;
+
+/** Whether the page can look for the trip of [leg] (a ride without a trip from a VBB stop, with a line). */
+function findableRide(leg) {
+  return !leg.walk && !leg.trip && !leg.unfindable && !!leg.line && leg.from.planned !== null && VBB_STOP.test(leg.from.id || '');
+}
+
+/** The departures at the stop [leg] leaves from, around its planned minute (BVG HAFAS REST). */
+function departuresUrl(leg) {
+  const when = new Date(leg.from.planned - 60000).toISOString();
+  return BVG_URL + '/stops/' + encodeURIComponent(leg.from.id) + '/departures?when=' + encodeURIComponent(when) +
+    '&duration=4&results=40&remarks=false&linesOfStops=false';
+}
+
+const lineKey = (name) => String(name || '').replace(/\s+/g, '').toUpperCase();
+
+/**
+ * The trip id of [leg] in an answer of [departuresUrl]: a departure of the same line at the same
+ * planned minute; of several (two directions), the one of the leg's direction. Null when none
+ * or when it stays ambiguous.
+ */
+function matchDeparture(json, leg) {
+  const list = Array.isArray(json) ? json : json && Array.isArray(json.departures) ? json.departures : [];
+  const line = lineKey(leg.line);
+  const found = list.filter((d) => {
+    if (!d || typeof d.tripId !== 'string' || !d.tripId || d.tripId.length > LIMITS.id || !d.line) return false;
+    const planned = Date.parse(d.plannedWhen || '');
+    return Math.abs(planned - leg.from.planned) < 60000 && lineKey(canonicalLine(d.line.name, d.line.product)) === line;
+  });
+  const ids = [...new Set(found.map((d) => d.tripId))];
+  if (ids.length <= 1) return ids[0] || null;
+  const dir = lineKey(leg.direction);
+  const same = [...new Set(found.filter((d) => dir && lineKey(d.direction) === dir).map((d) => d.tripId))];
+  return same.length === 1 ? same[0] : null;
+}
+
+/**
+ * Whether the trip found for [leg] by [matchDeparture] (parsed, [data]) is the ride: it calls at
+ * the stop the ride leaves from and later at the one it gets off at. A trip of the same line at
+ * the same minute in the other direction (the only one on the board when the right one is
+ * missing there) calls at them the other way round and is dropped, as is an answer without stops.
+ */
+function confirmsRide(data, leg) {
+  if (!data || !Array.isArray(data.stops) || !data.stops.length) return false;
+  const i = matchStop(data.stops, leg.from, null, 'dep');
+  return i >= 0 && matchStop(data.stops, leg.to, i, 'arr') > i;
+}
+
 const LINE_COLORS = {
   U1: '#419328', U2: '#ED3C12', U3: '#016144', U4: '#FFC101', U5: '#603B2C', U6: '#504F87',
   U7: '#0279BD', U8: '#013F75', U9: '#F96815',
@@ -1084,6 +1157,7 @@ const api = {
   inflateRaw,
   inflateRawWithDictionary,
   LINK_DICTIONARY,
+  LINK_DICTIONARY_4,
   readLinkFragment,
   linkLanguage,
   pickLanguage,
@@ -1125,6 +1199,10 @@ const api = {
   expectedTime,
   matchStop,
   tripUrl,
+  findableRide,
+  departuresUrl,
+  matchDeparture,
+  confirmsRide,
   LINE_COLORS,
   PRODUCT_COLORS,
   BERLIN_TRAMS,

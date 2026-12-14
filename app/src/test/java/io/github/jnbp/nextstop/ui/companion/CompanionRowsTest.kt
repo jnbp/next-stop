@@ -2,6 +2,7 @@ package io.github.jnbp.nextstop.ui.companion
 
 import io.github.jnbp.nextstop.data.PickerMode
 import io.github.jnbp.nextstop.data.StopRowSpec
+import io.github.jnbp.nextstop.data.stopRows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -101,9 +102,34 @@ class CompanionRowsTest {
         // #187: from the boarding stop on, not from the last stop passed.
         val rows = journeyStopRows(10, 3.4f, JourneyRidePhase.Riding, expanded = false)
         assertEquals(StopRowSpec.Single(0), rows.first())
-        assertEquals((0..3).map { StopRowSpec.Single(it) }, rows.take(4))
+        // r37: the stops passed between the boarding stop and the last one passed fold.
+        assertEquals(listOf(StopRowSpec.Single(0), StopRowSpec.Folded(1, 2, passed = true), StopRowSpec.Single(3)), rows.take(3))
         assertEquals(StopRowSpec.Single(9), rows.last())
-        assertTrue(rows.any { it is StopRowSpec.Folded })
+        assertTrue(rows.any { it is StopRowSpec.Folded && !it.passed })
+    }
+
+    // r37: the next stop is the one after the last stop passed; the folded rows always keep it.
+    @Test
+    fun theNextStopFollowsTheLastOnePassedAndStaysWhenFolded() {
+        assertEquals(1, nextStopRow(0f, 14))
+        assertEquals(5, nextStopRow(4.3f, 14))
+        assertEquals(14, nextStopRow(13.9f, 14))
+        assertEquals(-1, nextStopRow(-1f, 14))
+        assertEquals(-1, nextStopRow(14f, 14))
+        for (tenth in 0 until 140) {
+            val position = tenth / 10f
+            val rows = journeyStopRows(15, position, JourneyRidePhase.Riding, expanded = false)
+            val next = nextStopRow(position, 14)
+            assertTrue("$position", rows.any { it is StopRowSpec.Single && it.index == next })
+            assertTrue("$position", rows.any { it is StopRowSpec.Single && it.index == next - 1 })
+        }
+    }
+
+    // r37 (the owner 21.11.): the next ride, before boarding, shows only where to board and where to get off.
+    @Test
+    fun nextRideFoldsToFirstAndLast() {
+        val rows = journeyStopRows(15, -1f, JourneyRidePhase.Next, expanded = false)
+        assertEquals(listOf(StopRowSpec.Single(0), StopRowSpec.Folded(1, 13), StopRowSpec.Single(14)), rows)
     }
 
     @Test
@@ -172,12 +198,12 @@ class CompanionRowsTest {
         assertEquals(PickerShow.Link, pickerShow(4, over = false, active = 2, open = null, mode = PickerMode.AllOpen))
         // Past changes never show one, whatever the setting.
         assertEquals(PickerShow.None, pickerShow(2, over = true, active = 2, open = null, mode = PickerMode.AllOpen))
-        // Nothing chosen yet: only the next one open (#203).
-        assertEquals(PickerMode.NextOpen, PickerMode.fromStored(null))
+        // Nothing chosen yet: rv132, always folded (before, #203: only the next one open).
+        assertEquals(PickerMode.Folded, PickerMode.fromStored(null))
         assertEquals(PickerMode.Folded, PickerMode.fromStored("Folded"))
         assertEquals(PickerMode.NextOpen, PickerMode.fromStored("NextOpen"))
-        // An unknown stored name reads as the default: the active change opens by itself.
-        assertEquals(PickerShow.Open, pickerShow(2, over = false, active = 2, open = null, mode = PickerMode.fromStored("x")))
+        // An unknown stored name reads as the default (rv132: folded): the active change does not open by itself.
+        assertEquals(PickerShow.Link, pickerShow(2, over = false, active = 2, open = null, mode = PickerMode.fromStored("x")))
     }
 
     @Test
@@ -304,5 +330,41 @@ class CompanionRowsTest {
         assertEquals(PickerShow.Open, pickerShow(4, over = false, active = activeChangeKeepLegs(4, listOf(2, 4), 2, 4), open = 4))
         // Folded again: the broken one has the departures.
         assertEquals(2, activeChangeKeepLegs(4, listOf(2, 4), broken = 2, opened = null))
+    }
+
+    @Test
+    fun oneToThreeStopsBetweenAreAlwaysListed() {
+        // r45fb: a U9 ride with three stops between shows them all, folded or not.
+        assertEquals((0..4).map { StopRowSpec.Single(it) }, journeyStopRows(5, -1f, JourneyRidePhase.Next, expanded = false))
+        assertEquals((0..3).map { StopRowSpec.Single(it) }, journeyStopRows(4, -1f, JourneyRidePhase.Later, expanded = false))
+        assertEquals((0..2).map { StopRowSpec.Single(it) }, journeyStopRows(3, -1f, JourneyRidePhase.Next, expanded = false))
+    }
+
+    @Test
+    fun fourStopsBetweenAndMoreFoldIntoOneRow() {
+        assertEquals(
+            listOf(StopRowSpec.Single(0), StopRowSpec.Folded(1, 4), StopRowSpec.Single(5)),
+            journeyStopRows(6, -1f, JourneyRidePhase.Next, expanded = false),
+        )
+        assertEquals(4, (journeyStopRows(6, -1f, JourneyRidePhase.Later, expanded = false)[1] as StopRowSpec.Folded).count)
+        assertEquals(7, journeyStopRows(7, -1f, JourneyRidePhase.Next, expanded = true).size)
+    }
+
+    @Test
+    fun onBoardOneToThreeStopsBetweenAreListedMoreFoldAsBefore() {
+        // r45fb: three stops between, on board: all of them.
+        assertEquals((0..4).map { StopRowSpec.Single(it) }, journeyStopRows(5, 1.5f, JourneyRidePhase.Riding, expanded = false))
+        assertEquals((0..2).map { StopRowSpec.Single(it) }, journeyStopRows(3, 0.2f, JourneyRidePhase.Riding, expanded = false))
+        // Four and more: the folds of r37.
+        assertEquals(stopRows(10, 3.4f, expanded = false), journeyStopRows(10, 3.4f, JourneyRidePhase.Riding, expanded = false))
+        assertTrue(journeyStopRows(6, 0.5f, JourneyRidePhase.Riding, expanded = false).any { it is StopRowSpec.Folded })
+    }
+
+    @Test
+    fun theStopsBetweenAreQuietButTheNextOne() {
+        assertTrue(quietStopRow(2, 5, next = false))
+        assertFalse(quietStopRow(2, 5, next = true))
+        assertFalse(quietStopRow(0, 5, next = false))
+        assertFalse(quietStopRow(5, 5, next = false))
     }
 }

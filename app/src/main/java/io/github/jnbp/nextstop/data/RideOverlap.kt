@@ -65,7 +65,11 @@ fun withSeatingInBounds(journey: Journey): Journey {
         val leaves: OffsetDateTime = legs[next].departure
         if (!leg.arrival.isAfter(leaves)) continue
         val list = fixed ?: legs.toMutableList().also { fixed = it }
-        list[index] = leg.copy(arrival = if (leaves.isBefore(leg.departure)) leg.departure else leaves, arrivalEstimated = true)
+        list[index] = leg.copy(
+            arrival = if (leaves.isBefore(leg.departure)) leg.departure else leaves,
+            arrivalEstimated = true,
+            arrivalBasis = EstimateBasis.BeforeNextRide(legs[next].line, leaves, reported = leg.arrival, realtime = leg.realtime),
+        )
     }
     return fixed?.let { journey.copy(legs = it) } ?: journey
 }

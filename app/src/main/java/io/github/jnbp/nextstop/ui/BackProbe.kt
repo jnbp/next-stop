@@ -3,6 +3,7 @@ package io.github.jnbp.nextstop.ui
 import android.app.Activity
 import android.content.Context
 import android.os.Build
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
@@ -41,6 +42,10 @@ import kotlin.math.roundToInt
  * It ends with a summary: the largest move of that content (0 px when nothing is laid out
  * anew at the start of a gesture) and the steps of the rows in one frame beyond what the
  * gesture moved in it.
+ * "Let go" ([run] with letGo) lets the gesture go instead of calling it off and counts, in
+ * every frame drawn until the page is gone, how opaque the page it closes is drawn (for the
+ * page of a journey, see [leaving]): a frame in which it comes back is a flash, counted as drawn
+ * and as it would have been drawn without the check made while drawing (see backLeftGone).
  */
 internal object BackProbe {
     private const val RISE_MILLIS = 600L
@@ -68,6 +73,12 @@ internal object BackProbe {
     /** Progress events the back handler got (counted by BackMilestones). */
     var events = 0
 
+    /**
+     * How opaque the page that back closes is drawn now, without and with the check made while
+     * drawing (see backPageAlpha); set by the page of a journey while it is composed.
+     */
+    var leaving: (() -> Pair<Float, Float>)? = null
+
     var running by mutableStateOf(false)
         private set
 
@@ -81,7 +92,7 @@ internal object BackProbe {
         return if (at.isAttached) at.positionInRoot().y else null
     }
 
-    suspend fun run(context: Context) {
+    suspend fun run(context: Context, letGo: Boolean = false) {
         if (!BackLog.on || running) return
         val driver = context.backActivity()?.let { BackDriver.of(it) }
         if (driver == null) {
@@ -90,6 +101,23 @@ internal object BackProbe {
             return
         }
         running = true
+        // Every frame drawn: how opaque the page that is let go of is (see leaving).
+        val decor = context.backActivity()?.window?.decorView
+        val rawFlashes = BackFlashCount()
+        val drawnFlashes = BackFlashCount()
+        var released = false
+        var drawnFrames = 0
+        val onDraw = ViewTreeObserver.OnPreDrawListener {
+            val sample = leaving?.invoke()
+            if (released && sample != null) {
+                drawnFrames++
+                val raw = rawFlashes.frame(sample.first)
+                val drawn = drawnFlashes.frame(sample.second)
+                BackLog.log("probe draw $drawnFrames page alpha=${fmt(sample.second)} unchecked=${fmt(sample.first)}" + (if (drawn) " FLASH" else "") + (if (raw && !drawn) " (flash caught)" else ""))
+            }
+            true
+        }
+        if (letGo) decor?.viewTreeObserver?.addOnPreDrawListener(onDraw)
         try {
             withFrameNanos { }
             val key = front
@@ -129,9 +157,14 @@ internal object BackProbe {
                         phase = "hold"
                         progress = REACH
                     }
-                    phase != "cancel" && phase != "settle" -> {
-                        driver.cancel()
-                        phase = "cancel"
+                    phase != "cancel" && phase != "letgo" && phase != "settle" -> {
+                        if (letGo) {
+                            released = true
+                            driver.commit()
+                        } else {
+                            driver.cancel()
+                        }
+                        phase = if (letGo) "letgo" else "cancel"
                         progress = 0f
                     }
                     millis < RISE_MILLIS + HOLD_MILLIS + SETTLE_MILLIS -> phase = "settle"
@@ -184,14 +217,21 @@ internal object BackProbe {
                 lastSource = source
             }
             val seen = events - eventsBefore
-            val summary = "probe summary front=$key frames=$frames events=$seen max|dTop|=${px(maxMove)}px" +
+            val flashes = if (letGo) {
+                " letGo pageFrames=$drawnFrames flashFrames=${drawnFlashes.flashes} (unchecked ${rawFlashes.flashes})"
+            } else {
+                ""
+            }
+            val summary = "probe summary front=$key frames=$frames events=$seen max|dTop|=${px(maxMove)}px" + flashes +
                 (if (moveFrame > 0) " (frame $moveFrame)" else "") +
                 " rowJumps=$rowJumps maxRowStepBeyondGesture=${fmt(maxRowStep)} rowSourceChanges=$sourceChanges" +
                 " rowsAtCancelEnd=" + (if (handover > 0) "[$ends ] (flags cleared in f$handover)" else "flags not cleared within the probe") +
                 (if (seen == 0) " WARNING: the handler got no progress events" else "")
             BackLog.log(summary)
-            Toast.makeText(context, "Back probe: max |dTop| ${px(maxMove)} px, row jumps $rowJumps", Toast.LENGTH_LONG).show()
+            val told = if (letGo) "Back probe (let go): flash frames ${drawnFlashes.flashes} (unchecked ${rawFlashes.flashes})" else "Back probe: max |dTop| ${px(maxMove)} px, row jumps $rowJumps"
+            Toast.makeText(context, told, Toast.LENGTH_LONG).show()
         } finally {
+            decor?.viewTreeObserver?.let { if (it.isAlive) it.removeOnPreDrawListener(onDraw) }
             running = false
         }
     }
@@ -207,6 +247,7 @@ private class BackDriver(
     val start: (Float) -> Unit,
     val progress: (Float) -> Unit,
     val cancel: () -> Unit,
+    val commit: () -> Unit,
 ) {
     companion object {
         // Where the probe's finger is: at the left edge, in the middle of a phone.
@@ -224,6 +265,8 @@ private class BackDriver(
                 start = { shown -> dispatcher.dispatchOnBackStarted(compat(shown)) },
                 progress = { shown -> dispatcher.dispatchOnBackProgressed(compat(shown)) },
                 cancel = { dispatcher.dispatchOnBackCancelled() },
+                // Let go: the back the gesture started (its handler ends the gesture and goes back).
+                commit = { dispatcher.onBackPressed() },
             )
         }
 
@@ -235,6 +278,7 @@ private class BackDriver(
             start = { shown -> callback.onBackStarted(BackEvent(TOUCH_X, TOUCH_Y, shown, BackEvent.EDGE_LEFT)) },
             progress = { shown -> callback.onBackProgressed(BackEvent(TOUCH_X, TOUCH_Y, shown, BackEvent.EDGE_LEFT)) },
             cancel = { callback.onBackCancelled() },
+            commit = { callback.onBackInvoked() },
         )
     }
 }

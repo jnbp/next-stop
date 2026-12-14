@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wake_sound_title">Weckton</string>
+    <string name="wake_sound_text">Der Aufwach-Alarm vibriert erst, nach 15 Sekunden klingelt er mit diesem Ton, zuerst leise, dann lauter, in der Lautstärke für Wecker.</string>
+    <string name="wake_sound_pick">Auswählen</string>
+    <string name="wake_sound_device">Weckton des Geräts</string>
+    <string name="wake_sound_vibrate_only">Nur Vibration</string>
+    <string name="search_none">Keine Treffer. Anders schreiben oder einen Ort in der Nähe suchen.</string>
+</resources>
