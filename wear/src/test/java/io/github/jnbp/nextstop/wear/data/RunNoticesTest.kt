@@ -55,4 +55,14 @@ class RunNoticesTest {
         // An older phone sends neither: nothing breaks.
         assertEquals(emptyList<RunNotice>(), noticesAt(null, parseNoticeTable(null)))
     }
+
+    @Test
+    fun liftNoticesLeaveTheBoardAndItsCountUnlessThePhoneShowsThem() {
+        // rv196: "Aufzug außer Betrieb (+1)" only for step-free travel, as on the phone.
+        val board = listOf(dep(warnings = listOf("Aufzug außer Betrieb", "Umleitung")))
+        assertEquals(listOf(RunNotice("Umleitung", "")), boardNotices(board, liftNotices = false))
+        assertEquals(2, boardNotices(board, liftNotices = true).size)
+        assertEquals("Umleitung" to 0, boardDisruption(board, liftNotices = false))
+        assertEquals("Aufzug außer Betrieb" to 1, boardDisruption(board, liftNotices = true))
+    }
 }

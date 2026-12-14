@@ -159,6 +159,8 @@ object LineColors {
         providedText: Int? = null,
     ): Style? {
         berlinSubwayStyle(line, product, at)?.let { return it }
+        // rv178: a Metro line of Berlin keeps the BVG colour of its product (null here), whatever a provider sent.
+        if (berlinMetroLine(line, product, at)) return null
         if (provided != null) return Style(provided, providedText)
         berlinRapid(line, product, at)?.let { return Style(it, null) }
         val known = lookup(rapidLineName(line, product), product, at ?: focus) ?: return null
@@ -192,6 +194,37 @@ object LineColors {
         val color = berlinRapid(line, "subway", at) ?: return null
         return Style(color, berlinSubwayText(name))
     }
+
+    /**
+     * rv178: true for a Metro line of Berlin ("M46", "M10") of a bus, a tram or no named product,
+     * placed in Berlin ([inBerlin]; without [at] where the app looks, else Berlin). Such a line
+     * takes the BVG's colour of its product (see [berlinMetroProduct]) and never a colour a
+     * provider sent: a MetroBus came green on the map.
+     */
+    fun berlinMetroLine(line: String?, product: String, at: Pair<Double, Double>?): Boolean {
+        if (berlinMetroProduct(line, product) == null) return false
+        val place = at ?: focus ?: BERLIN_CENTRE
+        return inBerlin(place.first, place.second)
+    }
+
+    /**
+     * The product of the Metro line [line] of Berlin as sent ([product] "bus" or "tram"), or, where
+     * none is sent (""), by its name: a MetroTram for [BERLIN_METRO_TRAMS], else a MetroBus.
+     * Null for a line that is no Metro line or another product.
+     */
+    fun berlinMetroProduct(line: String?, product: String): String? {
+        val name = nameKey(line) ?: return null
+        if (!BERLIN_METRO_NAME.matches(name)) return null
+        return when (product) {
+            "bus", "tram" -> product
+            "" -> if (name in BERLIN_METRO_TRAMS) "tram" else "bus"
+            else -> null
+        }
+    }
+
+    /** The BVG's MetroTram lines; every other M line of Berlin is a MetroBus. */
+    val BERLIN_METRO_TRAMS: Set<String> = setOf("M1", "M2", "M4", "M5", "M6", "M8", "M10", "M13", "M17")
+    private val BERLIN_METRO_NAME = Regex("^M[0-9]{1,2}$")
 
     /**
      * The name of [line] of [product] as a key of [BERLIN_RAPID] ("U1", "S41"), where the name

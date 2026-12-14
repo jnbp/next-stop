@@ -11,7 +11,7 @@ import org.junit.Test
 /** The built index of the settings search: what it holds, and that hidden rows are left out. */
 class SettingsIndexEntriesTest {
     private val nothing = SettingsShown()
-    private val everything = SettingsShown(developer = true, regions = true, pte = true, vbbTest = true, notificationLook = true, updateCheck = true)
+    private val everything = SettingsShown(developer = true, regions = true, pte = true, vbbTest = true, notificationLook = true, updateCheck = true, playOnWatch = true)
 
     private fun shown(now: SettingsShown): List<SettingEntry> = SETTINGS_INDEX.filter { it.shown(now) }
 
@@ -68,6 +68,9 @@ class SettingsIndexEntriesTest {
         // rv145: "Nach Updates suchen" only in the GitHub build.
         assertFalse(there(nothing, R.string.update_check_title))
         assertTrue(there(SettingsShown(updateCheck = true), R.string.update_check_title))
+        // rv187: "Im Play Store auf der Uhr öffnen" only in the Play build.
+        assertFalse(there(nothing, R.string.rv187_watch_play_title))
+        assertTrue(there(SettingsShown(playOnWatch = true), R.string.rv187_watch_play_title))
         // The EFA servers exist only in builds with public-transport-enabler.
         val efa = OverlaySource.entries.filter { it.kind == OverlayKind.Efa }.map { it.title }
         assertTrue(efa.isNotEmpty())

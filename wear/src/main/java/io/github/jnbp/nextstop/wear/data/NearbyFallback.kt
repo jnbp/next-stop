@@ -105,10 +105,38 @@ internal fun metresBetween(lat1: Double, lon1: Double, lat2: Double, lon2: Doubl
 }
 
 /**
+ * Stations near a position (rv190): the stops of [rawNearbyStops], enough of them to hold whole
+ * stations (see stationLookupSize), the parts of one station as one place by the phone's rules
+ * (see nearbyStations), at most [results] of them; the nearest made whole where the provider's
+ * answer held only a part of them (rv194, see completedStations).
+ */
+suspend fun nearbyStopsWithFallback(client: BvgClient, latitude: Double, longitude: Double, results: Int): List<Place> =
+    wholeNearbyStations(client, rawNearbyStops(client, latitude, longitude, stationLookupSize(results)), latitude, longitude, results)
+
+/**
+ * [places] near [latitude], [longitude] as stations (see completedStations), at most [results];
+ * the other stops of each remembered for its departures (StationMembers). A partial station is
+ * looked up by its name at BVG, or at Transitous for a stop of Transitous.
+ */
+suspend fun wholeNearbyStations(client: BvgClient, places: List<Place>, latitude: Double, longitude: Double, results: Int): List<Place> =
+    completedStations(places, latitude, longitude, complete = minOf(results, STATION_COMPLETE_NEAREST)) { term, transitous ->
+        withHardTimeout(STATION_LOOKUP_TIMEOUT_MILLIS) {
+            if (transitous) {
+                TransitousClient.searchPlaces(term, STATION_LOOKUP_RESULTS, near = latitude to longitude)
+            } else {
+                client.searchPlaces(term, STATION_LOOKUP_RESULTS)
+            }
+        }
+    }.take(results).map { station ->
+        StationMembers.join(station.place.id, station.members)
+        station.place
+    }
+
+/**
  * Stops near a position: BVG first, within [BVG_NEARBY_TIMEOUT_MILLIS]; where that fails or
  * finds none, Transitous. Throws the failure of BVG when Transitous finds nothing either.
  */
-suspend fun nearbyStopsWithFallback(client: BvgClient, latitude: Double, longitude: Double, results: Int): List<Place> {
+private suspend fun rawNearbyStops(client: BvgClient, latitude: Double, longitude: Double, results: Int): List<Place> {
     val bvgFailure: Exception? = try {
         val found = withHardTimeout(BVG_NEARBY_TIMEOUT_MILLIS) { client.nearbyStops(latitude, longitude, results = results) }
         if (found.isNotEmpty()) {
@@ -145,3 +173,9 @@ suspend fun nearbyStopsWithFallback(client: BvgClient, latitude: Double, longitu
 const val PHONE_POSITION_TIMEOUT_MILLIS = 6_000L
 const val BVG_NEARBY_TIMEOUT_MILLIS = 12_000L
 const val TRANSITOUS_TIMEOUT_MILLIS = 12_000L
+
+/** At most this long for the lookup of a station's name (rv194); without it the station stays as found. */
+const val STATION_LOOKUP_TIMEOUT_MILLIS = 8_000L
+
+/** How many places a lookup of a station's name asks for (rv194). */
+const val STATION_LOOKUP_RESULTS = 8

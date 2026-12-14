@@ -3616,6 +3616,8 @@ fun SettingsScreen(
                     AppearanceSettings(delayDisplay = delayDisplay, onDelayDisplay = onDelayDisplay)
                     // Haptics (release 0.2); the battery saver has its own category below.
                     ComfortSettings()
+                    // rv179: which hints a ride shows (occupancy, bicycles, step-free).
+                    RideHintSettings()
                     // How the details of a connection look below their head (#129): new or classic.
                     // Before the Live-Fahrt (#199): a connection is looked at before it is ridden.
                     DetailStyleSettings()

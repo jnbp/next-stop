@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv189: das durchgestrichene Handy der Startseite lässt sich für eine Uhr ohne Handy ausblenden. -->
+<resources>
+    <string name="rv189_phone_off_hide">Nicht mehr anzeigen</string>
+    <string name="rv189_phone_off_hide_hint">In den Einstellungen wieder einschaltbar.</string>
+    <string name="rv189_phone_off_setting">Hinweis ohne Handy</string>
+</resources>

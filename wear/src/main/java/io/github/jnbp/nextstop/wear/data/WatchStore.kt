@@ -107,6 +107,18 @@ object WatchStore {
     /** Whether a full-screen map raises the screen's brightness while in front (rv142, see MapBrightness.kt); off by default. */
     val mapBrighten = MutableStateFlow(false)
 
+    /** Whether the start page shows the crossed-out phone while no phone is connected (rv189); on by default. */
+    val phoneOffNote = MutableStateFlow(true)
+    /** Whether a new map picture fades in over the one before (rv191, see MapFade.kt); on by default. */
+    val mapFade = MutableStateFlow(MAP_FADE_DEFAULT)
+
+    /**
+     * rv196: whether notices about lifts and step-free access show on the watch, as the phone
+     * decides for it (WatchSettingKeys.PHONE_LIFT_NOTICES: only for step-free travel); off until a
+     * phone said otherwise, as the phone's default.
+     */
+    val liftNotices = MutableStateFlow(false)
+
     /** The accent colour of the watch as ARGB (see AccentColors.kt): the phone's by default. */
     val accent = MutableStateFlow(NEXT_STOP_BLUE)
 
@@ -134,6 +146,8 @@ object WatchStore {
     /** Fills the flows from what was stored before; cheap, for every start of the app, tile or complication. */
     fun load(context: Context) {
         val prefs = prefs(context)
+        // rv194: the stops found by a station's name are kept on the watch (see StationParts).
+        StationParts.attach(context.cacheDir)
         places.value = withOwnPicks(context, SyncedPlaces.parse(prefs.getString(KEY_PLACES, null)))
         tileTargetChoice.value = chosenTileTarget(context)
         homeTileTargetChoice.value = storedPlace(context, KEY_HOME_TILE_TARGET)
@@ -154,6 +168,9 @@ object WatchStore {
         stateIcons.value = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
         crownTimeTravel.value = settingFlag(settings, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
         mapBrighten.value = settingFlag(settings, WatchSettingKeys.MAP_BRIGHTEN, default = false)
+        phoneOffNote.value = settingFlag(settings, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
+        mapFade.value = settingFlag(settings, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
+        liftNotices.value = liftNoticesShown(settings, liftNoticesForced)
         applyAccent(settings)
         lastPhoneTrip.value = PhoneTripSeen(prefs.getLong(KEY_PHONE_TRIP_AT, 0L), prefs.getBoolean(KEY_PHONE_TRIP_RUNNING, false))
         CompanionAutoOpen.load(context)
@@ -223,6 +240,18 @@ object WatchStore {
     fun chooseMapBrighten(context: Context, value: Boolean) {
         mapBrighten.value = value
         changeSetting(context, WatchSettingKeys.MAP_BRIGHTEN, value.toString())
+    }
+
+    /** Shows or hides the crossed-out phone of the start page (rv189); the phone gets the change too. */
+    fun choosePhoneOffNote(context: Context, value: Boolean) {
+        phoneOffNote.value = value
+        changeSetting(context, WatchSettingKeys.PHONE_OFF_NOTE, value.toString())
+    }
+
+    /** Switches "Karte weich einblenden" (rv191); the phone gets the change too. */
+    fun chooseMapFade(context: Context, value: Boolean) {
+        mapFade.value = value
+        changeSetting(context, WatchSettingKeys.MAP_FADE, value.toString())
     }
 
     /** Chooses where the accent comes from (r30wear); the phone gets the change too. */
@@ -298,6 +327,9 @@ object WatchStore {
         openCompanion.value = settingFlag(merged, WatchSettingKeys.OPEN_COMPANION, default = false)
         crownTimeTravel.value = settingFlag(merged, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
         mapBrighten.value = settingFlag(merged, WatchSettingKeys.MAP_BRIGHTEN, default = false)
+        phoneOffNote.value = settingFlag(merged, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
+        mapFade.value = settingFlag(merged, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
+        liftNotices.value = liftNoticesShown(merged, liftNoticesForced)
         applyAccent(merged)
         val icons = settingFlag(merged, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
         if (icons != stateIcons.value) {
@@ -548,6 +580,32 @@ object WatchStore {
     internal var phoneIsolated = false
 
     /**
+     * rv173: the store pictures of the watch (WatchWalkthroughTest.storeShots) run on made-up phone
+     * data with no phone paired: the watch then shows a connected phone, not "Next Stop auf dem Handy
+     * nicht gefunden". Only that test sets it.
+     */
+    @Volatile
+    internal var phoneShownConnected = false
+
+    /**
+     * rv196: the store pictures of the watch (WatchWalkthroughTest.storeShots) show the notices
+     * about lifts whatever a phone chose, so the picture of a stop keeps its lift notice. Only
+     * that test sets it; null in the app.
+     */
+    @Volatile
+    internal var liftNoticesForced: Boolean? = null
+        set(value) {
+            field = value
+            if (value != null) liftNotices.value = value
+        }
+
+    /**
+     * rv188: the store pictures of the watch (WatchWalkthroughTest.storeShots) have the map choose
+     * a stop as a first tap would, so the next picture can open its departures. Only that test sets it.
+     */
+    internal val mapStorePick = MutableStateFlow(false)
+
+    /**
      * Reads the data items the phone wrote, checks whether a phone with Next Stop is
      * connected ([phone]) and asks it to write them again. Called on every start and resume
      * of the app and by the retry buttons. Nothing happens without a paired phone; what is
@@ -586,6 +644,10 @@ object WatchStore {
      * the capability) every connected one. Updates [phone].
      */
     private suspend fun phoneNodes(context: Context): List<Node> {
+        if (phoneShownConnected) {
+            phone.value = PhoneLink.Connected
+            return emptyList()
+        }
         val connected = try {
             Wearable.getNodeClient(context).connectedNodes.await()
         } catch (e: CancellationException) {
@@ -611,6 +673,12 @@ object WatchStore {
         }
         return capable.ifEmpty { connected }
     }
+
+    /**
+     * rv186: whether a phone with Next Stop is connected now: one look at the connected nodes
+     * and their capability (no search, nothing sent). The map asks it once on opening.
+     */
+    suspend fun phoneReachable(context: Context): Boolean = phoneNodes(context).isNotEmpty()
 
     /**
      * Sends a message to the phone (see [phoneNodes]); false when none was reached. With

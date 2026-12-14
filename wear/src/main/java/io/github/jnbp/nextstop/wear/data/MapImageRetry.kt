@@ -28,7 +28,7 @@ object MapImageRetry {
 
     /** Whether the user is told of [status] after [failures] failures in a row; else the map keeps loading. */
     fun showProblem(status: MapImageStatus, failures: Int): Boolean = when (status) {
-        MapImageStatus.Ready, MapImageStatus.Waiting -> false
+        MapImageStatus.Ready, MapImageStatus.Waiting, MapImageStatus.Drawing -> false
         MapImageStatus.NoPhone -> true
         MapImageStatus.NoAnswer, MapImageStatus.NotDrawn -> failures > QUIET_RETRIES
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv189: der Hinweis der Uhr, solange kein Handy verbunden ist. -->
+<resources>
+    <string name="rv189_watch_phone_off_title">Hinweis ohne Handy</string>
+    <string name="rv189_watch_phone_off_text">Solange die Uhr kein Handy hat, zeigt ihre Startseite ein durchgestrichenes Handy. Aus für eine Uhr, die du allein nutzt.</string>
+</resources>

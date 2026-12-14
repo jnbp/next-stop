@@ -11,6 +11,7 @@ import io.github.jnbp.nextstop.data.TransitousSource
 import io.github.jnbp.nextstop.data.TripProgressPin
 import io.github.jnbp.nextstop.data.overlayUserAgent
 import io.github.jnbp.nextstop.data.UxPrefs
+import io.github.jnbp.nextstop.data.stepFreeSetting
 import io.github.jnbp.nextstop.ui.AppVisibility
 import io.github.jnbp.nextstop.ui.BatterySaver
 import io.github.jnbp.nextstop.ui.DiagCapture
@@ -21,6 +22,9 @@ import io.github.jnbp.nextstop.ui.PerfLab
 import io.github.jnbp.nextstop.ui.PlannedTripAlarms
 import io.github.jnbp.nextstop.ui.retireOldChannels
 import io.github.jnbp.nextstop.ui.companion.CompanionLayout
+import io.github.jnbp.nextstop.wear.WatchSettingKeys
+import io.github.jnbp.nextstop.wear.WatchSettings
+import io.github.jnbp.nextstop.wear.phoneLiftNoticesValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -81,6 +85,11 @@ class NextStopApp : Application() {
         // rv96: "Wo bin ich?" goes along when a suggestion, Plan B or a repair is taken, where the
         // pinned ride is part of the new way (see carriedPin); dropped where it is not.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { TripState.journey.collect { TripProgressPin.follow(it) } }
+        // rv196: the watch shows notices about lifts and step-free access as the phone does for it
+        // (only for step-free travel, see watchNoticeTable): its choice goes along whenever it changes.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            stepFreeSetting.collect { WatchSettings.set(this@NextStopApp, WatchSettingKeys.PHONE_LIFT_NOTICES, phoneLiftNoticesValue(it)) }
+        }
     }
 
     // Memory runs short: the kept ratings of changes are worked out again when asked for, and

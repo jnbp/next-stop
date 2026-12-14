@@ -304,36 +304,44 @@ private fun accentPalette(accent: Int, dark: Boolean): AppPalette {
     return base.withInks(accentInks(accent, dark)).readable()
 }
 
-/** The colours of the wallpaper (Material You), with the status colours of the app. */
+/**
+ * The colours of the wallpaper (Material You), with the status colours of the app. rv177: the
+ * grounds of the dark look keep only a hint of the wallpaper's hue (see calmDarkSurface), and
+ * every text is made readable on them and on the glass (see wallpaperInks, readablePalette).
+ */
 private fun dynamicPalette(scheme: ColorScheme, dark: Boolean): AppPalette {
     val base = if (dark) NextStopDark else NextStopLight
-    val card = if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest
+    val inks = wallpaperInks(
+        WallpaperScheme(
+            primary = scheme.primary.toArgb(),
+            onPrimary = scheme.onPrimary.toArgb(),
+            primaryContainer = scheme.primaryContainer.toArgb(),
+            onPrimaryContainer = scheme.onPrimaryContainer.toArgb(),
+            tertiaryContainer = scheme.tertiaryContainer.toArgb(),
+            onTertiaryContainer = scheme.onTertiaryContainer.toArgb(),
+            onSurface = scheme.onSurface.toArgb(),
+            onSurfaceVariant = scheme.onSurfaceVariant.toArgb(),
+            surface = scheme.surface.toArgb(),
+            surfaceContainer = scheme.surfaceContainer.toArgb(),
+            surfaceContainerHigh = scheme.surfaceContainerHigh.toArgb(),
+            surfaceContainerHighest = scheme.surfaceContainerHighest.toArgb(),
+            surfaceContainerLowest = scheme.surfaceContainerLowest.toArgb(),
+        ),
+        dark,
+    )
+    val lines = Color(if (dark) calmDarkSurface(scheme.outlineVariant.toArgb()) else scheme.outlineVariant.toArgb())
+    val card = Color(inks.card)
     return base.copy(
-        blue = scheme.primary,
-        onBlue = scheme.onPrimary,
-        blueContainer = scheme.primaryContainer,
-        onBlueContainer = scheme.onPrimaryContainer,
-        lime = scheme.tertiaryContainer,
-        onLime = scheme.onTertiaryContainer,
-        ink = scheme.onSurface,
-        onInk = scheme.surface,
-        muted = scheme.onSurfaceVariant,
-        chip = scheme.surfaceContainerHighest,
-        grid = scheme.outlineVariant,
+        chip = Color(inks.chip),
+        grid = lines,
         card = card,
-        ground = scheme.surface,
-        plainGround = scheme.surfaceContainer,
-        rail = scheme.outlineVariant,
+        ground = Color(inks.ground),
+        plainGround = Color(inks.plainGround),
+        rail = lines,
         divider = scheme.onSurface.copy(alpha = 0.12f),
-        // The strengths of the glass are those of the Next Stop palette, in the colour of the card.
-        glass = card.copy(alpha = base.glass.alpha),
-        glassTint = card.copy(alpha = base.glassTint.alpha),
         glassBorder = if (dark) base.glassBorder else card.copy(alpha = base.glassBorder.alpha),
-        fog = scheme.surface.copy(alpha = if (dark) 0.75f else 0.72f),
-        fogTint = scheme.surface.copy(alpha = if (dark) 0.69f else 0.66f),
-        innerCard = Color.White.copy(alpha = if (dark) 0.14f else 0.58f),
         innerBorder = Color.White.copy(alpha = if (dark) 0.10f else 0.5f),
-    ).readable()
+    ).withInks(inks).readable()
 }
 
 /** The palette and the Material colours for one choice. Not composable: the notification uses it too. */
@@ -553,16 +561,39 @@ private fun materialScheme(palette: AppPalette): ColorScheme {
  * palette had to move for contrast (see readable): a switch, a button or a dialog reads as the
  * rest of the app does. Pairs the palette left as they were stay the wallpaper's own.
  */
-private fun readableDynamic(scheme: ColorScheme, palette: AppPalette): ColorScheme = scheme.copy(
-    primary = palette.blue,
-    onPrimary = palette.onBlue,
-    onPrimaryContainer = palette.onBlueContainer,
-    onSecondaryContainer = readableOn(scheme.secondaryContainer, scheme.onSecondaryContainer),
-    onTertiaryContainer = palette.onLime,
-    onBackground = palette.ink,
-    onSurface = palette.ink,
-    onSurfaceVariant = palette.muted,
-)
+private fun readableDynamic(scheme: ColorScheme, palette: AppPalette): ColorScheme {
+    val shown = scheme.copy(
+        primary = palette.blue,
+        onPrimary = palette.onBlue,
+        // rv182: the containers too, where the palette moved them for its texts.
+        primaryContainer = palette.blueContainer,
+        onPrimaryContainer = palette.onBlueContainer,
+        onSecondaryContainer = readableOn(scheme.secondaryContainer, scheme.onSecondaryContainer),
+        tertiaryContainer = palette.lime,
+        onTertiaryContainer = palette.onLime,
+        onBackground = palette.ink,
+        onSurface = palette.ink,
+        onSurfaceVariant = palette.muted,
+    )
+    if (!palette.dark) return shown
+    // rv177: in dark the Material grounds (sheets, dialogs, menus, the bar) are the calm grounds
+    // of the palette too, not the wallpaper's tinted slabs (see calmDarkSurface).
+    fun calm(color: Color) = Color(calmDarkSurface(color.toArgb()))
+    return shown.copy(
+        background = palette.ground,
+        surface = palette.ground,
+        surfaceDim = calm(scheme.surfaceDim),
+        surfaceBright = calm(scheme.surfaceBright),
+        surfaceContainerLowest = calm(scheme.surfaceContainerLowest),
+        surfaceContainerLow = calm(scheme.surfaceContainerLow),
+        surfaceContainer = palette.plainGround,
+        surfaceContainerHigh = palette.card,
+        surfaceContainerHighest = palette.chip,
+        surfaceVariant = calm(scheme.surfaceVariant),
+        secondaryContainer = calm(scheme.secondaryContainer).let { if (contrastOf(it, scheme.onSecondaryContainer) >= TEXT_CONTRAST) it else scheme.secondaryContainer },
+        outlineVariant = calm(scheme.outlineVariant),
+    )
+}
 
 /** True when the app is drawn dark: by the setting, or as the system is set. */
 @Composable

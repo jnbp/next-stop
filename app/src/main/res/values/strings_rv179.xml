@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv179: the hints of a ride with words, and the settings "Hints on the ride". -->
+<resources>
+    <string name="rv179_ride_hints_title">Hints on the ride</string>
+    <string name="rv179_ride_hint_occupancy">How full</string>
+    <string name="rv179_ride_hint_occupancy_text">How full a ride is expected to be, where the provider says so.</string>
+    <string name="rv179_ride_hint_bikes">Bicycles</string>
+    <string name="rv179_ride_hint_bikes_text">Whether you may take a bicycle along.</string>
+    <string name="rv179_ride_hint_step_free">Step-free</string>
+    <string name="rv179_ride_hint_step_free_text">Whether a vehicle can be boarded without a step. Hidden with a step-free search, where every ride is.</string>
+    <string name="rv179_hint_bikes">Bikes</string>
+</resources>

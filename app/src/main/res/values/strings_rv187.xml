@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv187: the listing of Next Stop in the Play Store, opened on the watch. -->
+<resources>
+    <string name="rv187_watch_play_title">Open in the Play Store on the watch</string>
+    <string name="rv187_watch_play_text">Shows Next Stop in the Play Store on the watch, to install, update or reinstall the watch app.</string>
+    <string name="rv187_watch_play_open">Open on the watch</string>
+    <string name="rv187_watch_play_sent">Opened on the watch.</string>
+    <string name="rv187_watch_play_failed">The Play Store could not be opened on the watch.</string>
+    <string name="rv187_watch_play_no_watch">No watch connected. Pair the watch first.</string>
+</resources>

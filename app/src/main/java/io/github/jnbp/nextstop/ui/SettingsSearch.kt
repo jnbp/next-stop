@@ -277,6 +277,7 @@ internal fun settingsShownNow(sources: SourceChoice): SettingsShown {
             vbbTest = vbbTest,
             notificationLook = Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA,
             updateCheck = io.github.jnbp.nextstop.update.StoreBuild.UPDATE_SETTING,
+            playOnWatch = io.github.jnbp.nextstop.wear.watchPlayOffered(io.github.jnbp.nextstop.update.StoreBuild.NAME),
         )
     }
 }

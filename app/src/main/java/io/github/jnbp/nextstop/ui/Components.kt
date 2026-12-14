@@ -259,6 +259,9 @@ fun lineColor(line: String?, product: String, at: Pair<Double, Double>? = null, 
             // A product the provider names none of (a Stadtbahn in some feeds): its name's
             // letter, where it has one, rather than grey.
             "" -> when {
+                // rv178: a Metro line of Berlin of no named product: a MetroBus unless it is a MetroTram.
+                LineColors.berlinMetroLine(name, "", at) && LineColors.berlinMetroProduct(name, "") == "tram" -> Color(0xFFBE1414)
+                LineColors.berlinMetroLine(name, "", at) -> Color(0xFF95276E)
                 UNKNOWN_SUBWAY_NAME.matches(name.orEmpty()) -> Color(0xFF115D91)
                 UNKNOWN_SUBURBAN_NAME.matches(name.orEmpty()) -> Color(0xFF2D8B3C)
                 else -> Color(0xFF5A6072)
@@ -1630,6 +1633,8 @@ enum class Glyph {
     Heart, Gym, School, Shop, Station, Navigate, Share, Calendar, Family, Friends, Party, Pin, Via, More, Bike,
     Paste, LiveShare, Message, Doctor, Food, Airport, Culture, Park, Hotel,
     Alarm, Bolt, Flag, OpenFull, Run, Transfer, Refresh, Import,
+    // rv179: step-free access, the usual wheelchair sign.
+    Wheelchair,
 }
 
 /** The icon a favourite place is drawn with. */
@@ -1908,6 +1913,23 @@ fun GlyphIcon(glyph: Glyph, modifier: Modifier = Modifier, color: Color = AppCol
                 drawPath(polyline(0.46f, 0.66f, 0.37f, 0.3f), color, style = thin)
                 drawPath(polyline(0.77f, 0.66f, 0.62f, 0.26f, 0.72f, 0.26f), color, style = thin)
                 drawPath(polyline(0.3f, 0.3f, 0.44f, 0.3f), color, style = thin)
+            }
+
+            // rv179: a person in a wheelchair, the common sign of step-free access.
+            Glyph.Wheelchair -> {
+                val thin = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawCircle(color, radius = w * 0.075f, center = Offset(w * 0.42f, w * 0.13f))
+                drawPath(polyline(0.4f, 0.28f, 0.4f, 0.54f, 0.64f, 0.54f, 0.74f, 0.8f, 0.84f, 0.76f), color, style = thin)
+                drawPath(polyline(0.4f, 0.4f, 0.6f, 0.4f), color, style = thin)
+                drawArc(
+                    color,
+                    startAngle = 110f,
+                    sweepAngle = 250f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.14f, w * 0.44f),
+                    size = androidx.compose.ui.geometry.Size(w * 0.44f, w * 0.44f),
+                    style = thin,
+                )
             }
 
             Glyph.Heart -> {

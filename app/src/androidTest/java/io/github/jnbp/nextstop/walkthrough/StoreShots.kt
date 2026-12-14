@@ -32,10 +32,19 @@ internal val STORE_SHOT_KEYS: Map<String, String> = linkedMapOf(
     "map-tab-search-bottom" to "12-map",
     "trip-import-sheet" to "13-import",
     "regions-1" to "14-regions",
+    // rv174: the key features the listing shows besides.
+    "store-list" to "15-list",
+    "store-options" to "16-options",
+    "store-sun-side" to "17-sun-side",
+    "store-boarding" to "18-boarding",
+    // rv176: the shortcut alert during the live trip.
+    "store-shortcut" to "19-shortcut",
 )
 
 /** The texts the full-screen map of a walk is opened by, as the button reads or is read out (DE and EN). */
-internal val WALK_MAP_OPENERS = listOf("Karte im Vollbild", "Map in full screen", "Karte öffnen", "Open map")
+// rv180: "Auf großer Karte öffnen" / "Open on the big map" is the round icon a blue walk card shows
+// where its three buttons do not fit side by side (BlueWalkActions), the usual case on a phone.
+internal val WALK_MAP_OPENERS = listOf("Karte im Vollbild", "Map in full screen", "Karte öffnen", "Open map", "Auf großer Karte öffnen", "Open on the big map")
 
 /** rv167: the button of a folded small map of a walk, and the buttons that tell a walk with a small map on the page. */
 internal val WALK_MAP_FOLDED = listOf("Karte zeigen", "Show map")

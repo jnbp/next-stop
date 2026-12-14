@@ -55,6 +55,8 @@ internal class SettingsShown(
     val notificationLook: Boolean = false,
     /** rv145: the GitHub build, which has the switch "Nach Updates suchen" (StoreBuild.UPDATE_SETTING). */
     val updateCheck: Boolean = false,
+    /** rv187: the Play build, which has "Open in the Play Store on the watch" (watchPlayOffered). */
+    val playOnWatch: Boolean = false,
 )
 
 /**
@@ -137,6 +139,12 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
             group(R.string.settings_group_comfort) {
                 row(R.string.haptics_title, R.string.haptics_text, "haptik vibration vibrieren haptic feedback tick fühlen")
                 row(R.string.sun_side_switch, R.string.sun_side_setting_text, "sonne sun schatten shade sitzplatz seat seite fenster blenden")
+            }
+            // rv179: "Hinweise zur Fahrt".
+            group(R.string.rv179_ride_hints_title) {
+                row(R.string.rv179_ride_hint_occupancy, R.string.rv179_ride_hint_occupancy_text, "auslastung voll leer occupancy crowded full busy hinweise fahrt ride hints")
+                row(R.string.rv179_ride_hint_bikes, R.string.rv179_ride_hint_bikes_text, "fahrrad rad bike bicycle fahrradmitnahme mitnahme hinweise fahrt ride hints")
+                row(R.string.rv179_ride_hint_step_free, R.string.rv179_ride_hint_step_free_text, "stufenfrei barrierefrei rollstuhl wheelchair step-free step free niederflur einstieg hinweise fahrt ride hints")
             }
             row(R.string.r6d_detail_style_title, R.string.r6d_detail_style_text, "details verbindung detail ansicht zeitleiste timeline klassisch classic stil style")
             row(R.string.companion_layout_title, R.string.companion_layout_text, "live fahrt begleiter companion ansicht layout karte map ruhig calm klassisch classic")
@@ -232,6 +240,7 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
         }
         place(SettingPlace.WATCH, "uhr watch wear os smartwatch pixel watch galaxy watch armbanduhr") {
             row(R.string.r60_watch_status, 0, "uhr watch wear verbunden connected verbinden connect koppeln pair verbindung status app installieren install")
+            row(R.string.rv187_watch_play_title, R.string.rv187_watch_play_text, "uhr watch wear play store google play aktualisieren update neu installieren reinstall eintrag listing", whenShown = { it.playOnWatch })
             row(R.string.watch_live_departures_title, R.string.watch_live_departures_text, "uhr watch wear abfahrten departures live startseite echtzeit")
             row(R.string.watch_animations_title, R.string.watch_animations_text, "uhr watch wear animation bewegung motion akku battery")
             row(R.string.watch_map_style_title, R.string.watch_map_style_text, "uhr watch wear karte map stil style dunkel dark hell")
@@ -241,6 +250,8 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
             row(R.string.watch_open_companion_title, R.string.watch_open_companion_text, "uhr watch wear live fahrt begleiter companion öffnen automatisch")
             row(R.string.r8wear_state_icons_title, R.string.r8wear_state_icons_text, "uhr watch wear komplikation complication symbol icon zifferblatt watch face")
             row(R.string.r8wear_time_travel_title, R.string.r8wear_time_travel_text, "uhr watch wear krone crown zeitreise time travel drehen später")
+            row(R.string.rv189_watch_phone_off_title, R.string.rv189_watch_phone_off_text, "uhr watch wear ohne handy without phone allein alone solo lte durchgestrichen hinweis note ausblenden hide nicht mehr anzeigen")
+            row(R.string.rv191_map_fade_title, R.string.rv191_map_fade_text, "uhr watch wear karte map einblenden fade animation weich soft langsam slow")
             row(R.string.r30wear_accent_title, R.string.r30wear_accent_text, "uhr watch wear farbe color colour akzent accent")
         }
         place(SettingPlace.ACCESSIBILITY, "barrierefrei barrierefreiheit accessibility rollstuhl wheelchair stufenlos") {

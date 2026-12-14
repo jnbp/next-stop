@@ -5,6 +5,9 @@ import android.util.Log
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.json.JSONObject
 
 /**
@@ -92,6 +95,30 @@ object TransitRouter {
      * [RouteUnavailableException] when neither answers.
      */
     suspend fun departures(context: Context, stop: Place, results: Int, minutes: Int = 60): List<Departure> {
+        // rv190: a station shown as one place (see nearbyStations) has the departures of all its stops.
+        val members = StationMembers.of(stop.id)
+        if (members.isEmpty()) return stopDepartures(context, stop, results, minutes)
+        val answers = coroutineScope {
+            (listOf(stop) + members).map { part ->
+                async {
+                    try {
+                        Result.success(stopDepartures(context, part, results, minutes))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.d(LOG_TAG, "router: departures of ${part.id} (part of ${stop.id}) failed: $e")
+                        Result.failure(e)
+                    }
+                }
+            }.awaitAll()
+        }
+        // Only when every stop of the station failed is the board a failure (that of the main stop).
+        if (answers.all { it.isFailure }) throw answers.first().exceptionOrNull()!!
+        return stationBoard(answers.map { it.getOrDefault(emptyList()) })
+    }
+
+    /** The departures of the one stop [stop] (see [departures]). */
+    private suspend fun stopDepartures(context: Context, stop: Place, results: Int, minutes: Int): List<Departure> {
         if (isVbbStop(stop)) {
             val direct = attempt(LOCAL_MILLIS) { bvg.departures(stop.id, results, minutes) }
             direct.getOrNull()?.let { board ->

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv191: die Kartenbilder weich einblenden. -->
+<resources>
+    <string name="rv191_map_fade_setting">Karte weich einblenden</string>
+</resources>

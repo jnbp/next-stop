@@ -295,6 +295,7 @@ val BUNDLED_LICENSE_TEXTS: List<BundledLicenseText> = listOf(
  */
 val NOT_SHIPPED_ALIASES: Set<String> = setOf(
     "junit",
+    "org-json",
     "androidx-junit",
     "androidx-espresso-core",
     "androidx-compose-ui-tooling",

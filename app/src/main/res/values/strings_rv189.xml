@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv189: the watch's note while no phone is connected. -->
+<resources>
+    <string name="rv189_watch_phone_off_title">Note without phone</string>
+    <string name="rv189_watch_phone_off_text">While the watch has no phone, its start page shows a crossed-out phone. Off for a watch you use on its own.</string>
+</resources>

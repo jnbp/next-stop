@@ -183,9 +183,13 @@ fun compactStopName(name: String, home: String? = WatchTown.reference): String {
     return rest.trim().ifEmpty { name.trim() }
 }
 
-/** The wordings of a stop's name for one line, the fullest first: as it is, then short (see [compactStopName]). */
+/**
+ * The wordings of a stop's name for one line, the fullest first: as it is, then as shown (see
+ * [stopNameParts]: "S+U Alexanderplatz" for "S+U Alexanderplatz Bhf (Berlin)", as the phone
+ * names it, rv194), then short (see [compactStopName]: "Alexanderplatz").
+ */
 fun stopNameWordings(name: String, home: String? = WatchTown.reference): List<String> =
-    listOf(name.trim(), compactStopName(name, home)).filter { it.isNotEmpty() }.distinct()
+    listOf(name.trim(), stopNameParts(name, home).title, compactStopName(name, home)).filter { it.isNotEmpty() }.distinct()
 
 /**
  * The wordings of where a ride goes for one line ("→ Wittenau", r58watch), the fullest first (see

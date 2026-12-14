@@ -455,6 +455,9 @@ private const val NOTICE_APPEAR_MILLIS = 260
 // far (share of the width), while the old one leaves to the other side; both fade.
 private const val TAB_SLIDE_MILLIS = 250
 private const val TAB_SLIDE_SHARE = 0.12f
+// The start sheet swaps between its page and a marked place one after the other: this long the
+// leaving part fades out before the coming one starts (rv183).
+private const val START_SHEET_SWAP_OUT_MILLIS = 160
 
 // Emphasized easing of Material motion: the page coming in decelerates into place, the one
 // leaving accelerates away.
@@ -4787,7 +4790,8 @@ fun AppRoot() {
     // Searches the way to an appointment, to be there by its start; once its time to leave
     // has passed, leaving now (appointmentLate). Its place is the one its location resolves
     // to, as it was found for the tile or found now. When nothing is found, the tile says so.
-    fun openAppointment(appointment: Appointment) {
+    // rv197: [fromNow] for a tap on the tile beside the leave pill: the way there from now.
+    fun openAppointment(appointment: Appointment, fromNow: Boolean = false) {
         val found = calendarTile.appointmentLeave?.takeIf { it.key == appointment.key }
         val known = found?.place
         scope.launch {
@@ -4796,7 +4800,7 @@ fun AppRoot() {
                 calendarTile.appointmentLeave = AppointmentLeave(appointment.key, startPlace?.id.orEmpty(), null, null)
                 return@launch
             }
-            journeyTime = appointmentSearchTime(appointment.begin, found?.leaveAt)
+            journeyTime = appointmentTapTime(fromNow, appointment.begin, found?.leaveAt, OffsetDateTime.now())
             settingsOpen = false
             tab = Tab.Route
             pickDestination(place.copy(distanceMeters = null))
@@ -7889,6 +7893,12 @@ fun AppRoot() {
             mapShown && (onStart || onMapTab) -> devicePosition
             else -> null
         }
+        // rv179: on the start page and the map tab the dot merges with a saved place it is at (see mergedPlace).
+        val mergeAt = rememberMergeAt(
+            device = if (mapShown && (onStart || onMapTab) && !tripView && !walkView) devicePosition else null,
+            favorites = favoritePlaces,
+            saved = savedPlaces,
+        )
         PositionDot(
             map = map,
             cameraTick = { cameraTick },
@@ -7897,6 +7907,7 @@ fun AppRoot() {
             // The device's own position (not the timetable's guess): its fixes move the dot.
             live = ownPosition != null && (ownPosition === ownLocation || ownPosition === devicePosition),
             journey = if (tripView) companion else null,
+            mergeAt = mergeAt,
         )
 
         // Where the vehicle positions come from: a small pill at the lower left of the map
@@ -8549,6 +8560,7 @@ fun AppRoot() {
             ),
             onEnableCalendar = { calendarLauncher.launch(Manifest.permission.READ_CALENDAR) },
             onOpenAppointment = { openAppointment(it) },
+            onOpenAppointmentNow = { openAppointment(it, fromNow = true) },
             onPickAppointment = { calendarTile.appointmentPick = it.key },
             onSettings = { settingsOpen = true },
             onSearch = {
@@ -10951,6 +10963,7 @@ private fun StartScreen(
     appointment: AppointmentTileState,
     onEnableCalendar: () -> Unit,
     onOpenAppointment: (Appointment) -> Unit,
+    onOpenAppointmentNow: (Appointment) -> Unit,
     onPickAppointment: (Appointment) -> Unit,
     onSettings: () -> Unit,
     onSearch: () -> Unit,
@@ -11036,6 +11049,8 @@ private fun StartScreen(
         // A sheet that was put away comes up for the place.
         LaunchedEffect(placeShown) { if (placeShown && stage == SheetStage.Away) stage = SheetStage.Half }
         // The content of the page, or the place in its stead, swapped with a short slide and fade.
+        // One after the other: what leaves is gone before what comes starts to show, so the
+        // place and the page never shine through each other (rv183).
         // A back gesture seeks the swap as it goes: the place shrinks over the content.
         val swapped: @Composable (@Composable () -> Unit) -> Unit = { page ->
             rememberBackSeek(placeShown, placeBack, backTarget = false, label = "startSheetPlace").AnimatedContent(
@@ -11043,8 +11058,11 @@ private fun StartScreen(
                     if (placeBack?.active == true) {
                         backContentTransform(placeBack)
                     } else {
-                        (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 6 }) togetherWith
-                            (fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 6 })
+                        (
+                            fadeIn(tween(220, delayMillis = START_SHEET_SWAP_OUT_MILLIS)) +
+                                slideInVertically(tween(260, delayMillis = START_SHEET_SWAP_OUT_MILLIS)) { it / 6 }
+                            ) togetherWith
+                            (fadeOut(tween(START_SHEET_SWAP_OUT_MILLIS)) + slideOutVertically(tween(START_SHEET_SWAP_OUT_MILLIS)) { it / 6 })
                     }
                 },
             ) { showing ->
@@ -11277,6 +11295,7 @@ private fun StartScreen(
                     modifier = cardIntro(2),
                     onEnable = onEnableCalendar,
                     onOpen = onOpenAppointment,
+                    onOpenNow = onOpenAppointmentNow,
                     onPick = onPickAppointment,
                     onRemove = onRemoveAppointment,
                     onLater = onLaterAppointment,

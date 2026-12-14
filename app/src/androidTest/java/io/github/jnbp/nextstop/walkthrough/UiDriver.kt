@@ -99,6 +99,29 @@ internal class UiDriver(private val instrumentation: Instrumentation) {
         return all(tag).any { inner -> bounds(inner).let { outer.contains(it.centerX(), it.centerY()) } }
     }
 
+    /** rv174: the first node with the test tag [tag] even where it is not in view (a chip scrolled aside in its row). */
+    fun firstAnywhere(tag: String): AccessibilityNodeInfo? {
+        var found: AccessibilityNodeInfo? = null
+        roots().forEach { root -> walk(root) { if (found == null && hasTag(it, tag)) found = it } }
+        return found
+    }
+
+    /**
+     * rv180: the nodes on screen whose text or description is one of [words] ([partial]: holds one),
+     * walked by hand. Compose does not answer findAccessibilityNodeInfosByText, so the store
+     * pictures never found "Auf großer Karte öffnen" or the sun side that way.
+     */
+    fun nodesSaying(words: List<String>, partial: Boolean = false): List<AccessibilityNodeInfo> {
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun says(value: CharSequence?): Boolean {
+            val text = value?.toString()?.trim() ?: return false
+            if (text.isEmpty()) return false
+            return words.any { if (partial) text.contains(it, ignoreCase = true) else text.equals(it, ignoreCase = true) }
+        }
+        roots().forEach { root -> walk(root) { if (it.isVisibleToUser && (says(it.text) || says(it.contentDescription))) found += it } }
+        return found
+    }
+
     /** The first node on screen with the test tag [tag], or null. */
     fun first(tag: String): AccessibilityNodeInfo? = all(tag).firstOrNull()
 

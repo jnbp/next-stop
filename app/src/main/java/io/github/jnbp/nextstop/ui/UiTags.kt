@@ -100,6 +100,9 @@ object UiTags {
     /** rv62: the quiet line in place of a last walk that only leads into the station. */
     const val JOURNEY_IN_STATION = "ns_journey_in_station"
     const val JOURNEY_DETAIL = "ns_journey_detail"
+
+    /** rv173: the round button on a walk's small map that opens the big map (MapFullScreenButton). */
+    const val WALK_MAP_FULL = "ns_walk_map_full"
     /** rv74: the main button of a journey's page: "Start", or "Planen" / "Geplant" far ahead. */
     const val DETAIL_START = "ns_detail_start"
     /** rv74: "Geplante Fahrten im Hintergrund prüfen" in the settings. */
@@ -161,6 +164,8 @@ object UiTags {
     const val PLAN_B_LIST = "ns_plan_b_list"
     /** rv151: the entry in the search options that switches the overview between list and chart. */
     const val OVERVIEW_FORM_ENTRY = "ns_overview_form_entry"
+    /** rv174: the chip "Optionen" of the search that opens the search options (SearchOptionsChip). */
+    const val SEARCH_OPTIONS_CHIP = "ns_search_options_chip"
     const val LIST_LATER = "ns_list_later"
     const val PLAN_B_STAND_IN = "ns_plan_b_stand_in"
     const val PLAN_B_SHEET = "ns_plan_b_sheet"

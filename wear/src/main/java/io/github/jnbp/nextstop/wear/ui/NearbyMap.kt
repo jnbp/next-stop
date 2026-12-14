@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -111,6 +112,19 @@ private const val MAP_LINE_STROKES = 5
 private class MapStop(val place: Place, val east: Double, val north: Double, val x: Double, val y: Double)
 
 /** Metres east and north of ([latitude0], [longitude0]): flat, good enough for the surroundings. */
+/**
+ * rv188: the stop the store pictures choose: S+U Alexanderplatz where it is near (the public place
+ * of the store run), else the nearest stop with lines, else the nearest one.
+ */
+private fun storePickOf(stops: List<MapStop>, at: Position): MapStop? {
+    val x = WebMercator.x(at.longitude)
+    val y = WebMercator.y(at.latitude)
+    fun far(stop: MapStop) = (stop.x - x) * (stop.x - x) + (stop.y - y) * (stop.y - y)
+    return stops.firstOrNull { "S+U Alexanderplatz" in it.place.name }
+        ?: stops.filter { it.place.lines.isNotEmpty() }.minByOrNull(::far)
+        ?: stops.minByOrNull(::far)
+}
+
 private fun eastOf(latitude0: Double, longitude0: Double, longitude: Double): Double =
     (longitude - longitude0) * METRES_PER_DEGREE * cos(Math.toRadians(latitude0))
 
@@ -340,6 +354,11 @@ private fun StopsMap(
     var viewX by remember(origin) { mutableDoubleStateOf(WebMercator.x((own ?: origin).longitude)) }
     var viewY by remember(origin) { mutableDoubleStateOf(WebMercator.y((own ?: origin).latitude)) }
     var selected by remember { mutableStateOf<String?>(null) }
+    // rv188: the store pictures of the watch choose a stop as a first tap would (see WatchStore.mapStorePick).
+    val storePick by WatchStore.mapStorePick.collectAsState()
+    LaunchedEffect(storePick, stops) {
+        if (storePick && selected == null) selected = storePickOf(stops, own ?: origin)?.place?.id
+    }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val stopsState = rememberUpdatedState(stops)
     val ownState = rememberUpdatedState(own)
@@ -385,6 +404,8 @@ private fun StopsMap(
     }
     val mapImage = rememberMapImage(MAP_IMAGE_SLOT, view)
     val image = mapImage.image
+    // rv191: a new picture fades in over the one before (setting "Karte weich einblenden").
+    val fade = rememberMapFade(image, mapImage.fresh)
     // r39wui: the credit of the map data (see MapCredit.kt), its five seconds from when the
     // map picture (the OpenStreetMap data) is there; at the bottom edge under the foot (rv142, MapCreditEdge).
     val credit = rememberMapCredit(pictured = image != null)
@@ -483,7 +504,8 @@ private fun StopsMap(
                     (size.height / 2.0 + (y - viewY) * perUnit).toFloat(),
                 )
                 // The map of the phone below everything, in the same projection.
-                image?.let { drawMapImage(it, viewX, viewY, perUnit) }
+                fade.previous?.takeIf { it.frame.dark == image?.frame?.dark }?.let { drawMapImage(it, viewX, viewY, perUnit) }
+                image?.let { drawMapImage(it, viewX, viewY, perUnit, alpha = fade.alpha) }
                 // A faint ring around the user at a round length (about a third of the radius), for a feel of distance.
                 val bar = scaleBarMetres(span)
                 val ownAt = own?.let { project(WebMercator.x(it.longitude), WebMercator.y(it.latitude)) }
@@ -543,6 +565,7 @@ private fun StopsMap(
                     SmallAction(
                         text = listedStopName(chosen.place.name) + (distance?.let { " · " + distanceLabel(it.toDouble()) } ?: ""),
                         onClick = { onStop(chosen.place) },
+                        modifier = Modifier.testTag(WatchUiTags.MAP_STOP_CHOSEN),
                         icon = R.drawable.ic_schedule,
                         primary = true,
                         compact = true,

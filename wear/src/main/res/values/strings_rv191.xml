@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv191: the map pictures fade in softly. -->
+<resources>
+    <string name="rv191_map_fade_setting">Fade in the map</string>
+</resources>

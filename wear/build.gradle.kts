@@ -17,8 +17,8 @@ android {
         minSdk = 30
         // Wear OS 6 is API 36; the watch images of the emulator go no higher yet.
         targetSdk = 36
-        versionCode = 1_000_007
-        versionName = "0.4.0"
+        versionCode = 1_000_008
+        versionName = "0.4.1"
 
         // rv117: the UI walkthrough of the watch (src/androidTest, docs/ui-walkthrough.md).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -83,7 +83,10 @@ dependencies {
     implementation(libs.androidx.wear.protolayout.expression)
     implementation(libs.androidx.wear.protolayout.material3)
     implementation(libs.androidx.wear.complications.data.source.ktx)
+    // rv186: the map picture drawn on the watch itself when no phone draws it (WatchMapRenderer).
+    implementation(libs.maplibre.android)
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
@@ -292,6 +295,8 @@ if (watchStoreShotsAsked) {
     runnerArguments["class"] = "io.github.jnbp.nextstop.wear.walkthrough.WatchWalkthroughTest#storeShots"
     runnerArguments["nextstopMode"] = "store"
     providers.gradleProperty("nextstop.store.locales").orNull?.let { runnerArguments["nextstopStoreLocales"] = it }
+    // rv185: only these pictures ("map", "start-planned", ...), as the phone's nextstop.store.only.
+    providers.gradleProperty("nextstop.store.only").orNull?.let { runnerArguments["nextstopStoreOnly"] = it }
 }
 
 val collectWatchStoreShots = tasks.register<Copy>("collectStoreShots") {

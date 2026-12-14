@@ -1,6 +1,7 @@
 package io.github.jnbp.nextstop.wear.data
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import androidx.compose.ui.graphics.ImageBitmap
@@ -11,6 +12,7 @@ import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataMap
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
@@ -34,24 +36,6 @@ class MapImage(val frame: MapFrame, val bitmap: ImageBitmap, val quick: Boolean 
     fun covers(view: MapImageRequest): Boolean = !quick && frame.covers(view)
 }
 
-/** How the last request for a map picture went, for the status line of a map. */
-enum class MapImageStatus {
-    /** Asked, the answer not there yet. */
-    Waiting,
-
-    /** The picture arrived. */
-    Ready,
-
-    /** No phone with Next Stop is connected: the message could not be sent. */
-    NoPhone,
-
-    /** Sent, but no answer in time (an older phone app, the phone asleep, the app stopped). */
-    NoAnswer,
-
-    /** The phone answered without a picture (no network there, the style or tiles not loaded), or it could not be read. */
-    NotDrawn,
-}
-
 /** The outcome of [MapImages.fetch]: the picture, or null with the reason in [status]. */
 class MapImageResult(val image: MapImage?, val status: MapImageStatus)
 
@@ -67,7 +51,8 @@ class MapImageResult(val image: MapImage?, val status: MapImageStatus)
  */
 object MapImages {
     const val TAG = "WatchMap"
-    private val memory = ArrayDeque<MapImage>()
+    // rv191: the pictures of this session, the most recently used last (see KeptPictures).
+    private val memory = KeptPictures<MapImage>(MEMORY_SIZE, frameOf = { it.frame }, usable = { !it.quick })
     private val keys = AtomicLong(System.currentTimeMillis())
     private val diskLock = Mutex()
     private var disk: MapImageCache? = null
@@ -77,7 +62,7 @@ object MapImages {
 
     /** A kept picture that covers [view] (memory, else disk), the newest first; null when none does. */
     suspend fun cached(context: Context, view: MapImageRequest): MapImage? {
-        synchronized(memory) { memory.lastOrNull { it.covers(view) } }?.let { return it }
+        memory.covering(view)?.let { return it }
         val started = System.currentTimeMillis()
         val found = fromDisk(context) { it.covering(view) } ?: return null
         Log.i(TAG, "watch: disk cache hit (covers) in ${System.currentTimeMillis() - started} ms")
@@ -89,11 +74,7 @@ object MapImages {
      * zoom (see [MapImageCache.nearest]), from memory or disk; null when none is near.
      */
     suspend fun nearest(context: Context, view: MapImageRequest): MapImage? {
-        synchronized(memory) {
-            memory.filter { !it.quick && it.frame.dark == view.dark && kotlin.math.abs(it.frame.zoom - view.zoom) <= MapImageCache.PLACEHOLDER_ZOOM }
-                .maxByOrNull { it.frame.overlap(view) }
-                ?.takeIf { it.frame.overlap(view) >= MapImageCache.PLACEHOLDER_OVERLAP }
-        }?.let { return it }
+        memory.nearest(view, MapImageCache.PLACEHOLDER_ZOOM, MapImageCache.PLACEHOLDER_OVERLAP)?.let { return it }
         val started = System.currentTimeMillis()
         val found = fromDisk(context) { it.nearest(view) } ?: return null
         Log.i(TAG, "watch: disk cache hit (nearby, meanwhile) in ${System.currentTimeMillis() - started} ms")
@@ -109,11 +90,9 @@ object MapImages {
         val x = longitude?.let { WebMercator.x(it) }
         val y = latitude?.let { WebMercator.y(it) }
         val maxUnits = THUMBNAIL_METRES / WebMercator.metresPerUnit(latitude ?: 0.0)
-        synchronized(memory) {
-            memory.reversed().firstOrNull { image ->
-                !image.quick && image.frame.zoom >= THUMBNAIL_MIN_ZOOM &&
-                    (x == null || y == null || kotlin.math.hypot(image.frame.x - x, image.frame.y - y) <= maxUnits)
-            }
+        memory.latest { image ->
+            image.frame.zoom >= THUMBNAIL_MIN_ZOOM &&
+                (x == null || y == null || kotlin.math.hypot(image.frame.x - x, image.frame.y - y) <= maxUnits)
         }?.let { return it }
         return fromDisk(context) { MapImageCache.pickLatestNear(it.frames(), x, y, maxUnits, THUMBNAIL_MIN_ZOOM) }
     }
@@ -129,11 +108,7 @@ object MapImages {
     }
 
     private fun remember(image: MapImage) {
-        synchronized(memory) {
-            memory.remove(image)
-            memory.addLast(image)
-            while (memory.size > MEMORY_SIZE) memory.removeFirst()
-        }
+        memory.keep(image)
     }
 
     /**
@@ -145,7 +120,8 @@ object MapImages {
             Log.i(TAG, "watch: prefetch not needed, kept picture covers it")
             return true
         }
-        return fetch(context, PREFETCH_SLOT, request).image != null
+        // Only from the phone: the watch draws itself only for a map on screen (rv186, battery).
+        return fetchFromPhone(context, PREFETCH_SLOT, request, onQuick = null).image != null
     }
 
     /**
@@ -154,7 +130,69 @@ object MapImages {
      * With [onQuick] the phone first draws a small quick picture of the same area, handed to
      * [onQuick] as soon as it is there (not when the full one came first).
      */
-    suspend fun fetch(context: Context, slot: String, request: MapImageRequest, onQuick: ((MapImage) -> Unit)? = null): MapImageResult {
+    suspend fun fetch(
+        context: Context,
+        slot: String,
+        request: MapImageRequest,
+        onQuick: ((MapImage) -> Unit)? = null,
+        onDrawing: (() -> Unit)? = null,
+        source: MapPictureSource? = null,
+    ): MapImageResult {
+        // rv186: the phone only while one is there ([source]: checked once when the map opened,
+        // not asked again after it failed once), else the watch draws at once.
+        val fromPhone = if (source?.askPhone() != false) {
+            fetchFromPhone(context, slot, request, onQuick).also { source?.phoneAnswered(it.status) }
+        } else {
+            Log.i(TAG, "watch: slot=$slot no phone to ask, the watch draws itself")
+            null
+        }
+        if (fromPhone?.image != null) return fromPhone
+        val draw = source?.drawOwn(fromPhone?.status) ?: (fromPhone != null && watchDrawsMapItself(fromPhone.status))
+        if (!draw) return fromPhone ?: MapImageResult(null, MapImageStatus.NotDrawn)
+        onDrawing?.invoke()
+        val own = drawOwn(context, request)
+        if (own != null) return MapImageResult(own, MapImageStatus.Ready)
+        val failed = source?.failedStatus(fromPhone?.status) ?: statusAfterOwnDrawing(fromPhone?.status ?: MapImageStatus.NotDrawn, drawn = false)
+        return MapImageResult(null, failed)
+    }
+
+    /**
+     * rv186: the picture of [request] drawn on the watch ([WatchMapRenderer]), kept like one of
+     * the phone (memory and disk); null when it could not be drawn.
+     */
+    private suspend fun drawOwn(context: Context, request: MapImageRequest): MapImage? {
+        val app = context.applicationContext
+        val drawn = try {
+            WatchMapRenderer.render(app, request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "watch: own picture failed", e)
+            null
+        } ?: return null
+        val (frame, bitmap) = drawn
+        try {
+            val bytes = withContext(Dispatchers.Default) {
+                ByteArrayOutputStream().use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, OWN_WEBP_QUALITY, out)
+                    out.toByteArray()
+                }
+            }
+            withContext(Dispatchers.IO) {
+                diskLock.withLock { diskOf(app).put(frame, bytes) }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Shown anyway, only not kept on disk.
+            Log.w(TAG, "watch: own picture not kept", e)
+        }
+        val image = MapImage(frame, bitmap.asImageBitmap())
+        remember(image)
+        return image
+    }
+
+    private suspend fun fetchFromPhone(context: Context, slot: String, request: MapImageRequest, onQuick: ((MapImage) -> Unit)?): MapImageResult {
         val app = context.applicationContext
         val key = keys.incrementAndGet().toString()
         val path = "${Protocol.PATH_MAP_IMAGE}/$slot"
@@ -281,7 +319,8 @@ object MapImages {
                 diskLock.withLock { diskOf(keep).put(frame, bytes) }
             }
         }
-        return MapImage(frame, bitmap.asImageBitmap(), quick)
+        // rv191: a full picture of the phone is kept in memory too, so panning back shows it at once.
+        return MapImage(frame, bitmap.asImageBitmap(), quick).also { if (!quick && keep != null) remember(it) }
     }
 
     /** The area the phone says it drew (see [Protocol.KEY_MAP_LOGICAL_WIDTH]); null from a phone that does not say. */
@@ -297,6 +336,9 @@ object MapImages {
     // network) and draws one picture after the other (the quick one first).
     private const val ANSWER_TIMEOUT_MILLIS = 40_000L
     private const val MEMORY_SIZE = 6
+
+    // rv186: the quality of the watch's own pictures on disk, as the phone's full ones.
+    private const val OWN_WEBP_QUALITY = 90
 
     // The preview of the start page: a picture whose centre lies at most this far from the user
     // (metres), drawn at this zoom or closer, so it shows streets, not a region.

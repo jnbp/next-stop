@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv197: the appointment tile: the tile searches from now, the leave pill for arrival on time. -->
+<resources>
+    <string name="rv197_appointment_from_now">Route from now</string>
+    <string name="rv197_appointment_on_time">Route to arrive on time</string>
+</resources>

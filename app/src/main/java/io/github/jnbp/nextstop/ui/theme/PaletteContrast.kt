@@ -215,9 +215,16 @@ internal fun readableTint(tint: Int, inner: Int, backdrop: Int, ink: Int, muted:
  * out in any lightness; this moves only what falls short.
  */
 fun readablePalette(palette: PaletteInks, backdrop: Int): PaletteInks {
-    val grounds = intArrayOf(palette.card, palette.ground, palette.chip, palette.plainGround, palette.blueContainer)
-    val ink = readableOnAll(grounds, palette.ink, TEXT_CONTRAST)
-    val muted = readableOnAll(grounds, palette.muted, TEXT_CONTRAST)
+    // rv182: the texts are set by the grounds of the look (cards, sheets, chips). The container of
+    // the main colour, on which a picked row lies with the same texts, gives way to them, not the
+    // other way round: a wallpaper scheme ("Vibrant", "Expressive") can have a container of middle
+    // lightness, on which no text reads that also reads on a dark card. Moving the texts for it
+    // left them a dim grey (or near-black in dark) that failed every card.
+    val looks = intArrayOf(palette.card, palette.ground, palette.chip, palette.plainGround)
+    val ink = readableOnAll(looks, palette.ink, TEXT_CONTRAST)
+    val muted = readableOnAll(looks, palette.muted, TEXT_CONTRAST)
+    val container = groundForTexts(palette.blueContainer, palette.dark, ink, muted)
+    val grounds = looks + container
     val tinted = palette.copy(
         glassTint = readableTint(palette.glassTint, palette.innerCard, backdrop, ink, muted),
         glass = readableTint(palette.glass, palette.innerCard, backdrop, ink, muted),
@@ -245,16 +252,41 @@ fun readablePalette(palette: PaletteInks, backdrop: Int): PaletteInks {
             }
         }
     }
+    val lime = groundForTexts(palette.lime, palette.dark, readableArgb(palette.lime, palette.onLime))
     return tinted.copy(
         ink = shownInk,
         onInk = readableArgb(shownInk, palette.onInk),
         muted = shownMuted,
         blue = shownBlue,
         onBlue = onBlue,
-        onBlueContainer = readableArgb(palette.blueContainer, palette.onBlueContainer),
-        onLime = readableArgb(palette.lime, palette.onLime),
+        blueContainer = container,
+        onBlueContainer = readableArgb(container, palette.onBlueContainer),
+        lime = lime,
+        onLime = readableArgb(lime, palette.onLime),
     )
 }
+
+/**
+ * [ground] as it is where every one of [texts] reads on it at [TEXT_CONTRAST]; else moved,
+ * its hue kept, towards the side of the look (near-black in dark, white in light) until they do
+ * or, for a text on the other side, away from it. Used for the grounds a palette gets from
+ * outside (the container of the main colour, the highlight), which can come out in any lightness.
+ */
+internal fun groundForTexts(ground: Int, dark: Boolean, vararg texts: Int): Int {
+    if (texts.all { contrastRatio(ground, it) >= TEXT_CONTRAST }) return ground
+    // A light text wants a dark ground, a dark text a light one; in a look the texts agree.
+    val lightTexts = texts.count { relativeLuminance(it) > relativeLuminance(ground) }
+    val towards = if (lightTexts * 2 >= texts.size) DARK_SIDE else LIGHT_SIDE
+    var best = ground
+    for (step in 1..20) {
+        best = mixArgb(ground, towards, step / 20f)
+        if (texts.all { contrastRatio(best, it) >= TEXT_CONTRAST }) return best
+    }
+    return if (dark) DARK_SIDE else best
+}
+
+private const val DARK_SIDE = 0xFF101114.toInt()
+private const val LIGHT_SIDE = 0xFFFFFFFF.toInt()
 
 /** How opaque the ground of the picked column of the chart is in the dark look, at the most. */
 const val PICKED_COLUMN_DARK_ALPHA = 0.35f
@@ -270,3 +302,72 @@ fun pickedColumnGround(container: Int, dark: Boolean): Int =
 
 /** The outline of the picked column: the main colour in dark, none (0) in light. */
 fun pickedColumnOutline(main: Int, dark: Boolean): Int = if (dark) withAlpha(main, 0xB3) else 0
+
+/**
+ * rv177: the colours the app takes from the scheme of the wallpaper (Material You), as ARGB, so
+ * the rules can be checked without Android ([wallpaperInks]).
+ */
+data class WallpaperScheme(
+    val primary: Int,
+    val onPrimary: Int,
+    val primaryContainer: Int,
+    val onPrimaryContainer: Int,
+    val tertiaryContainer: Int,
+    val onTertiaryContainer: Int,
+    val onSurface: Int,
+    val onSurfaceVariant: Int,
+    val surface: Int,
+    val surfaceContainer: Int,
+    val surfaceContainerHigh: Int,
+    val surfaceContainerHighest: Int,
+    val surfaceContainerLowest: Int,
+)
+
+/**
+ * How much colour a ground of the dark look keeps at the most (HSL saturation). The containers of
+ * a wallpaper scheme are tinted with its hue; in dark a warm or strong hue (brown, red, yellow)
+ * makes every card, chip and the glass a muddy slab of it. Capped, they read as the calm grey of
+ * the Next Stop scheme with a hint of the hue, and the main colour carries the wallpaper.
+ */
+const val DARK_SURFACE_SATURATION = 0.12f
+
+/** [argb] (its alpha kept) with at most [DARK_SURFACE_SATURATION] of colour, its hue and lightness as they are. */
+fun calmDarkSurface(argb: Int): Int {
+    val hsl = argbHsl(argb)
+    if (hsl[1] <= DARK_SURFACE_SATURATION) return argb
+    return (hslArgb(hsl[0], DARK_SURFACE_SATURATION, hsl[2]) and 0x00FFFFFF) or (argb and 0xFF000000.toInt())
+}
+
+/**
+ * The scheme of the wallpaper as the app shows it, before it is made readable ([readablePalette]):
+ * the main colour and its container, the highlight from the tertiary container, the texts, and
+ * the grounds with the strengths of the Next Stop glass; in dark the grounds calmed
+ * ([calmDarkSurface]).
+ */
+fun wallpaperInks(scheme: WallpaperScheme, dark: Boolean): PaletteInks {
+    val base = if (dark) NEXT_STOP_DARK else NEXT_STOP_LIGHT
+    fun ground(argb: Int) = if (dark) calmDarkSurface(argb) else argb
+    val card = ground(if (dark) scheme.surfaceContainerHigh else scheme.surfaceContainerLowest)
+    val surface = ground(scheme.surface)
+    fun alpha(argb: Int, of: Int) = (argb and 0x00FFFFFF) or (of and 0xFF000000.toInt())
+    return base.copy(
+        blue = scheme.primary,
+        onBlue = scheme.onPrimary,
+        blueContainer = scheme.primaryContainer,
+        onBlueContainer = scheme.onPrimaryContainer,
+        lime = scheme.tertiaryContainer,
+        onLime = scheme.onTertiaryContainer,
+        ink = scheme.onSurface,
+        onInk = surface,
+        muted = scheme.onSurfaceVariant,
+        chip = ground(scheme.surfaceContainerHighest),
+        card = card,
+        ground = surface,
+        plainGround = ground(scheme.surfaceContainer),
+        glass = alpha(card, base.glass),
+        glassTint = alpha(card, base.glassTint),
+        fog = alpha(surface, if (dark) 0xBF000000.toInt() else 0xB8000000.toInt()),
+        fogTint = alpha(surface, if (dark) 0xB0000000.toInt() else 0xA8000000.toInt()),
+        innerCard = if (dark) 0x24FFFFFF else 0x94FFFFFF.toInt(),
+    )
+}

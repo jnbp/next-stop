@@ -16,8 +16,12 @@ import org.json.JSONObject
  * kept as store-shots/<locale>/watch/NN-key.png. All data of the run is made up (WatchScenarios).
  */
 internal val WATCH_STORE_SHOT_KEYS: Map<String, String> = linkedMapOf(
-    "start-planned" to "01-start",
+    // rv190: the start page with the station nearby and its departures, then scrolled down a bit.
+    "start-station" to "01-start",
+    "start-scrolled" to "01b-start-scrolled",
+    "start-planned" to "01c-start-planned",
     "map" to "02-map",
+    "map-stop" to "02b-map-stop",
     "trip-on-board" to "03-trip",
     "trip-overview" to "04-overview",
     "trip-plan-b-open" to "05-plan-b",

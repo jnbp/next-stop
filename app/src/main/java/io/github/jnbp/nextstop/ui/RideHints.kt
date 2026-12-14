@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -38,6 +39,8 @@ import io.github.jnbp.nextstop.data.Occupancy
 import io.github.jnbp.nextstop.data.RideFeature
 import io.github.jnbp.nextstop.data.RailTunnels
 import io.github.jnbp.nextstop.data.SunSide
+import io.github.jnbp.nextstop.data.rideHintsShown
+import io.github.jnbp.nextstop.data.stepFreeWalks
 import io.github.jnbp.nextstop.data.undergroundTest
 import io.github.jnbp.nextstop.data.mostlyAboveGround
 import io.github.jnbp.nextstop.data.sunWaitsForTunnels
@@ -203,17 +206,19 @@ internal fun SunMark(size: Dp) {
     }
 }
 
-/** Step-free access: a ramp, a slope rising to a level. */
+/**
+ * rv179: a hint of a ride as its small glyph and a word ("Fahrrad", "Stufenfrei"), muted, in the
+ * size of the occupancy's word; read out as [description] (the ramp of before was not understood).
+ */
 @Composable
-internal fun StepFreeMark(size: Dp, color: Color) {
-    Canvas(modifier = Modifier.size(size)) {
-        val stroke = this.size.minDimension * 0.12f
-        val w = this.size.width
-        val h = this.size.height
-        drawLine(color, Offset(w * 0.08f, h * 0.82f), Offset(w * 0.62f, h * 0.32f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.62f, h * 0.32f), Offset(w * 0.92f, h * 0.32f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(color, Offset(w * 0.08f, h * 0.82f), Offset(w * 0.92f, h * 0.82f), strokeWidth = stroke * 0.7f, cap = StrokeCap.Round)
-        drawCircle(color, radius = stroke * 1.1f, center = Offset(w * 0.32f, h * 0.22f), style = Stroke(width = stroke * 0.8f))
+internal fun HintWithWord(glyph: Glyph, word: String, description: String) {
+    Row(
+        modifier = Modifier.clearAndSetSemantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        GlyphIcon(glyph, color = AppColors.Muted, size = 15.dp)
+        Text(text = word, color = AppColors.Muted, fontSize = 12.sp, maxLines = 1)
     }
 }
 
@@ -233,10 +238,19 @@ fun RideHintsRow(leg: Leg, modifier: Modifier = Modifier) {
     // The first hint of the sunny side opens its explanation, once (see SunSideIntroHost).
     val introOwner = remember { Any() }
     SunSideIntroHost(owner = introOwner, shown = sun)
-    val occupancy = leg.occupancy
-    val bike = RideFeature.BikeCarriage in leg.features
-    val stepFree = RideFeature.StepFree in leg.features
-    val others = occupancy != null || bike || stepFree
+    // rv179: each hint only where the user wants it; step-free not at all with a step-free search.
+    RideHintSetting.load(androidx.compose.ui.platform.LocalContext.current)
+    val hints = rideHintsShown(
+        occupancyKnown = leg.occupancy != null,
+        bikesAllowed = RideFeature.BikeCarriage in leg.features,
+        stepFreeKnown = RideFeature.StepFree in leg.features,
+        choice = RideHintSetting.choice,
+        stepFreeSearch = stepFreeWalks,
+    )
+    val occupancy = leg.occupancy?.takeIf { hints.occupancy }
+    val bike = hints.bikes
+    val stepFree = hints.stepFree
+    val others = hints.any
     if (sunInfo) SunSideInfoDialog(side = sunText ?: SunSide.Left, onDismiss = { sunInfo = false })
     if (!others) {
         // The sun alone: nothing at all (no gap in the parent's spacing) until it shows.
@@ -256,14 +270,9 @@ fun RideHintsRow(leg: Leg, modifier: Modifier = Modifier) {
                     Text(text = occupancyLabel(occupancy), color = AppColors.Muted, fontSize = 12.sp, maxLines = 1)
                 }
             }
-            if (bike) {
-                val label = stringResource(R.string.ride_bike_carriage)
-                GlyphIcon(Glyph.Bike, color = AppColors.Muted, size = 15.dp, modifier = Modifier.semantics { contentDescription = label })
-            }
-            if (stepFree) {
-                val label = stringResource(R.string.ride_step_free)
-                Row(modifier = Modifier.semantics { contentDescription = label }) { StepFreeMark(size = 14.dp, color = AppColors.Muted) }
-            }
+            // rv179: the bicycle and step-free with their word, as the occupancy has its own.
+            if (bike) HintWithWord(Glyph.Bike, stringResource(R.string.rv179_hint_bikes), stringResource(R.string.ride_bike_carriage))
+            if (stepFree) HintWithWord(Glyph.Wheelchair, stringResource(R.string.ride_step_free), stringResource(R.string.ride_step_free))
         }
         if (sunText != null) {
             SoftAppear(visible = sun != null) { SunSideHint(sunText, onClick = { sunInfo = true }) }

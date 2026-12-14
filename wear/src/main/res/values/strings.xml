@@ -146,6 +146,7 @@
     <string name="map_loading_stops">Loading stops…</string>
     <string name="tile_target_hint">Swipe left on the watch face to see the next connection there</string>
     <string name="map_from_phone">Map from phone…</string>
+    <string name="map_drawing">Loading map…</string>
     <string name="map_no_phone">No phone connected</string>
     <string name="map_retry">Map not loaded · Try again</string>
     <string name="walk_meters">%d\u00A0m\u00A0on\u00A0foot</string>

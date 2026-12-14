@@ -51,12 +51,13 @@ fun runNotice(summary: String?, text: String?): RunNotice? {
 /**
  * The notices a departure board shows at its top: those of all its runs, each once, in the order
  * of the board. A run without full notices (an older cache or phone) gives its headlines; a
- * headline alone is dropped where a notice with the same title also has a text.
+ * headline alone is dropped where a notice with the same title also has a text. Notices about
+ * lifts and step-free access only with [liftNotices] (rv196, as the phone chose, see NoticeKinds).
  */
-fun boardNotices(departures: List<Departure>): List<RunNotice> {
+fun boardNotices(departures: List<Departure>, liftNotices: Boolean = true): List<RunNotice> {
     val all = departures.flatMap { departure ->
         departure.notices.ifEmpty { departure.warnings.mapNotNull { runNotice(it, null) } }
-    }
+    }.filter { noticeShown(it, liftNotices) }
     val distinct = all.distinctBy { normalWords(it.title) to normalWords(it.body) }
     val titled = distinct.filter { it.body.isNotEmpty() }.map { normalWords(it.title) }.toSet()
     return distinct.filterNot { it.body.isEmpty() && normalWords(it.title) in titled }

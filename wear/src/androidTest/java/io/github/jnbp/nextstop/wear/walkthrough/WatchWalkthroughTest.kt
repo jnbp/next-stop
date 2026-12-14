@@ -11,6 +11,7 @@ import io.github.jnbp.nextstop.wear.complication.tripGlyph
 import io.github.jnbp.nextstop.wear.complication.tripState
 import io.github.jnbp.nextstop.wear.data.CompanionAutoOpen
 import io.github.jnbp.nextstop.wear.data.PhoneItems
+import io.github.jnbp.nextstop.wear.data.PhoneLink
 import io.github.jnbp.nextstop.wear.data.WatchStore
 import io.github.jnbp.nextstop.wear.ui.OpenRequest
 import io.github.jnbp.nextstop.wear.ui.Routes
@@ -80,6 +81,20 @@ class WatchWalkthroughTest {
     private var injected = false
 
     private fun mode(): String? = InstrumentationRegistry.getArguments().getString("nextstopMode")
+
+    /**
+     * rv185: in the store run the phone's last position is a public place (S+U Alexanderplatz, the
+     * same as tools/store-shots.command gives the emulators), so the map finds its position at
+     * once; the walkthrough keeps sending none.
+     */
+    private fun storePosition(): Pair<Double, Double>? = if (mode() == "store") STORE_LATITUDE to STORE_LONGITUDE else null
+
+    /** rv185: the store pictures asked for (nextstopStoreOnly, the keys of WATCH_STORE_SHOT_KEYS), all when empty. */
+    private fun storeWants(label: String): Boolean {
+        val only = InstrumentationRegistry.getArguments().getString("nextstopStoreOnly")
+            ?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
+        return only.isEmpty() || label in only
+    }
 
     @Test(timeout = HARD_MILLIS)
     fun walkthrough() {
@@ -273,6 +288,11 @@ class WatchWalkthroughTest {
     fun storeShots() {
         assumeTrue("only with :wear:storeShots", mode() == "store")
         WatchStore.phoneIsolated = true
+        // rv173: the made-up data stands for a connected phone (no "Next Stop not found" note).
+        WatchStore.phoneShownConnected = true
+        // rv196: the picture of a stop keeps its lift notice, whatever the phone's choice.
+        WatchStore.liftNoticesForced = true
+        WatchStore.phone.value = PhoneLink.Connected
         val passes = ArrayList<Pair<String, Map<String, String>>>()
         var root: File? = null
         try {
@@ -288,15 +308,19 @@ class WatchWalkthroughTest {
                     try {
                         step("prepare") { prepare(feed = true) }
                         step("launch: start page") { launch() }
-                        step("start page: planned trip") { planned() }
-                        step("map (rv142)") { mapPage() }
-                        step("live trip: on the way to the start") { live(Live.ToStart, "trip-to-start", opensTrip = true) }
-                        step("live trip: on board") { live(Live.OnBoard, "trip-on-board") }
-                        step("live trip: overview (swipe)") { overview() }
-                        step("live trip: Plan B folded") { planBFolded(feed = true) }
-                        step("live trip: Plan B open") { planBUnfold() }
-                        step("live trip: Plan B detail") { planBDetail() }
-                        step("tiles") { tiles(WATCH_STORE_TILES) }
+                        if (storeWants("start-station") || storeWants("start-scrolled")) step("start page: the station nearby") { startStation() }
+                        if (storeWants("start-planned")) step("start page: planned trip") { planned() }
+                        if (storeWants("map")) step("map (rv142)") { mapPage() }
+                        val trip = listOf("trip-on-board", "trip-overview", "trip-plan-b-open", "trip-plan-b-detail").any { storeWants(it) }
+                        if (trip) {
+                            step("live trip: on the way to the start") { live(Live.ToStart, "trip-to-start", opensTrip = true) }
+                            step("live trip: on board") { live(Live.OnBoard, "trip-on-board") }
+                            step("live trip: overview (swipe)") { overview() }
+                            step("live trip: Plan B folded") { planBFolded(feed = true) }
+                            step("live trip: Plan B open") { planBUnfold() }
+                            step("live trip: Plan B detail") { planBDetail() }
+                        }
+                        if (storeWants("tile-next") || storeWants("tile-livetrip")) step("tiles") { tiles(WATCH_STORE_TILES) }
                     } finally {
                         store = null
                     }
@@ -306,6 +330,8 @@ class WatchWalkthroughTest {
         } finally {
             store = null
             WatchStore.phoneIsolated = false
+            WatchStore.phoneShownConnected = false
+            WatchStore.liftNoticesForced = null
             try {
                 setWatchAppLanguage(context, null)
             } catch (e: Exception) {
@@ -361,7 +387,7 @@ class WatchWalkthroughTest {
         if (feed) {
             // No trip, and the favourites the phone would send.
             feed(WatchScenarios.ended(System.currentTimeMillis()))
-            feed(WatchScenarios.places(System.currentTimeMillis()))
+            feed(WatchScenarios.places(System.currentTimeMillis(), location = storePosition()))
             step.facts["fed"] = "places (2 favourites, 1 saved, 1 recent), no trip"
         }
     }
@@ -409,9 +435,30 @@ class WatchWalkthroughTest {
         if (step.facts["crownDown"] == "none") step.facts["note"] = "the crown did not move the list (rotary input not taken)"
     }
 
+    /**
+     * rv190: the start page with the station nearby (the store run's position, S+U
+     * Alexanderplatz: one place with all its products) and its live departures, then scrolled
+     * down a bit to the departures below; then back to the top.
+     */
+    private fun startStation() {
+        val list = waitPage(Routes.START)
+        ui.poll(30_000) { ui.first(WatchUiTags.START_NEARBY_HEADER) }
+            ?: throw StepFailure("the station nearby did not show on the start page within 30 s")
+        // The departures settle under the header (their entrance, live times).
+        ui.pause(2_500)
+        step.facts["station"] = ui.first(WatchUiTags.START_NEARBY_HEADER)?.let { ui.textOf(it) } ?: ""
+        shot("start-station")
+        step.facts["crownDown"] = ui.rotary(3)
+        if (step.facts["crownDown"] == "none") step.facts["fingerDown"] = ui.scrollForward(list)
+        ui.pause(1_200)
+        shot("start-scrolled")
+        step.facts["crownUp"] = ui.rotary(-12)
+        ui.pause(600)
+    }
+
     private fun planned() {
         waitPage(Routes.START)
-        feed(WatchScenarios.places(System.currentTimeMillis(), planned = true, plannedInMinutes = 42))
+        feed(WatchScenarios.places(System.currentTimeMillis(), planned = true, plannedInMinutes = 42, location = storePosition()))
         step.facts["fed"] = "places with a planned trip, leaving in 42 min"
         val entry = ui.poll(5_000) { ui.first(WatchUiTags.START_PLANNED) }
             ?: ui.findByScrolling(WatchUiTags.page(Routes.START), WatchUiTags.START_PLANNED, screens = 10)
@@ -419,7 +466,7 @@ class WatchWalkthroughTest {
         step.facts["planned"] = ui.textOf(entry)
         shot("start-planned")
         // Back to no planned trip for the rest of the run.
-        feed(WatchScenarios.places(System.currentTimeMillis()))
+        feed(WatchScenarios.places(System.currentTimeMillis(), location = storePosition()))
         step.facts["plannedGone"] = ui.poll(5_000) { if (ui.first(WatchUiTags.START_PLANNED) == null) true else null } == true
     }
 
@@ -460,14 +507,57 @@ class WatchWalkthroughTest {
             ?: throw StepSkip("no map button on the start page")
         step.facts["pressedBy"] = ui.click(button)
         if (ui.poll(6_000) { page(Routes.MAP) } == null) throw StepSkip("the map did not open")
-        ui.pause(2_500)
+        if (mode() == "store") {
+            // rv185: the store picture shows the map itself: the position and the stops (BVG, else
+            // Transitous) first, not "Suche Standort…" / "Lade Haltestellen…".
+            val ready = ui.poll(25_000) { if (MAP_LOADING_TEXTS.none { ui.textsContaining(it).isNotEmpty() }) true else null }
+            step.facts["mapReady"] = ready == true
+            // rv186: no phone in this run: the watch draws the map picture itself; its status line
+            // ("Lade Karte…", or a problem) is gone once the picture is there.
+            val picture = ui.poll(40_000) { if (MAP_PICTURE_TEXTS.none { ui.textsContaining(it).isNotEmpty() }) true else null }
+            step.facts["mapPicture"] = picture == true
+            ui.pause(2_000)
+        } else {
+            ui.pause(2_500)
+        }
         shot("map")
         // A question of the system over the map (the location) is closed first.
         step.facts["dialog"] = ui.closeDialog()
+        // rv188: the stop picture is a bonus; when it fails the map picture stands and the run goes on.
+        if (mode() == "store") runCatching { mapStop() }.onFailure { step.facts["mapStop"] = it.message ?: it.toString() }
         ui.swipeBack()
         if (ui.poll(4_000) { page(Routes.START) } == null) {
             ui.swipeBack()
             ui.poll(4_000) { page(Routes.START) }
+        }
+    }
+
+    /**
+     * rv188: the store picture of a stop opened from the map: the map chooses a stop as a first tap
+     * would (WatchStore.mapStorePick), its name below is tapped, and once its departures are loaded
+     * (no placeholder rows, no "Lädt…") the page is shot; then back to the map.
+     */
+    private fun mapStop() {
+        WatchStore.mapStorePick.value = true
+        try {
+            val chosen = ui.poll(8_000) { ui.first(WatchUiTags.MAP_STOP_CHOSEN) }
+                ?: throw StepSkip("the map chose no stop")
+            step.facts["stop"] = ui.textsOf(chosen).take(3)
+            step.facts["stopPressedBy"] = ui.click(chosen)
+            if (ui.poll(6_000) { page(Routes.DEPARTURES) } == null) throw StepSkip("the departures did not open")
+            val loaded = ui.poll(30_000) {
+                if (ui.first(WatchUiTags.DEPARTURES_LOADING) == null && DEPARTURES_LOADING_TEXTS.none { ui.textsContaining(it).isNotEmpty() }) true else null
+            }
+            step.facts["departuresLoaded"] = loaded == true
+            ui.pause(1_500)
+            shot("map-stop")
+            ui.swipeBack()
+            if (ui.poll(4_000) { page(Routes.MAP) } == null) {
+                ui.swipeBack()
+                ui.poll(4_000) { page(Routes.MAP) }
+            }
+        } finally {
+            WatchStore.mapStorePick.value = false
         }
     }
 
@@ -826,3 +916,19 @@ class WatchWalkthroughTest {
         return (crashes + anrs).take(5).joinToString(" | ")
     }
 }
+
+/** rv185: the public place of the store pictures (S+U Alexanderplatz), as DEMO_LAT/DEMO_LON of tools/store-shots.command. */
+private const val STORE_LATITUDE = 52.521512
+private const val STORE_LONGITUDE = 13.411267
+
+/** rv185: the notes of the map while it still looks for the position or loads the stops (German and English). */
+private val MAP_LOADING_TEXTS = listOf("Suche Standort", "Lade Haltestellen", "Finding your position", "Loading stops")
+
+/** rv188: the departures still loading (German and English, R.string.loading). */
+private val DEPARTURES_LOADING_TEXTS = listOf("Lädt", "Loading")
+
+/** rv186: the status line of the map picture while it is not there (German and English, see MapImageStatusLine). */
+private val MAP_PICTURE_TEXTS = listOf(
+    "Lade Karte", "Loading map", "Karte vom Handy", "Map from phone",
+    "Kein Handy verbunden", "No phone connected", "Karte nicht geladen", "Map not loaded",
+)

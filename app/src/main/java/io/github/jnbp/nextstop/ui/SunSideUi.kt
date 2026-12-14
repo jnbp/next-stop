@@ -59,6 +59,16 @@ object SunSideSetting {
     var test by mutableStateOf(false)
         private set
 
+    /**
+     * rv180: the store pictures force the hint with the developer test but must not show its
+     * "Test" mark. Only that test sets it.
+     */
+    @Volatile
+    var quietTest = false
+
+    /** Whether a hint shown by the developer test is marked "Test". */
+    val testMarked: Boolean get() = test && !quietTest
+
     /** True once the explanation of the sunny side was seen (see [SunSideIntroSheet]). */
     var introSeen by mutableStateOf(true)
         private set

@@ -1,0 +1,228 @@
+{
+ "comment": "rv175: the framed store pictures (tools/store_frames.py). Each picture: the raw screenshot key and theme from the store run (docs/store-shots.md), the style (rv180: the eight of Play come from pictures the full run takes reliably: the fastest way, where to board, Plan B, sprint changes, the live trip, the watch, notices at the line, the world; close-ups cut from the raw pictures; the shortcut alert and the others go to the website). F: light, a wall of type, the phone tilted in from the lower right; H: the brand blue with a glow, a big quiet word behind, an optional close-up of the raw picture (x0, y0, x1, y1 as fractions); W: the watch in front of the phone on the brand blue ('watch' names the raw watch picture). Headline per language, the last line in blue in F.",
+ "pictures": [
+  {
+   "key": "02-chart",
+   "theme": "light",
+   "style": "F",
+   "play": true,
+   "de-DE": [
+    "Der schnellste Weg.\nNur mit Next Stop.",
+    "Next Stop kennt Bahnsteige, Ausgänge und Umstiegswege und rechnet mit ihnen."
+   ],
+   "en-US": [
+    "The fastest way.\nOnly with Next Stop.",
+    "Next Stop knows platforms, exits and the ways between them, and counts on them."
+   ]
+  },
+  {
+   "key": "08-live-trip",
+   "theme": "dark",
+   "style": "H",
+   "play": true,
+   "behind": "2'",
+   "closeUp": [
+    0.0,
+    0.31,
+    1.0,
+    0.45
+   ],
+   "de-DE": [
+    "Vorne einsteigen.\nMinuten sparen.",
+    "Next Stop sagt dir, wo du einsteigst, damit der Umstieg kurz ist."
+   ],
+   "en-US": [
+    "Board up front.\nSave minutes.",
+    "Next Stop tells you where to board for a short change."
+   ]
+  },
+  {
+   "key": "06-plan-b",
+   "theme": "light",
+   "style": "F",
+   "play": true,
+   "de-DE": [
+    "Plan B unter\njedem Umstieg.",
+    "Klappt der Anschluss nicht, steht die Alternative schon da."
+   ],
+   "en-US": [
+    "A Plan B under\nevery change.",
+    "If the connection fails, the next best way is already there."
+   ]
+  },
+  {
+   "key": "02-chart",
+   "theme": "dark",
+   "style": "H",
+   "play": true,
+   "behind": "!",
+   "closeUp": [
+    0.0,
+    0.13,
+    1.0,
+    0.235
+   ],
+   "de-DE": [
+    "Sprint?\nGeht auch.",
+    "Von Relaxed bis Sprint: auch Umstiege, die nur mit Tempo klappen."
+   ],
+   "en-US": [
+    "Sprint?\nWhy not.",
+    "From relaxed to sprint: even changes you only make at a run."
+   ]
+  },
+  {
+   "key": "08-live-trip",
+   "theme": "light",
+   "style": "F",
+   "play": true,
+   "de-DE": [
+    "Live bis\nzum Ziel.",
+    "Wann aussteigen, wo einsteigen, wie knapp der Umstieg ist."
+   ],
+   "en-US": [
+    "Live all the\nway there.",
+    "When to get off, where to board, how tight the change is."
+   ]
+  },
+  {
+   "key": "08-live-trip",
+   "theme": "light",
+   "style": "W",
+   "play": true,
+   "watch": "watch-03-trip.png",
+   "de-DE": [
+    "Auch am\nHandgelenk.",
+    "Die Live-Fahrt auf der Uhr, mit Plan B und Kachel."
+   ],
+   "en-US": [
+    "Right on\nyour wrist.",
+    "The live trip on the watch, with Plan B and a tile."
+   ]
+  },
+  {
+   "key": "05-notice-at-line",
+   "theme": "light",
+   "style": "F",
+   "de-DE": [
+    "Störungen,\nwo sie zählen.",
+    "Der Hinweis steht an der Linie, die er betrifft."
+   ],
+   "en-US": [
+    "Disruptions,\nwhere they matter.",
+    "The notice sits at the line it is about."
+   ],
+   "play": true
+  },
+  {
+   "key": "14-regions",
+   "theme": "dark",
+   "style": "H",
+   "play": true,
+   "behind": "360°",
+   "de-DE": [
+    "Berlin.\nUnd weiter.",
+    "Fahrpläne weltweit, Stationsdaten je Region."
+   ],
+   "en-US": [
+    "Berlin.\nAnd beyond.",
+    "Timetables worldwide, station data per region."
+   ]
+  },
+  {
+   "key": "15-list",
+   "theme": "dark",
+   "style": "H",
+   "behind": "09:51",
+   "de-DE": [
+    "Lieber\nals Liste?",
+    "Grafik oder Liste, ganz wie du magst."
+   ],
+   "en-US": [
+    "Rather\na list?",
+    "Chart or list, just as you like."
+   ]
+  },
+  {
+   "key": "17-sun-side",
+   "theme": "light",
+   "style": "F",
+   "de-DE": [
+    "Sonne oder\nSchatten?",
+    "Next Stop sagt dir, auf welcher Seite du sitzt."
+   ],
+   "en-US": [
+    "Sun or\nshade?",
+    "Next Stop tells you which side to sit on."
+   ]
+  },
+  {
+   "key": "12-map",
+   "theme": "dark",
+   "style": "H",
+   "de-DE": [
+    "Die Stadt\nin Bewegung.",
+    "Die Karte zeigt Busse und Bahnen live."
+   ],
+   "en-US": [
+    "The city\nin motion.",
+    "The map shows buses and trains live."
+   ],
+   "behind": "S"
+  },
+  {
+   "key": "13-import",
+   "theme": "light",
+   "style": "F",
+   "de-DE": [
+    "Fahrten\nübernehmen.",
+    "Ticket-PDF, Kalender oder geteilter Text."
+   ],
+   "en-US": [
+    "Bring in\nyour trips.",
+    "A ticket PDF, a calendar entry or shared text."
+   ]
+  },
+  {
+   "key": "07-walk-map",
+   "theme": "light",
+   "style": "F",
+   "de-DE": [
+    "Umsteigen\nmit Plan.",
+    "Der Weg durch den Bahnhof, mit Treppen und Gleisen."
+   ],
+   "en-US": [
+    "Change\nwith a plan.",
+    "The way through the station, with stairs and platforms."
+   ]
+  },
+  {
+   "key": "10-planned-stack",
+   "theme": "dark",
+   "style": "H",
+   "behind": "42'",
+   "de-DE": [
+    "Geplant ist\ngeplant.",
+    "Mit Countdown, Wiederholung und Prüfung vor der Abfahrt."
+   ],
+   "en-US": [
+    "Planned,\nnot forgotten.",
+    "With a countdown, repeats and a check before you leave."
+   ]
+  },
+  {
+   "key": "19-shortcut",
+   "theme": "dark",
+   "style": "H",
+   "behind": "-4'",
+   "de-DE": [
+    "Abkürzung\ngefunden.",
+    "Der Abkürzungs-Alarm sucht unterwegs weiter und meldet sich, wenn es schneller geht."
+   ],
+   "en-US": [
+    "Shortcut\nfound.",
+    "The shortcut alert keeps looking on the way and tells you when it gets faster."
+   ]
+  }
+ ]
+}

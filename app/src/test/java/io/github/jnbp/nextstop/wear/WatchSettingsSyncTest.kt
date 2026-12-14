@@ -54,4 +54,28 @@ class WatchSettingsSyncTest {
         assertFalse(settingFlag(mapOf(key to SyncedSetting("false", 0)), key, default = true))
         assertTrue(settingFlag(mapOf(key to SyncedSetting("maybe", 0)), key, default = true))
     }
+
+    @Test
+    fun theNoteWithoutPhoneIsOnByDefaultAndKeepsTheWatchsKey() {
+        // rv189: the same key as on the watch, so both sides switch one setting.
+        assertEquals("phoneOffNote", WatchSettingKeys.PHONE_OFF_NOTE)
+        assertTrue(settingFlag(emptyMap(), WatchSettingKeys.PHONE_OFF_NOTE, default = true))
+        assertFalse(settingFlag(mapOf(WatchSettingKeys.PHONE_OFF_NOTE to SyncedSetting("false", 3)), WatchSettingKeys.PHONE_OFF_NOTE, default = true))
+    }
+
+    @Test
+    fun theMapFadeIsOnByDefaultAndSyncsUnderTheWatchsKey() {
+        // rv191: the same key as the watch's ("mapFade"), on until switched off on either side.
+        assertEquals("mapFade", WatchSettingKeys.MAP_FADE)
+        assertTrue(settingFlag(emptyMap(), WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT))
+        assertFalse(settingFlag(mapOf(WatchSettingKeys.MAP_FADE to SyncedSetting("false", 5)), WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT))
+    }
+
+    @Test
+    fun theLiftNoticesOfTheWatchFollowStepFreeTravel() {
+        // rv196: the same key as on the watch; "true" only for step-free travel, as watchNoticeTable.
+        assertEquals("phoneLiftNotices", WatchSettingKeys.PHONE_LIFT_NOTICES)
+        assertEquals("true", phoneLiftNoticesValue(stepFree = true))
+        assertEquals("false", phoneLiftNoticesValue(stepFree = false))
+    }
 }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv191: die Kartenbilder der Uhr weich einblenden. -->
+<resources>
+    <string name="rv191_map_fade_title">Karte auf der Uhr weich einblenden</string>
+    <string name="rv191_map_fade_text">Ein neues Kartenbild blendet weich über das vorige. Aus für ältere oder langsamere Uhren: Das Bild wechselt dann einfach.</string>
+</resources>

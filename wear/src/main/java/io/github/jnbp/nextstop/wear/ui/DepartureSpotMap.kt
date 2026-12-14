@@ -214,6 +214,8 @@ private fun SpotMap(
     }
     val mapImage = rememberMapImage(MAP_SLOT, view)
     val image = mapImage.image
+    // rv191: a new picture fades in over the one before (setting "Karte weich einblenden"; not in ambient mode).
+    val fade = rememberMapFade(image, mapImage.fresh)
     val onMap = image != null && image.frame.dark == dark
     val lightMap = onMap && !dark
     // Whether the map data is shown, for its credit (r39wui, see MapCreditEdge).
@@ -226,7 +228,10 @@ private fun SpotMap(
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize().onSizeChanged { canvasSize = it }) {
             val at = fit ?: return@Canvas
-            if (onMap && image != null) drawMapImage(image, at.x, at.y, at.pixelsPerUnit, alpha = if (ambient) AMBIENT_ALPHA else 1f)
+            if (onMap && image != null) {
+                fade.previous?.takeIf { it.frame.dark == dark }?.let { drawMapImage(it, at.x, at.y, at.pixelsPerUnit) }
+                drawMapImage(image, at.x, at.y, at.pixelsPerUnit, alpha = if (ambient) AMBIENT_ALPHA else fade.alpha)
+            }
             fun project(point: Pair<Double, Double>) = Offset(
                 (size.width / 2 + (WebMercator.x(point.second) - at.x) * at.pixelsPerUnit).toFloat(),
                 (size.height / 2 + (WebMercator.y(point.first) - at.y) * at.pixelsPerUnit).toFloat(),

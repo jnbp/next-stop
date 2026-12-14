@@ -22,6 +22,31 @@ enum class WatchState {
     Connected,
 }
 
+/** What a tap on "Open in the Play Store on the watch" does (rv187). */
+enum class WatchPlayAction {
+    /** No watch connected: only a note says so. */
+    NoWatch,
+
+    /** Open the listing on the watch (its node, or all watches when the node is unknown). */
+    Open,
+}
+
+/**
+ * rv187: the row "Open in the Play Store on the watch" of the watch settings is there in the
+ * Play build only (the build named [storeBuild], StoreBuild.NAME): the GitHub build's watch app
+ * comes from GitHub, and the Play listing would bring the other build.
+ */
+fun watchPlayOffered(storeBuild: String): Boolean = storeBuild == "play"
+
+/**
+ * rv187: what the tap does for the watch [state] (null: not checked yet). With a watch, also
+ * one that already has Next Stop, the listing opens (to update or install the app again).
+ */
+fun watchPlayAction(state: WatchState?): WatchPlayAction = when (state) {
+    WatchState.NoApp, WatchState.Connected -> WatchPlayAction.Open
+    WatchState.None, null -> WatchPlayAction.NoWatch
+}
+
 /** The [state] of the watch and, with one connected, its node id and name. */
 data class WatchStatus(val state: WatchState, val nodeId: String? = null, val name: String? = null)
 
@@ -62,8 +87,7 @@ object WatchLink {
 
     /**
      * Opens the Play Store page of Next Stop on the watch [nodeId] (all watches with null).
-     * False when that could not even be sent. The listing does not exist yet: until then
-     * the store shows that the app is not found.
+     * False when that could not even be sent.
      */
     fun installOnWatch(context: Context, nodeId: String?): Boolean {
         val intent = Intent(Intent.ACTION_VIEW)

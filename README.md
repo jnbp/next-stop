@@ -14,16 +14,26 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-1B4FD8)](LICENSE)
 [![No ads · no tracking](https://img.shields.io/badge/no%20ads%20%C2%B7%20no%20tracking-C8F16B)](#privacy)
 
-**Berlin first, all of Germany on board.**<br>
-Knows how long a change really takes, where to board, when a faster way turns up and when to get off –<br>
-on the phone, on the watch and on a page your friends can follow.
+**The fastest way, only with Next Stop.**<br>
+Tells you where to board so the change stays short, finds connections that only work with a sprint<br>
+and speaks up when a faster way turns up. Plan B under every transfer, the live trip to the end –<br>
+on the phone and on the watch, wherever Transitous has timetables.
 
 [Highlights](#highlights) · [How it works](#how-it-works) · [Getting started](#getting-started) · [Data & attribution](#data-sources-and-attribution) · [Privacy](#privacy) · [Roadmap](#roadmap)
 
 </div>
 
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/01_chart.png" width="190" alt="The fastest way: connections as columns on a time axis"></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/02_live_trip.png" width="190" alt="Board at the front, save minutes: the boarding hint in the live trip"></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/04_chart.png" width="190" alt="Sprint transfers in the chart"></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/06_watch.png" width="190" alt="The live trip on the watch"></td>
+</tr>
+</table>
+
 > [!NOTE]
-> **In active development.** The phone app, the Wear OS app, the live page and the route page work; there is no release yet.
+> **Version 0.4.1.** The phone and watch APKs are on [GitHub releases](https://github.com/jnbp/next-stop/releases); Google Play is in testing. More pictures under [Screenshots](#screenshots).
 
 <details>
 <summary><b>Contents</b></summary>
@@ -48,65 +58,65 @@ on open data and community services, with no account and no server of its own.
 <table>
 <tr>
 <td width="33%" valign="top">
-<img src="docs/images/icon-levels.svg" width="40" height="40" alt=""><br>
-<b>Transfer levels</b><br>
-Every change rated <i>relaxed</i>, <i>normal</i>, <i>tight</i> or <i>sprint</i> by the walking pace it needs – from live times and the real walk. You set how tight you go.
-</td>
-<td width="33%" valign="top">
-<img src="docs/images/icon-walks.svg" width="40" height="40" alt=""><br>
-<b>Exact transfer walks</b><br>
-Measured on the station's OpenStreetMap footways – stairs, lifts and platforms, not straight lines.
-</td>
-<td width="33%" valign="top">
-<img src="docs/images/icon-companion.svg" width="40" height="40" alt=""><br>
-<b>Live trip</b><br>
-Next step, countdown and stops left with live times – in the app and as a live notification.
-</td>
-</tr>
-<tr>
-<td valign="top">
 <img src="docs/images/icon-boarding.svg" width="40" height="40" alt=""><br>
 <b>Boarding hints</b><br>
 <i>Board at the front, middle or rear</i> – and be first at the stairs for your connection.
 </td>
-<td valign="top">
+<td width="33%" valign="top">
+<img src="docs/images/icon-levels.svg" width="40" height="40" alt=""><br>
+<b>Transfer levels up to Sprint</b><br>
+Every change rated <i>relaxed</i>, <i>normal</i>, <i>tight</i> or <i>sprint</i> by the walking pace it needs. You set how tight you go, and earlier connections you can still catch show up.
+</td>
+<td width="33%" valign="top">
 <img src="docs/images/icon-shortcut.svg" width="40" height="40" alt=""><br>
 <b>Shortcut alert</b><br>
 Keeps searching while you ride and speaks up when a faster way turns up.
 </td>
+</tr>
+<tr>
 <td valign="top">
 <img src="docs/images/icon-alert.svg" width="40" height="40" alt=""><br>
-<b>Get-off reminders</b><br>
-Sound and vibration one stop before you get off, at every change – on the watch too.
+<b>Plan B under every transfer</b><br>
+Other ways with the time they save, as a list or a chart – ready before a change goes wrong.
+</td>
+<td valign="top">
+<img src="docs/images/icon-companion.svg" width="40" height="40" alt=""><br>
+<b>Live trip</b><br>
+Next step, countdown and stops left with live times, in the app and as a live notification, with a reminder before you get off.
+</td>
+<td valign="top">
+<img src="docs/images/icon-watch.svg" width="40" height="40" alt=""><br>
+<b>Made for Wear OS</b><br>
+Live trip and Plan B on the wrist, tiles, a complication, a map and standalone search.
 </td>
 </tr>
 <tr>
+<td valign="top">
+<img src="docs/images/icon-walks.svg" width="40" height="40" alt=""><br>
+<b>Exact transfer walks</b><br>
+Measured on the station's OpenStreetMap footways – stairs, lifts and platforms, on the small and the big map.
+</td>
 <td valign="top">
 <img src="docs/images/icon-map.svg" width="40" height="40" alt=""><br>
 <b>Live vehicles</b><br>
 Buses and trains around you on the map, placed from real-time data, with their direction.
 </td>
 <td valign="top">
-<img src="docs/images/icon-station.svg" width="40" height="40" alt=""><br>
-<b>Stations up close</b><br>
-Entrances, accesses through buildings, lifts and the stop positions of bus and tram stops.
-</td>
-<td valign="top">
-<img src="docs/images/icon-watch.svg" width="40" height="40" alt=""><br>
-<b>Made for Wear OS</b><br>
-Tiles, a complication, live trip pages, a map and standalone search on the wrist.
+<img src="docs/images/icon-packs.svg" width="40" height="40" alt=""><br>
+<b>Worldwide</b><br>
+Connections wherever Transitous has timetables. Station data is a download per region; Berlin and Brandenburg go deepest.
 </td>
 </tr>
 <tr>
 <td valign="top">
+<img src="docs/images/icon-station.svg" width="40" height="40" alt=""><br>
+<b>Bring in trips</b><br>
+Shared text, a calendar entry or a ticket PDF from another app becomes a trip you can follow live.
+</td>
+<td valign="top">
 <img src="docs/images/icon-link.svg" width="40" height="40" alt=""><br>
 <b>Live link</b><br>
 Friends follow your trip in any browser – or get a connection as a step-by-step page to travel themselves.
-</td>
-<td valign="top">
-<img src="docs/images/icon-packs.svg" width="40" height="40" alt=""><br>
-<b>All of Germany</b><br>
-Station data for all 16 states from OpenStreetMap; timetables nationwide through Transitous.
 </td>
 <td valign="top">
 <img src="docs/images/icon-privacy.svg" width="40" height="40" alt=""><br>
@@ -148,6 +158,8 @@ No account, no ads, no tracking – and no server of ours in between.
 | **Shortcut alert** | Searches in the background while you ride and alerts you when a faster way turns up – optionally only equally comfortable ones. |
 | **Every minute counts** | A per-trip mode: sprint changes allowed, shortcut alert on, searching again from the next stop you can reach. |
 | **Get-off reminders** | Sound and vibration one stop before you get off and shortly before arrival, at every change. |
+| **Plan B** | Under every transfer: other ways to the destination with the time they save, as a list by default or as a chart. A long press reloads. |
+| **Hints on the ride** | How full, bicycles and step-free boarding as an icon with a word; each can be hidden under *Settings › Appearance*. With a step-free search the step-free hint is left out. |
 | **Walk rerouting** | If you leave the planned walk, the way is recomputed and tells you what it costs. |
 
 </details>
@@ -192,7 +204,7 @@ No account, no ads, no tracking – and no server of ours in between.
 | **Route link** | A static web page (`web/route`, "So kommst du hin") that turns a shared connection into steps to travel yourself, with live times. |
 | **State packs** | Station, entrance, change-position and transfer-walk data for all 16 German states, built from OpenStreetMap. |
 | **Line colours** | From the providers' feeds and OpenStreetMap route relations, picked by place – tram 1 in Mannheim is not tram 1 in Karlsruhe. |
-| **Many sources** | Berlin/Brandenburg through VBB and BVG, the rest of Germany (long-distance trains included) through Transitous. |
+| **Many sources** | Berlin/Brandenburg through VBB and BVG, the rest of Germany and the world (long-distance trains included) through Transitous. |
 | **Widgets** | Departures, favourite, current trip, mini, next appointment and an automatic one that shows what matters now. |
 | **Disruptions** | Notices for your saved routes, with an optional morning check. |
 | **Lift status** | accessibility.cloud and DB FaSta, with warnings for lifts out of order on a journey. |
@@ -335,22 +347,31 @@ The pipeline needs no public server: it reads local Geofabrik `.osm.pbf` files. 
 
 ## Screenshots
 
-*Screenshots are coming soon.* How to take them: [docs/screenshots/README.md](docs/screenshots/README.md).
+<table>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/01_chart.png" width="190" alt="The fastest way"><br><sub>The fastest way</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/02_live_trip.png" width="190" alt="Board in the right spot"><br><sub>Board in the right spot</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/03_plan_b.png" width="190" alt="Plan B under every transfer"><br><sub>Plan B under every transfer</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/04_chart.png" width="190" alt="Sprint transfers"><br><sub>Sprint transfers</sub></td>
+</tr>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/05_live_trip.png" width="190" alt="Live to the destination"><br><sub>Live to the destination</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/06_watch.png" width="190" alt="On the wrist"><br><sub>On the wrist</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/07_notice_at_line.png" width="190" alt="Notices where they matter"><br><sub>Notices where they matter</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/08_regions.png" width="190" alt="Berlin and beyond"><br><sub>Berlin and beyond</sub></td>
+</tr>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/11_map.png" width="190" alt="Live vehicles"><br><sub>Live vehicles</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/12_import.png" width="190" alt="Bring in trips"><br><sub>Bring in trips</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/13_walk_map.png" width="190" alt="The way through the station"><br><sub>The way through the station</sub></td>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/14_planned_stack.png" width="190" alt="Planned trips"><br><sub>Planned trips</sub></td>
+</tr>
+<tr>
+<td align="center" width="25%"><img src="docs/screenshots/en-US/15_shortcut.png" width="190" alt="Shortcut alert"><br><sub>Shortcut alert</sub></td>
+</tr>
+</table>
 
-<details>
-<summary>Planned layout</summary>
-
-<!--
-| Start | Connections | Live trip | Map | Watch |
-|:---:|:---:|:---:|:---:|:---:|
-| <img src="docs/screenshots/start.png" width="180" alt="Start page"> | <img src="docs/screenshots/connections.png" width="180" alt="Connections"> | <img src="docs/screenshots/companion.png" width="180" alt="Live trip"> | <img src="docs/screenshots/map.png" width="180" alt="Map"> | <img src="docs/screenshots/watch.png" width="140" alt="Wear OS"> |
--->
-
-| Start | Connections | Live trip | Map | Watch |
-|:---:|:---:|:---:|:---:|:---:|
-| `start.png` | `connections.png` | `companion.png` | `map.png` | `watch.png` |
-
-</details>
+The same pictures with the German interface: [docs/screenshots/de-DE](docs/screenshots/de-DE). How they are made: [docs/store-shots.md](docs/store-shots.md).
 
 ## Architecture
 
@@ -574,8 +595,8 @@ user's own key is in the settings, but the app does not ask it yet.
 ## Roadmap
 
 - [x] GPL-3.0 `LICENSE`
-- [ ] First release
-- [ ] Screenshots and a store listing
+- [x] First release (0.4 on GitHub, Google Play in testing)
+- [x] Screenshots and a store listing
 - [ ] More networks beyond Berlin/Brandenburg with the same depth (boarding hints, lifts)
 - [ ] Keep the OpenStreetMap state packs fresh with a regular rebuild
 

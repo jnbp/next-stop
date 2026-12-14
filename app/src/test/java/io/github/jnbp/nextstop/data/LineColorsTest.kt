@@ -235,4 +235,42 @@ class LineColorsTest {
         LineColors.noteProvider("5", "tram", "654321", "FFFFFF", karlsruhe)
         assertTrue(LineColors.version.value > afterChange)
     }
+
+    // rv178: a MetroBus of Berlin came green on the map. A Metro line of Berlin takes the BVG's
+    // colour of its product (rideStyle null: the product's colour), never one a provider sent.
+    private val berlin = 52.497 to 13.341
+
+    @Test
+    fun berlinMetroBusesIgnoreAColourSent() {
+        val green = 0xFF00A846.toInt()
+        for (line in listOf("M46", "M85", "M29")) {
+            assertNull(line, LineColors.rideStyle(line, "bus", berlin, provided = green))
+            assertTrue(line, LineColors.berlinMetroLine(line, "bus", berlin))
+            assertEquals(line, "bus", LineColors.berlinMetroProduct(line, ""))
+            assertEquals(line, "bus", LineColors.berlinMetroProduct(line, "bus"))
+        }
+    }
+
+    @Test
+    fun berlinMetroTramsAreTramsByName() {
+        for (line in listOf("M10", "M4")) {
+            assertNull(line, LineColors.rideStyle(line, "tram", berlin, provided = 0xFF00A846.toInt()))
+            assertEquals(line, "tram", LineColors.berlinMetroProduct(line, ""))
+        }
+    }
+
+    @Test
+    fun theProductSentDecidesNotTheName() {
+        // A line the source sends as a bus stays a bus, even with the name of a MetroTram.
+        assertEquals("bus", LineColors.berlinMetroProduct("M10", "bus"))
+        assertEquals("tram", LineColors.berlinMetroProduct("M46", "tram"))
+        assertNull(LineColors.berlinMetroProduct("M46", "subway"))
+    }
+
+    @Test
+    fun metroRuleOnlyInBerlin() {
+        assertFalse(LineColors.berlinMetroLine("M46", "bus", mannheim))
+        assertFalse(LineColors.berlinMetroLine("146", "bus", berlin))
+        assertEquals(0xFF00A846.toInt(), LineColors.rideStyle("M46", "bus", mannheim, provided = 0xFF00A846.toInt())?.color)
+    }
 }

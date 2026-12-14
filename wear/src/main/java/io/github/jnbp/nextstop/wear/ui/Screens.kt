@@ -48,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -126,6 +127,8 @@ import io.github.jnbp.nextstop.wear.data.WatchStore
 import io.github.jnbp.nextstop.wear.data.currentPosition
 import io.github.jnbp.nextstop.wear.data.hasLocationPermission
 import io.github.jnbp.nextstop.wear.data.locationGrants
+import io.github.jnbp.nextstop.wear.data.stationLookupSize
+import io.github.jnbp.nextstop.wear.data.wholeNearbyStations
 import io.github.jnbp.nextstop.wear.data.listedStopName
 import io.github.jnbp.nextstop.wear.data.shownPlaceName
 import io.github.jnbp.nextstop.wear.data.platformWithoutLine
@@ -342,7 +345,8 @@ fun NearbyStopsScreen(onStop: (Place) -> Unit) {
                 problem = Problem.NoPosition
                 return@LaunchedEffect
             }
-            val found = client.nearbyStops(position.latitude, position.longitude, results = NEARBY_RESULTS)
+            // rv190/rv194: the parts of one station as one stop, as on the phone, made whole (see completedStations).
+            val found = wholeNearbyStations(client, client.nearbyStops(position.latitude, position.longitude, results = stationLookupSize(NEARBY_RESULTS)), position.latitude, position.longitude, NEARBY_RESULTS)
             Log.d(LOG_TAG, "nearby: ${found.size} stops (position from ${if (position.fromPhone) "phone" else "watch"})")
             val snapshot = Snapshot(found, System.currentTimeMillis())
             stops = snapshot
@@ -525,15 +529,19 @@ fun DeparturesScreen(
     val resumed by AppForeground.resumed.collectAsState()
     val times = remember(shown) { shown?.departures.orEmpty().mapNotNull { it.time } }
     val now by rememberCountdownClock(times, resumed)
-    // The header at the top, the first departure in the middle of the screen (as on the start page).
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    // The header at the top, whole (rv195): centred on the item after it, a tall header (a
+    // station's name on two lines, its line dots, a notice below) slid under the clock and lost
+    // the "S+U" of "S+U Alexanderplatz".
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val pull = rememberPullRefresh(refreshing = pulledLoad, busy = loading)
     val refresh: () -> Unit = {
         pulledLoad = true
         round++
     }
     val phone by WatchStore.phone.collectAsState()
-    val boardWarnings = remember(shown) { shown?.departures?.let { boardNotices(it) }.orEmpty() }
+    // rv196: notices about lifts only as the phone chose (its step-free travel).
+    val liftNotices by WatchStore.liftNotices.collectAsState()
+    val boardWarnings = remember(shown, liftNotices) { shown?.departures?.let { boardNotices(it, liftNotices) }.orEmpty() }
     val notices = rememberNoticeBanner(boardWarnings, animate = !ambient && rememberWatchAnimationsOn())
     // The departure unfolded by a tap (r33wear): one at a time; folds when it leaves the board or in always-on.
     val boardKeys = remember(shown) { departureKeys(shown?.departures.orEmpty()) }
@@ -575,7 +583,7 @@ fun DeparturesScreen(
             }
             val current = shown
             // Loading the first time: capsules in the shape of the real ones (r30wear).
-            if (loading && current == null) items(SKELETON_ROWS) { CapsuleSkeleton() }
+            if (loading && current == null) items(SKELETON_ROWS) { Box(Modifier.testTag(WatchUiTags.DEPARTURES_LOADING)) { CapsuleSkeleton() } }
             problem?.let { reason -> problemItems(reason, onRetry = { round++ }) }
             if (current != null) {
                 if (problem != null) item { Note(lastLoadedText(current.timeMillis)) }

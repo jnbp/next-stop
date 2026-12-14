@@ -45,6 +45,19 @@ class UxPrefs(context: Context) {
         get() = prefs.getInt(KEY_SUN_CHIP_RIDES, 0)
         set(value) = prefs.edit().putInt(KEY_SUN_CHIP_RIDES, value).apply()
 
+    /** rv179: "Hinweise zur Fahrt": which hints of a ride show (see [RideHintChoice]); all on unless chosen. */
+    var rideHints: RideHintChoice
+        get() = RideHintChoice(
+            occupancy = prefs.getBoolean(KEY_RIDE_HINT_OCCUPANCY, true),
+            bikes = prefs.getBoolean(KEY_RIDE_HINT_BIKES, true),
+            stepFree = prefs.getBoolean(KEY_RIDE_HINT_STEP_FREE, true),
+        )
+        set(value) = prefs.edit()
+            .putBoolean(KEY_RIDE_HINT_OCCUPANCY, value.occupancy)
+            .putBoolean(KEY_RIDE_HINT_BIKES, value.bikes)
+            .putBoolean(KEY_RIDE_HINT_STEP_FREE, value.stepFree)
+            .apply()
+
     /** The pace by bicycle in km/h (see [BikePace]); [BikePace.NORMAL_KMH] unless chosen. */
     var bikeSpeedKmh: Int
         get() = BikePace.clamp(prefs.getInt(KEY_BIKE_SPEED, BikePace.NORMAL_KMH))
@@ -64,6 +77,9 @@ class UxPrefs(context: Context) {
         private const val KEY_SUN_SIDE_INTRO_SEEN = "sunSideIntroSeen"
         private const val KEY_SUN_CHIP_RIDES = "sunChipRides"
         private const val KEY_BIKE_SPEED = "bikeSpeedKmh"
+        private const val KEY_RIDE_HINT_OCCUPANCY = "rideHintOccupancy"
+        private const val KEY_RIDE_HINT_BIKES = "rideHintBikes"
+        private const val KEY_RIDE_HINT_STEP_FREE = "rideHintStepFree"
         private const val KEY_APPOINTMENT_AFTER = "appointmentAfterMinutes"
         const val APPOINTMENT_AFTER_DEFAULT = 60
         const val APPOINTMENT_AFTER_MAX = 180

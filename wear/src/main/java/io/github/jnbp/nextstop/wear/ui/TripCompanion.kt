@@ -1997,6 +1997,8 @@ private fun ChangeMapView(
     }
     val mapImage = rememberMapImage(if (large) "change-full" else "change", view)
     val image = mapImage.image
+    // rv191: a new picture fades in over the one before (setting "Karte weich einblenden"; not in ambient mode).
+    val fade = rememberMapFade(image, mapImage.fresh)
     val onMap = image != null && image.frame.dark == dark
     val lightMap = onMap && !dark
     // r39wui: the full screen map names its data as the other full screen maps (see MapCredit.kt):
@@ -2022,7 +2024,10 @@ private fun ChangeMapView(
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize().onSizeChanged { canvasSize = it }) {
             val at = fit ?: return@Canvas
-            if (onMap && image != null) drawMapImage(image, at.x, at.y, at.pixelsPerUnit, alpha = if (ambient) AMBIENT_MAP_ALPHA else 1f)
+            if (onMap && image != null) {
+                fade.previous?.takeIf { it.frame.dark == dark }?.let { drawMapImage(it, at.x, at.y, at.pixelsPerUnit) }
+                drawMapImage(image, at.x, at.y, at.pixelsPerUnit, alpha = if (ambient) AMBIENT_MAP_ALPHA else fade.alpha)
+            }
             val from = map.fromLatitude to map.fromLongitude
             val to = map.toLatitude to map.toLongitude
             fun project(point: Pair<Double, Double>) = Offset(

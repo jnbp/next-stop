@@ -65,17 +65,17 @@ fun TripImportTipLine(modifier: Modifier = Modifier) {
     val done = TripImportTip.done ?: remember { TripImportTip.load(context) }
     if (done) return
     var open by rememberSaveable { mutableStateOf(false) }
-    val shape = RoundedCornerShape(16.dp)
-    Column(
+    // rv181: the same glass as the place tiles below it (it had a flat card with an outline of its own).
+    val shape = RoundedCornerShape(22.dp)
+    GlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(AppColors.Card)
-            .border(1.dp, AppColors.Muted.copy(alpha = 0.25f), shape)
             .testTag(UiTags.TRIP_IMPORT_TIP),
+        shape = shape,
     ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -122,6 +122,7 @@ fun TripImportTipLine(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
     }
 }
 

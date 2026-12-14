@@ -101,6 +101,14 @@ enum class AppointmentAsk { Allow, NoThanks, Remove, Later }
 fun appointmentAskActions(denied: Boolean): List<AppointmentAsk> =
     if (denied) listOf(AppointmentAsk.Remove, AppointmentAsk.Later) else listOf(AppointmentAsk.Allow, AppointmentAsk.NoThanks)
 
+/**
+ * rv197: the time of the search a tap on the appointment tile starts. The leave pill ("Los …")
+ * searches for arrival by the appointment's start (or from now once that time has passed); a tap
+ * anywhere else on the tile searches from now ([fromNow]): null is "Jetzt".
+ */
+fun appointmentTapTime(fromNow: Boolean, begin: OffsetDateTime, leaveAt: OffsetDateTime?, now: OffsetDateTime): TimeChoice? =
+    if (fromNow || appointmentLate(begin, leaveAt, now)) null else TimeChoice(begin, arrival = true)
+
 /** When an appointment starts, with its day where that is not today. */
 @Composable
 fun appointmentTime(appointment: Appointment, now: OffsetDateTime): String {
@@ -115,7 +123,8 @@ fun appointmentTime(appointment: Appointment, now: OffsetDateTime): String {
 
 /**
  * The next appointment of the device calendar with a place: title, start and when to
- * leave, and a tap searches the way there for arrival by its start. Below it the
+ * leave. The leave pill searches the way there for arrival by its start, a tap anywhere else
+ * on the tile the way there from now (rv197). Below it the
  * following ones, to pick one of them instead. Without the permission it offers to ask
  * for it, or to go away for good ("Nein danke"; the settings bring it back); without
  * appointments it says so in one calm line.
@@ -128,6 +137,8 @@ fun AppointmentTile(
     onOpen: (Appointment) -> Unit,
     onPick: (Appointment) -> Unit,
     modifier: Modifier = Modifier,
+    // rv197: a tap on the tile beside the leave pill: the way there from now.
+    onOpenNow: (Appointment) -> Unit = onOpen,
     onRemove: () -> Unit = {},
     onLater: () -> Unit = {},
 ) {
@@ -221,11 +232,15 @@ fun AppointmentTile(
             // The following appointments wait behind one small "+N" chip, so the card stays short.
             var othersOpen by remember(shown.key) { mutableStateOf(false) }
             val others = state.appointments.orEmpty().filter { it.key != shown.key }.take(3)
+            val fromNowLabel = stringResource(R.string.rv197_appointment_from_now)
+            val onTimeLabel = stringResource(R.string.rv197_appointment_on_time)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpen(shown) }
+                        // rv197: the tile itself searches from now; the leave pill on its right
+                        // (and "Verbindungen ansehen") for arrival by the appointment's start.
+                        .clickable(onClickLabel = fromNowLabel) { onOpenNow(shown) }
                         .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -276,7 +291,9 @@ fun AppointmentTile(
                     val lastLeave = remember { arrayOfNulls<OffsetDateTime>(1) }
                     if (leave != null) lastLeave[0] = leave
                     // rv79: while there is no time to leave, a quiet word instead of an empty place.
-                    if (!state.placeMissing && leave == null) LeaveHint(state.leaveStatus)
+                    if (!state.placeMissing && leave == null) {
+                        LeaveHint(state.leaveStatus, onClick = { onOpen(shown) }, onClickLabel = onTimeLabel)
+                    }
                     AnimatedVisibility(
                         visible = leave != null && !state.placeMissing,
                         enter = expandHorizontally(LEAVE_PILL_SPRING, expandFrom = Alignment.End) +
@@ -301,6 +318,8 @@ fun AppointmentTile(
                                 .testTag(UiTags.APPOINTMENT_LEAVE)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(AppColors.Blue)
+                                // rv197: its own tap, so the tile around it does not search too.
+                                .clickable(onClickLabel = onTimeLabel) { onOpen(shown) }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                         )
                     }
@@ -340,10 +359,11 @@ fun AppointmentTile(
 /**
  * rv79: the right side of the tile while no time to leave is known: "Suche …" in the muted ink
  * while the way is searched, and "Verbindungen ansehen" as a calm chip where none was found in
- * time or the search failed (the tap on the tile opens the search, as everywhere on it).
+ * time or the search failed; a tap on it searches for arrival by the start, like the leave pill
+ * (rv197; the tile around it searches from now).
  */
 @Composable
-private fun LeaveHint(status: LeaveStatus) {
+private fun LeaveHint(status: LeaveStatus, onClick: () -> Unit, onClickLabel: String) {
     when (status) {
         LeaveStatus.Found -> Unit
         LeaveStatus.Searching -> Text(
@@ -369,6 +389,7 @@ private fun LeaveHint(status: LeaveStatus) {
                     .semantics { contentDescription = spoken }
                     .clip(RoundedCornerShape(18.dp))
                     .background(AppColors.Chip)
+                    .clickable(onClickLabel = onClickLabel, onClick = onClick)
                     .padding(horizontal = 12.dp, vertical = 7.dp),
             )
         }

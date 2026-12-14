@@ -49,6 +49,7 @@ fun SearchOptionsChip(options: SearchOptions, onClick: () -> Unit, minHeight: Dp
         text = stringResource(R.string.search_options_chip),
         active = options.bike || options.bikeCombo || !options.products.containsAll(PRODUCT_KEYS),
         onClick = onClick,
+        modifier = Modifier.testTag(UiTags.SEARCH_OPTIONS_CHIP),
         minHeight = minHeight,
     )
 }

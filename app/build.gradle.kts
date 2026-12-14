@@ -84,8 +84,8 @@ android {
         applicationId = "io.github.jnbp.nextstop"
         minSdk = 31
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.4.0"
+        versionCode = 8
+        versionName = "0.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -209,6 +209,7 @@ dependencies {
         }
     }
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -347,6 +348,8 @@ if (storeShotsAsked) {
     providers.gradleProperty("nextstop.store.themes").orNull?.let { runnerArguments["nextstopStoreThemes"] = it }
     providers.gradleProperty("nextstop.store.from").orNull?.let { runnerArguments["nextstopStoreFrom"] = it }
     providers.gradleProperty("nextstop.store.to").orNull?.let { runnerArguments["nextstopStoreTo"] = it }
+    // rv176: "-Pnextstop.store.only=regions" takes only the pictures of the regions (start, settings, regions).
+    providers.gradleProperty("nextstop.store.only").orNull?.let { runnerArguments["nextstopStoreOnly"] = it }
 }
 
 val collectStoreShots = tasks.register<Copy>("collectStoreShots") {

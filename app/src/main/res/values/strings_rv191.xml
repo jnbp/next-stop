@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv191: the map pictures on the watch fade in softly. -->
+<resources>
+    <string name="rv191_map_fade_title">Fade in the map on the watch</string>
+    <string name="rv191_map_fade_text">A new map picture fades in softly over the one before. Off for older or slower watches: the picture simply changes.</string>
+</resources>

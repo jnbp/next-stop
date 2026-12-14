@@ -1,15 +1,21 @@
-Next Stop begleitet dich nicht nur bei der Suche, sondern auf der ganzen Fahrt. Die App sagt dir, wie knapp ein Umstieg wirklich ist, wo du einsteigen solltest, was dein Plan B ist und wann du aussteigen musst. Auf dem Handy, auf der Uhr und auf einer Seite, der deine Freunde folgen können.
+Der schnellste Weg, nur mit Next Stop. Die App sagt dir, wo du einsteigst, damit der Umstieg kurz bleibt, findet Verbindungen, die nur mit Sprint klappen, und schlägt Alarm, wenn es unterwegs schneller geht. Dazu Plan B unter jedem Umstieg und die Live-Fahrt bis zum Ziel, auf dem Handy und auf der Uhr.
+
+DER SCHNELLSTE WEG
+• Einsteigehinweis vorne, Mitte oder hinten, damit der nächste Umstieg kurz bleibt.
+• Umstiegsstufen Relaxed, Normal, Knapp und Sprint. Jeder Umstieg wird nach dem nötigen Gehtempo bewertet, du bestimmst, wie knapp es sein darf.
+• Frühere Verbindungen, die du mit Beeilen noch schaffst, mit „jetzt los“ und „hopp hopp“.
+• Abkürzungs-Alarm, wenn es während der Fahrt schneller geht.
+• „Jede Minute zählt“ sucht laufend neu, auch mit Sprint-Umstiegen.
 
 WO ES FUNKTIONIERT
-Verbindungen findest du in vielen Ländern, überall dort, wo Transitous Fahrplandaten hat. Am besten abgedeckt sind Berlin und Brandenburg mit Daten von BVG und VBB, danach ganz Deutschland. Stationsdaten mit Eingängen, Wegen und Haltepositionen kommen aus OpenStreetMap. Du lädst sie für deine Regionen einmal herunter, danach liegen sie auf dem Handy.
+Verbindungen findest du in vielen Ländern, überall dort, wo Transitous Fahrplandaten hat. Am besten abgedeckt sind Berlin und Brandenburg mit Daten von BVG und VBB, danach ganz Deutschland. Stationsdaten mit Eingängen, Wegen und Haltepositionen kommen aus OpenStreetMap. Du lädst sie pro Region einmal herunter.
 
 PLANEN
-• Umstiegsstufen Relaxed, Normal, Knapp und Sprint. Jeder Umstieg wird nach dem Gehtempo bewertet, das er braucht, und du bestimmst, wie knapp es sein darf.
 • Echte Umstiegswege durch den Bahnhof mit Treppen, Aufzügen und Bahnsteigen, auf der kleinen und auf der großen Karte.
-• Frühere Verbindungen, die du mit Beeilen noch schaffst, mit „jetzt los“ und „hopp hopp“.
 • Langsamer unterwegs mit Gepäck, Kinderwagen oder Gehhilfe, oder stufenfrei. Dann rechnet die App nie mit Rennen.
 • Ergebnisse als Grafik mit Zeitachse oder als Liste.
 • Ein Tipp auf eine geschätzte Zeit erklärt, worauf sie beruht.
+• Hinweise zur Fahrt mit Symbol und Wort: Auslastung, Fahrrad, Stufenfrei, jeder einzeln abschaltbar.
 • Verkehrsmittel wählen, Fernverkehr für das Deutschlandticket ausblenden, Rad für die erste und letzte Meile.
 • Fahrten planen und wiederholen lassen, mit Countdown auf der Startseite und einer Prüfung vor der Abfahrt.
 • Fahrten aus anderen Apps übernehmen, aus geteiltem Text, einem Kalendereintrag oder einem Ticket-PDF.
@@ -17,14 +23,11 @@ PLANEN
 UNTERWEGS
 • Live-Fahrt mit nächstem Schritt, Countdown und Live-Zeiten, in der App und als Live-Benachrichtigung.
 • Plan B unter jedem Umstieg. Wird es knapp oder fällt etwas aus, siehst du die anderen Wege und wie viel früher sie ankommen.
-• Einsteigehinweis vorne, Mitte oder hinten, damit der nächste Umstieg kurz bleibt.
-• Abkürzungs-Alarm, wenn es während der Fahrt schneller geht.
-• „Jede Minute zählt“ sucht laufend neu, auch mit Sprint-Umstiegen.
 • Aussteige-Erinnerung mit Ton und Vibration.
 
 KARTE UND ABFAHRTEN
 • Live-Fahrzeuge auf der Karte, Linienverlauf und die Suche am unteren Rand.
-• Stationen im Detail mit Eingängen, Aufzügen und Haltepositionen. Jede Haltestelle lässt sich auch in Google Maps öffnen.
+• Stationen im Detail mit Eingängen, Aufzügen und Haltepositionen, jede Haltestelle auch in Google Maps.
 • Abfahrten für mehrere Haltestellen auf einmal, mit Gehzeit.
 
 STÖRUNGEN
@@ -52,4 +55,4 @@ DATENSCHUTZ UND AKKU
 OPEN SOURCE
 Next Stop ist freie Software unter der GPL-3.0. Den Quellcode und die App als APK findest du auf https://github.com/jnbp/next-stop.
 
-Hinweis: Next Stop ist eine unabhängige App und steht in keiner Verbindung zu BVG, VBB oder der Deutschen Bahn. Fahrplandaten kommen von öffentlichen Diensten und können abweichen. Kartendaten © OpenStreetMap-Mitwirkende.
+Hinweis: Next Stop ist eine unabhängige App und steht in keiner Verbindung zu BVG, VBB oder der Deutschen Bahn. Fahrplandaten können abweichen. Kartendaten © OpenStreetMap-Mitwirkende.

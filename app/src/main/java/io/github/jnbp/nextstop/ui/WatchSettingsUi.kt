@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,11 +39,17 @@ import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.TransferComfort
 import io.github.jnbp.nextstop.data.shortStopName
 import io.github.jnbp.nextstop.ui.theme.AppColors
+import io.github.jnbp.nextstop.wear.WatchLink
+import io.github.jnbp.nextstop.wear.WatchPlayAction
 import io.github.jnbp.nextstop.wear.WatchSettingKeys
+import io.github.jnbp.nextstop.wear.watchPlayAction
+import io.github.jnbp.nextstop.wear.watchPlayOffered
+import io.github.jnbp.nextstop.update.StoreBuild
 import io.github.jnbp.nextstop.wear.WatchSettings
 import io.github.jnbp.nextstop.wear.WatchState
 import io.github.jnbp.nextstop.wear.WatchStatus
 import io.github.jnbp.nextstop.wear.settingFlag
+import io.github.jnbp.nextstop.wear.MAP_FADE_DEFAULT
 import io.github.jnbp.nextstop.wear.STATE_ICONS_DEFAULT
 import io.github.jnbp.nextstop.wear.WATCH_ACCENT_CHOICES
 import io.github.jnbp.nextstop.wear.watchArgbOf
@@ -59,8 +66,8 @@ import io.github.jnbp.nextstop.ui.theme.ACCENT_PRESETS
  * follows; the change time of the watch's searches is the one of the phone's searches.
  */
 
-// The rows of the group: the state of the watch, the hint, then the settings (for groupShape).
-private const val WATCH_GROUP_LAST = 10
+// The rows of the group: the state of the watch, the hint, the Play Store row (Play build only), then the settings (for groupShape).
+private const val WATCH_GROUP_LAST = 13
 
 // The watch map styles, in the order of the choice; the names are those the watch stores (MapStyleSetting).
 private val WATCH_MAP_STYLES = listOf("Auto", "Light", "Dark")
@@ -83,6 +90,8 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
     val openCompanion = settingFlag(settings, WatchSettingKeys.OPEN_COMPANION, default = false)
     val stateIcons = settingFlag(settings, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
     val timeTravel = settingFlag(settings, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
+    val phoneOffNote = settingFlag(settings, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
+    val mapFade = settingFlag(settings, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
     SettingsGroup(label = stringResource(R.string.watch_group)) {
         WatchStatusRow(status, shape = groupShape(0, WATCH_GROUP_LAST))
         // Changes made while the watch is away wait in the Data Layer and arrive once it connects.
@@ -95,8 +104,10 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             )
         }
+        // rv187: the listing on the watch, always (also with Next Stop on it: to update or install again).
+        if (watchPlayOffered(StoreBuild.NAME)) WatchPlayRow(status)
         SwitchRow(
-            shape = groupShape(1, WATCH_GROUP_LAST),
+            shape = groupShape(2, WATCH_GROUP_LAST),
             title = stringResource(R.string.watch_live_departures_title),
             text = stringResource(R.string.watch_live_departures_text),
             checked = live,
@@ -104,7 +115,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
             preview = { WatchStartPreview(live) },
         )
         SwitchRow(
-            shape = groupShape(2, WATCH_GROUP_LAST),
+            shape = groupShape(3, WATCH_GROUP_LAST),
             title = stringResource(R.string.watch_animations_title),
             text = stringResource(R.string.watch_animations_text),
             checked = animations,
@@ -112,7 +123,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
             preview = { WatchAnimationsPreview(animations) },
         )
         SettingsRow(
-            shape = groupShape(3, WATCH_GROUP_LAST),
+            shape = groupShape(4, WATCH_GROUP_LAST),
             title = stringResource(R.string.watch_map_style_title),
             text = stringResource(R.string.watch_map_style_text),
             preview = { WatchMapStylePreview(WATCH_MAP_STYLES.indexOf(style)) },
@@ -130,7 +141,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
         WatchTileTargetRow(prefs, target, onTarget = { WatchSettings.set(context, WatchSettingKeys.TILE_TARGET, it) })
         var reminders by remember { mutableStateOf(prefs.alightReminders) }
         SwitchRow(
-            shape = groupShape(5, WATCH_GROUP_LAST),
+            shape = groupShape(6, WATCH_GROUP_LAST),
             title = stringResource(R.string.alight_reminders_title),
             text = stringResource(R.string.watch_reminder_text),
             checked = reminders,
@@ -143,13 +154,13 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
             preview = { WatchReminderPreview(reminders) },
         )
         SettingsRow(
-            shape = groupShape(6, WATCH_GROUP_LAST),
+            shape = groupShape(7, WATCH_GROUP_LAST),
             title = stringResource(R.string.watch_comfort_title),
             text = stringResource(R.string.watch_comfort_text, stringResource(watchComfortName(prefs.searchOptionsInUse.comfort))),
         ) {}
         // A trip started here opens the companion on the watch by itself (off by default).
         SwitchRow(
-            shape = groupShape(7, WATCH_GROUP_LAST),
+            shape = groupShape(8, WATCH_GROUP_LAST),
             title = stringResource(R.string.watch_open_companion_title),
             text = stringResource(R.string.watch_open_companion_text),
             checked = openCompanion,
@@ -157,7 +168,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
         )
         // The watch's complications and the trip's chip show the app's icon, or with this the complications their own (#282).
         SwitchRow(
-            shape = groupShape(8, WATCH_GROUP_LAST),
+            shape = groupShape(9, WATCH_GROUP_LAST),
             title = stringResource(R.string.r8wear_state_icons_title),
             text = stringResource(R.string.r8wear_state_icons_text),
             checked = stateIcons,
@@ -165,17 +176,33 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
         )
         // The crown on the watch's trip overview shows the time travel pill (off: it just scrolls).
         SwitchRow(
-            shape = groupShape(9, WATCH_GROUP_LAST),
+            shape = groupShape(10, WATCH_GROUP_LAST),
             title = stringResource(R.string.r8wear_time_travel_title),
             text = stringResource(R.string.r8wear_time_travel_text),
             checked = timeTravel,
             onChange = { WatchSettings.set(context, WatchSettingKeys.CROWN_TIME_TRAVEL, it.toString()) },
         )
+        // rv189: the crossed-out phone on the watch's start page while no phone is there (off for a watch used alone).
+        SwitchRow(
+            shape = groupShape(11, WATCH_GROUP_LAST),
+            title = stringResource(R.string.rv189_watch_phone_off_title),
+            text = stringResource(R.string.rv189_watch_phone_off_text),
+            checked = phoneOffNote,
+            onChange = { WatchSettings.set(context, WatchSettingKeys.PHONE_OFF_NOTE, it.toString()) },
+        )
+        // rv191: a new map picture on the watch fades in softly (off for slower watches).
+        SwitchRow(
+            shape = groupShape(12, WATCH_GROUP_LAST),
+            title = stringResource(R.string.rv191_map_fade_title),
+            text = stringResource(R.string.rv191_map_fade_text),
+            checked = mapFade,
+            onChange = { WatchSettings.set(context, WatchSettingKeys.MAP_FADE, it.toString()) },
+        )
         // The accent of the watch (r30wear): as this phone's scheme, the Next Stop blue, or an own colour.
         val accentChoice = settings[WatchSettingKeys.ACCENT]?.value?.takeIf { it in WATCH_ACCENT_CHOICES } ?: WATCH_ACCENT_CHOICES[0]
         val accentCustom = watchArgbOf(settings[WatchSettingKeys.ACCENT_CUSTOM]?.value)?.takeIf { it in ACCENT_PRESETS } ?: ACCENT_PRESETS.first()
         SettingsRow(
-            shape = groupShape(10, WATCH_GROUP_LAST),
+            shape = groupShape(13, WATCH_GROUP_LAST),
             title = stringResource(R.string.r30wear_accent_title),
             text = stringResource(R.string.r30wear_accent_text),
         ) {
@@ -198,6 +225,35 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
                 }
             }
         }
+    }
+}
+
+/**
+ * rv187: "Open in the Play Store on the watch", with or without Next Stop on the watch. A tap
+ * opens the listing on the connected watch; without a watch, or if it could not be sent, a short
+ * note says so.
+ */
+@Composable
+private fun WatchPlayRow(status: WatchStatus?) {
+    val context = LocalContext.current
+    SettingsRow(
+        shape = groupShape(1, WATCH_GROUP_LAST),
+        title = stringResource(R.string.rv187_watch_play_title),
+        text = stringResource(R.string.rv187_watch_play_text),
+    ) {
+        SecondaryButton(
+            text = stringResource(R.string.rv187_watch_play_open),
+            onClick = {
+                val note = when (watchPlayAction(status?.state)) {
+                    WatchPlayAction.NoWatch -> R.string.rv187_watch_play_no_watch
+                    WatchPlayAction.Open ->
+                        if (WatchLink.installOnWatch(context, status?.nodeId)) R.string.rv187_watch_play_sent else R.string.rv187_watch_play_failed
+                }
+                Toast.makeText(context, note, Toast.LENGTH_SHORT).show()
+            },
+            ground = AppColors.Chip,
+            minHeight = 40.dp,
+        )
     }
 }
 
@@ -230,7 +286,7 @@ private fun WatchTileTargetRow(prefs: AppPrefs, target: String, onTarget: (Strin
     val chosenId = remember(target) { runCatching { JSONObject(target).optString("id") }.getOrNull().orEmpty() }
     val chosenName = remember(target) { runCatching { JSONObject(target).optString("name") }.getOrNull().orEmpty() }
     SettingsRow(
-        shape = groupShape(4, WATCH_GROUP_LAST),
+        shape = groupShape(5, WATCH_GROUP_LAST),
         title = stringResource(R.string.watch_tile_title),
         text = stringResource(R.string.watch_tile_text),
         preview = { WatchTilePreview(chosenName.ifEmpty { stringResource(R.string.home) }) },

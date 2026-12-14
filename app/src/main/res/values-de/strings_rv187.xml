@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv187: der Eintrag von Next Stop im Play Store, auf der Uhr geöffnet. -->
+<resources>
+    <string name="rv187_watch_play_title">Im Play Store auf der Uhr öffnen</string>
+    <string name="rv187_watch_play_text">Zeigt Next Stop im Play Store auf der Uhr, zum Installieren, Aktualisieren oder neu Installieren der Uhr-App.</string>
+    <string name="rv187_watch_play_open">Auf der Uhr öffnen</string>
+    <string name="rv187_watch_play_sent">Auf der Uhr geöffnet.</string>
+    <string name="rv187_watch_play_failed">Der Play Store ließ sich auf der Uhr nicht öffnen.</string>
+    <string name="rv187_watch_play_no_watch">Keine Uhr verbunden. Koppel die Uhr zuerst.</string>
+</resources>

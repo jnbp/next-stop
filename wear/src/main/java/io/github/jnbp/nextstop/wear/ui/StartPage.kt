@@ -261,7 +261,14 @@ fun StartScreen(
     LaunchedEffect(phone) { if (phone == PhoneLink.Connected) phoneInfo = false }
     if (phoneInfo) {
         BackHandler { phoneInfo = false }
-        PhoneOffInfo(onReconnect = onReconnect, onClose = { phoneInfo = false })
+        PhoneOffInfo(
+            onReconnect = onReconnect,
+            onClose = { phoneInfo = false },
+            onHide = {
+                WatchStore.choosePhoneOffNote(context, false)
+                phoneInfo = false
+            },
+        )
         return
     }
     // The end of the list (r30wear): Wear's edge button opens Next Stop on the phone (or its
@@ -280,7 +287,9 @@ fun StartScreen(
             // icon and name of the app give way to the trip card while a trip runs (r30wear).
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PhoneOffMark(shown = phone == PhoneLink.NotConnected, onClick = { phoneInfo = true })
+                    // rv189: hidden for good with "Don't show again" (back in the settings).
+                    val offNote by WatchStore.phoneOffNote.collectAsState()
+                    PhoneOffMark(shown = offNote && phone == PhoneLink.NotConnected, onClick = { phoneInfo = true })
                     // rv135: the header gives way to the disc of the pull, which stands where its name is.
                     if (!trip.active) BrandHeader(play = entering, veil = { headerVeil(pull.fraction, pull.refreshing) })
                 }
@@ -511,7 +520,7 @@ private fun ScalingLazyListScope.liveDepartureItems(
         is GlanceState.Shown -> {
             val glance = state.glance
             val headerAt = row++
-            item { LiveHeader(glance, onClick = onNearby, modifier = Modifier.watchEnter(headerAt, entering)) }
+            item { LiveHeader(glance, onClick = onNearby, modifier = Modifier.watchEnter(headerAt, entering).testTag(WatchUiTags.START_NEARBY_HEADER)) }
             val shown = upcomingDepartures(glance.departures, now, rows)
             when (liveBoard(glance.departures, glance.fresh, now, rows)) {
                 LiveBoard.NoneSoon -> item { Note(stringResource(R.string.no_departures)) }
@@ -777,10 +786,11 @@ private fun PhoneOffIcon(onClick: () -> Unit) {
 
 /**
  * Why the phone is crossed out: without it favourites and the companion are not synced, the
- * departures still come. With the button to connect again ([onReconnect]) and one to close.
+ * departures still come. With the button to connect again ([onReconnect]), one to close, and
+ * one that hides the crossed-out phone from now on ([onHide], rv189: for a watch used alone).
  */
 @Composable
-private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit) {
+private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit, onHide: () -> Unit) {
     val listState = rememberScalingLazyListState()
     ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
         ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
@@ -795,6 +805,8 @@ private fun PhoneOffInfo(onReconnect: () -> Unit, onClose: () -> Unit) {
             item { Note(stringResource(R.string.r30wear_phone_off_info)) }
             item { SmallAction(stringResource(R.string.reconnect), onClick = onReconnect, icon = R.drawable.ic_refresh, primary = true) }
             item { SmallAction(stringResource(R.string.phone_off_close), onClick = onClose, icon = R.drawable.ic_close) }
+            item { SmallAction(stringResource(R.string.rv189_phone_off_hide), onClick = onHide) }
+            item { Note(stringResource(R.string.rv189_phone_off_hide_hint)) }
         }
     }
 }

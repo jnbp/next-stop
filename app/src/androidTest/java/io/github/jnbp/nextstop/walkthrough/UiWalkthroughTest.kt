@@ -103,8 +103,10 @@ private const val SELECTION_PAIR_FULL_MILLIS = 440_000L
 
 // rv164: the store pictures (storeShots): a pass (one language, one theme) ends within this; the
 // whole run within the hard limit (four passes and the region data at the start).
-private const val STORE_PASS_MILLIS = 7 * 60_000L
-private const val STORE_HARD_MILLIS = 40 * 60_000L
+// rv173: 7 min cut the English passes of the first real run short (no pictures after the journey page).
+// rv174: 15 min with the pictures of the list, the options, the sun side and the boarding hint.
+private const val STORE_PASS_MILLIS = 15 * 60_000L
+private const val STORE_HARD_MILLIS = 70 * 60_000L
 
 // rv164: the search of the store pictures: public stations, a change at Zoologischer Garten (S-Bahn to U9)
 // whose way through the station is measured, so the pictures show the small and the big walk map.
@@ -112,6 +114,14 @@ private const val STORE_FROM_QUERY = "S+U Hauptbahnhof"
 private const val STORE_FROM_WORD = "Hauptbahnhof"
 private const val STORE_TO_QUERY = "U Rathaus Steglitz"
 private const val STORE_TO_WORD = "Rathaus Steglitz"
+
+// rv180: the sun side needs a ride of 20 minutes or more above ground; the main search rides in
+// tunnels (the north-south tunnel, the U9). Its picture comes from a search of its own along the
+// Stadtbahn and out to the east, public stations only.
+private const val STORE_SUN_FROM_QUERY = "S+U Zoologischer Garten"
+private const val STORE_SUN_FROM_WORD = "Zoologischer Garten"
+private const val STORE_SUN_TO_QUERY = "S Erkner"
+private const val STORE_SUN_TO_WORD = "Erkner"
 
 /** A step that needs something an earlier one did not reach: noted as skipped, not as failed. */
 private class StepSkip(message: String) : Exception(message)
@@ -331,6 +341,10 @@ class UiWalkthroughTest {
             (step.facts.getOrPut("storeShots") { ArrayList<String>() } as MutableList<String>) += picture
         }
         if (ui.screenshot(File(dir, "$name.png"))) step.screenshots += "$name.png"
+        // rv180: the store run keeps only its pictures. The cut texts ask the app for the box of every
+        // character (refreshWithExtraData) of up to 60 texts, which on the busy page of a journey (its
+        // small map live) took minutes; the store pictures need none of it.
+        if (store != null) return
         // rv132 review: texts cut by what holds them or by the screen (UiDriver.clippedTexts), as facts;
         // a new one (not in a scrolling container, not allowed in CLIPS_ALLOWED) fails the step at its end.
         val clipped = try {
@@ -426,6 +440,17 @@ class UiWalkthroughTest {
         if (ui.first(UiTags.START_TO) == null && ui.poll(1_500) { ui.first(UiTags.REGION_UPGRADE) } != null) {
             step.facts["regionUpgradeAtStart"] = true
             closeRegionUpgrade("region-upgrade")
+        }
+        // rv180: a store pass right after the app was installed again waited out its first start
+        // (the start page did not come within 30 s): once more, over whatever stood in front.
+        if (ui.poll(30_000) { ui.first(UiTags.START_TO) } == null) {
+            step.facts["secondStart"] = true
+            ui.back()
+            val component = intent.component?.flattenToShortString() ?: throw StepFailure("the start page is not known")
+            ui.shell("am start -n $component")
+            if (ui.poll(4_000) { ui.first(UiTags.START_TO) ?: ui.first(UiTags.REGION_UPGRADE) }?.let { ui.first(UiTags.REGION_UPGRADE) } != null) {
+                closeRegionUpgrade("region-upgrade")
+            }
         }
         ui.waitFor(UiTags.START_TO, 30_000, "the start page")
         // The map and the cards of the start page come in.
@@ -674,7 +699,11 @@ class UiWalkthroughTest {
         ui.waitFor(UiTags.CHART_COLUMN, 4_000, "a column of the chart")
         // A journey with a change (its column has a level word), so its page has a change to show; else the first.
         val columns = ui.all(UiTags.CHART_COLUMN)
-        val withChange = columns.firstOrNull { ui.holds(it, UiTags.CHART_LEVEL_WORD) }
+        // rv180 (store pictures): a journey that changes between S-Bahn and U-Bahn first, the kind of
+        // change whose way through the station is measured (where to board, the walk on the big map).
+        val railChange = if (store != null) columns.firstOrNull { storeRailChange(ui.textOf(it)) } else null
+        step.facts["columnWithRailChange"] = railChange != null
+        val withChange = railChange ?: columns.firstOrNull { ui.holds(it, UiTags.CHART_LEVEL_WORD) }
         step.facts["columnWithChange"] = withChange != null
         val column = withChange ?: columns.first()
         step.facts["pressedBy"] = ui.click(column)
@@ -688,9 +717,10 @@ class UiWalkthroughTest {
         if (page == null) throw StepFailure("the page of the journey did not open after two taps on the first column")
         // r64: right after the page opened, every ride shows its stops between, their count or the
         // row that they load (never only its two ends); again once the page has settled.
-        step.facts["rideStopsAtOpen"] = rideStopsSeen()
+        // rv180: not in the store run, which only takes pictures (each look walks the whole page).
+        if (store == null) step.facts["rideStopsAtOpen"] = rideStopsSeen()
         ui.pause(1_800)
-        step.facts["rideStops"] = rideStopsSeen()
+        if (store == null) step.facts["rideStops"] = rideStopsSeen()
         step.facts["journey"] = (ui.first(UiTags.JOURNEY_DETAIL)?.let { ui.textOf(it) } ?: "").take(800)
         // rv74: the main button reads "Start", or "Planen" / "Geplant" more than an hour ahead.
         step.facts["startButton"] = ui.first(UiTags.DETAIL_START)?.let { ui.textOf(it) } ?: ""
@@ -1186,6 +1216,31 @@ class UiWalkthroughTest {
             step.facts["banner"] = ui.textOf(banner)
             step.facts["status"] = sim.status.value.toString()
             shot("sim-live-trip")
+            // rv176 (store pictures): the shortcut alert as a faster way brings it, with the made-up
+            // offer of the setup page (FasterWatch.demoOffer). rv180: the first run showed no card:
+            // the watcher of faster ways clears the offer on its own rounds, so it is set again
+            // until its card ("Ankunft … statt …", "Vorschau") is on screen, scrolled into view.
+            if (store != null) {
+                val offer = io.github.jnbp.nextstop.ui.FasterWatch.demoOffer(java.time.OffsetDateTime.now())
+                val words = listOf("Vorschau", "Preview")
+                var card: android.view.accessibility.AccessibilityNodeInfo? = null
+                val until = SystemClock.elapsedRealtime() + 12_000
+                while (card == null && SystemClock.elapsedRealtime() < until) {
+                    instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.TripState.faster.value = offer }
+                    ui.pause(400)
+                    card = ui.nodesSaying(words).firstOrNull()
+                    if (card == null) ui.first(UiTags.TRIP_LIST)?.let { ui.scrollForward(it) }
+                }
+                step.facts["shortcutCard"] = card != null
+                if (card != null) {
+                    instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.TripState.faster.value = offer }
+                    ui.pause(1_200)
+                    shot("store-shortcut")
+                }
+                instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.TripState.faster.value = null }
+                ui.first(UiTags.TRIP_LIST)?.let { list -> repeat(4) { ui.scrollBackward(list) } }
+                ui.pause(800)
+            }
             // rv139: the line under getting off as read out, main time first ("an ca. 09:20, Fahrplan 09:20"); "none" off board.
             step.facts["arrivalLine"] = ui.first(UiTags.ARRIVAL_LINE)?.let { ui.textOf(it) } ?: "none"
             // The map with its sheet, for a moment (nothing stored), then the calm view again.
@@ -1413,13 +1468,29 @@ class UiWalkthroughTest {
     /** Back to the start page: by the system's back, and by starting the app afresh where that does not lead there. */
     private fun goToStart() {
         repeat(6) {
-            if (ui.poll(1_200) { if (onStart()) true else null } != null) return
+            if (ui.poll(1_200) { if (onStart()) true else null } != null) {
+                storeStartLate()
+                return
+            }
             ui.back()
         }
         val intent = context.packageManager.getLaunchIntentForPackage(context.packageName)
         if (intent != null) context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         ui.poll(15_000) { if (onStart()) true else null } ?: throw StepFailure("the start page could not be reached again")
+        storeStartLate()
     }
+
+    /** rv180 (store pictures): the start page's picture where the launch did not give it (a slow first start). */
+    private fun storeStartLate() {
+        val shooter = store ?: return
+        if ("01-start" in shooter.taken) return
+        ui.pause(2_500)
+        shot("start")
+    }
+
+    /** rv180: whether the text of a chart column names an S-Bahn and a U-Bahn line (a change between them). */
+    private fun storeRailChange(text: String): Boolean =
+        Regex("""\bS\d{1,2}\b""").containsMatchIn(text) && Regex("""\bU\d\b""").containsMatchIn(text)
 
     /**
      * A screenshot of every screenful of the list [listTag], from where it stands to its end; how
@@ -2360,9 +2431,16 @@ class UiWalkthroughTest {
         assumeTrue("only with :app:storeShots", storeMode())
         val started = SystemClock.elapsedRealtime()
         dir = outputDir(clean = false)
-        val root = File(dir, "store-shots").apply { deleteRecursively(); mkdirs() }
+        // rv176: "-Pnextstop.store.only=regions,shortcut" takes only those pictures (and the steps that lead
+        // to them); the other pictures of a run before stay.
+        val only = argument("nextstopStoreOnly")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+        fun want(vararg of: String) = only.isEmpty() || of.any { it in only }
+        // rv177: the double-click helper runs each pass in a process of its own (a long run in one
+        // process ended in a crash of the map renderer's finalizer); a pass clears only its own folder.
+        val root = File(dir, "store-shots").apply { mkdirs() }
         ui = UiDriver(instrumentation)
         runLimitMillis = STORE_PASS_MILLIS
+        instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.CoverageMapPick.holdWorld = true }
         report = WalkReport(root)
         report.info["started"] = OffsetDateTime.now().toString()
         report.info["device"] = Build.MANUFACTURER + " " + Build.MODEL + ", API " + Build.VERSION.SDK_INT
@@ -2375,38 +2453,65 @@ class UiWalkthroughTest {
         val darkBefore = AppPrefs(context).darkChoice
         val passes = ArrayList<Triple<String, String, Map<String, String>>>()
         StatusBarDemo.enter { ui.shell(it) }
+        // rv174: the sun side shows on every ride above ground (the developer test), for its picture;
+        // its one-time explanation counts as seen. Both put back at the end.
+        var sunTestBefore = false
+        var sunIntroSeenBefore = true
+        var sunOnBefore = true
+        instrumentation.runOnMainSync {
+            io.github.jnbp.nextstop.ui.SunSideSetting.load(context)
+            sunTestBefore = io.github.jnbp.nextstop.ui.SunSideSetting.test
+            // rv180: the test shows nothing while the sun side itself is switched off.
+            sunOnBefore = io.github.jnbp.nextstop.ui.SunSideSetting.on
+            if (!sunOnBefore) io.github.jnbp.nextstop.ui.SunSideSetting.update(context, true)
+            sunIntroSeenBefore = io.github.jnbp.nextstop.ui.SunSideSetting.introSeen
+            if (!sunIntroSeenBefore) io.github.jnbp.nextstop.ui.SunSideSetting.finishIntro(context)
+            io.github.jnbp.nextstop.ui.SunSideSetting.updateTest(context, true)
+            io.github.jnbp.nextstop.ui.SunSideSetting.quietTest = true
+        }
+        val listBefore = AppPrefs(context).connectionsList
         try {
             val locales = storeLocales(argument("nextstopStoreLocales"))
             val themes = storeThemes(argument("nextstopStoreThemes"))
             var first = true
             for (locale in locales) for (theme in themes) {
                 ui.deadline = SystemClock.elapsedRealtime() + STORE_PASS_MILLIS
+                if (only.isEmpty()) File(root, "$locale/$theme").deleteRecursively()
                 val shooter = StoreShooter(root, locale, theme, { ui.screenshot(it) }, { ui.dump() })
                 store = shooter
                 storeLanguage = locale.substringBefore('-')
                 step("pass $locale $theme: language and theme") {
                     step.facts["locale"] = setAppLanguage(context, locale)
-                    AppPrefs(context).darkChoice = if (theme == "dark") io.github.jnbp.nextstop.ui.theme.DarkChoice.Dark else io.github.jnbp.nextstop.ui.theme.DarkChoice.Light
+                    // rv173: through Appearance, which the running app reads; the stored choice alone
+                    // is read once per process, and the first run's "dark" pictures came out light.
+                    val choice = if (theme == "dark") io.github.jnbp.nextstop.ui.theme.DarkChoice.Dark else io.github.jnbp.nextstop.ui.theme.DarkChoice.Light
+                    instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.theme.Appearance.changeDarkChoice(context, choice) }
                 }
                 if (first) step("prepare") { prepare() }
                 step("launch") { launch() }
                 if (first) step("Berlin's station data") { ensureBerlin() }
-                step("origin") { pickPlace(from, fromWord, "origin", openWith = UiTags.START_FROM) }
-                step("destination") { pickPlace(to, toWord, "destination", openWith = UiTags.START_TO) }
-                step("chart") { awaitChart() }
-                step("chart: a column to hurry for") { hurryColumn() }
-                step("journey page") { openJourney() }
-                step("journey page: notice at its line") { noticeAtLine() }
-                step("change: Plan B") { changePlanB() }
-                step("change: the walk's big map") { walkMapFull() }
-                step("live trip: simulated") { simulatedLiveTrip() }
-                step("back to the chart") { closeJourney() }
-                step("planned: countdown and repeat") { plannedCountdown() }
-                step("map tab: search at the bottom") { mapTabSearch() }
-                step("import: a shared trip") { sharedTripImport() }
-                step("settings") { openSettings() }
-                step("regions") { openRegions() }
-                step("regions closed") { closeRegions() }
+                // rv180: "features" takes the pictures of the search options, the list, the sun side, where
+                // to board and the walk on the big map alone (with the steps that lead to them).
+                if (want("shortcut", "features")) step("origin") { pickPlace(from, fromWord, "origin", openWith = UiTags.START_FROM) }
+                if (want("shortcut", "features")) step("destination") { pickPlace(to, toWord, "destination", openWith = UiTags.START_TO) }
+                if (want("shortcut", "features")) step("chart") { awaitChart() }
+                if (only.isEmpty()) step("chart: a column to hurry for") { hurryColumn() }
+                if (want("features")) step("search options and the list") { storeOptionsAndList() }
+                if (want("shortcut", "features")) step("journey page") { openJourney() }
+                if (want("features")) step("journey page: sun side") { storeSunSide() }
+                if (want("features")) step("journey page: where to board") { storeBoarding() }
+                if (only.isEmpty()) step("journey page: notice at its line") { noticeAtLine() }
+                if (only.isEmpty()) step("change: Plan B") { changePlanB() }
+                if (want("features")) step("change: the walk's big map") { walkMapFull() }
+                if (want("shortcut")) step("live trip: simulated") { simulatedLiveTrip() }
+                if (want("shortcut", "features")) step("back to the chart") { closeJourney() }
+                if (only.isEmpty()) step("planned: countdown and repeat") { plannedCountdown() }
+                if (only.isEmpty()) step("map tab: search at the bottom") { mapTabSearch() }
+                if (only.isEmpty()) step("import: a shared trip") { sharedTripImport() }
+                if (want("features")) step("sun side: a ride above ground") { storeSunSearch() }
+                if (want("regions")) step("settings") { openSettings() }
+                if (want("regions")) step("regions") { openRegions() }
+                if (want("regions")) step("regions closed") { closeRegions() }
                 step("back to the start") { goToStart() }
                 passes += Triple(locale, theme, LinkedHashMap(shooter.taken))
                 store = null
@@ -2414,9 +2519,21 @@ class UiWalkthroughTest {
             }
         } finally {
             store = null
+            instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.CoverageMapPick.holdWorld = false }
             StatusBarDemo.exit { ui.shell(it) }
             try {
-                AppPrefs(context).darkChoice = darkBefore
+                instrumentation.runOnMainSync {
+                    io.github.jnbp.nextstop.ui.SunSideSetting.updateTest(context, sunTestBefore)
+                    io.github.jnbp.nextstop.ui.SunSideSetting.quietTest = false
+                    if (!sunOnBefore) io.github.jnbp.nextstop.ui.SunSideSetting.update(context, false)
+                    if (!sunIntroSeenBefore) io.github.jnbp.nextstop.ui.SunSideSetting.resetIntro(context)
+                }
+                AppPrefs(context).connectionsList = listBefore
+            } catch (e: Exception) {
+                Log.w(LOG_TAG, "sun side or list view not put back", e)
+            }
+            try {
+                instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.theme.Appearance.changeDarkChoice(context, darkBefore) }
                 setAppLanguage(context, null)
             } catch (e: Exception) {
                 Log.w(LOG_TAG, "language or theme not put back", e)
@@ -2455,6 +2572,175 @@ class UiWalkthroughTest {
             shot("store-notice-at-line")
         } finally {
             instrumentation.runOnMainSync { io.github.jnbp.nextstop.ui.NoticeDrill.notice = null }
+        }
+    }
+
+    /**
+     * rv174 (store pictures): the search options open ("Optionen" in the chips of the search), and
+     * the overview switched there to the list, shot, and back to the chart. Each change goes through
+     * the options' own row (list or chart), as a person would; the stored choice is put back at the end.
+     */
+    private fun storeOptionsAndList() {
+        needChart()
+        openSearchOptions()
+        ui.pause(900)
+        shot("store-options")
+        val entry = viewEntry() ?: throw StepSkip("the options have no row for list or chart")
+        step.facts["listPickedBy"] = pickViewIn(entry, list = true)
+        ui.back()
+        if (ui.poll(6_000) { if (ui.first(UiTags.CHART_COLUMN) == null) true else null } == null) {
+            throw StepFailure("the overview did not turn into the list")
+        }
+        ui.pause(2_000)
+        shot("store-list")
+        openSearchOptions()
+        ui.pause(600)
+        val again = viewEntry() ?: throw StepFailure("the options did not open again to switch back to the chart")
+        step.facts["chartPickedBy"] = pickViewIn(again, list = false)
+        ui.back()
+        ui.waitFor(UiTags.CHART_COLUMN, 8_000, "the chart again after the list")
+        ui.pause(1_200)
+    }
+
+    private fun openSearchOptions() {
+        val chip = ui.poll(2_000) { ui.first(UiTags.SEARCH_OPTIONS_CHIP) } ?: chipScrolledIn(UiTags.SEARCH_OPTIONS_CHIP)
+            ?: throw StepSkip("no chip \"Optionen\" over the overview")
+        step.facts["optionsOpenedBy"] = ui.click(chip)
+        ui.poll(5_000) { ui.firstAnywhere(UiTags.OVERVIEW_FORM_ENTRY) } ?: throw StepFailure("the search options did not open")
+    }
+
+    /**
+     * rv180: a chip of the scrolling row over the chart that lies out of sight to the right. Compose
+     * leaves a chip scrolled fully out of the row out of what accessibility sees, so it is scrolled
+     * in first (the row is the scrolling node around the time chip), else swiped.
+     */
+    private fun chipScrolledIn(tag: String): android.view.accessibility.AccessibilityNodeInfo? {
+        val anchor = ui.first(UiTags.TIME_CHIP) ?: return ui.firstAnywhere(tag)
+        val row = generateSequence(anchor) { it.parent }.firstOrNull { it.isScrollable }
+        repeat(4) {
+            if (row != null) ui.scrollForward(row) else {
+                val box = ui.bounds(anchor)
+                ui.swipe(box.right.toFloat(), box.exactCenterY(), box.left.toFloat(), box.exactCenterY())
+            }
+            ui.pause(500)
+            ui.first(tag)?.let { return it }
+        }
+        return ui.firstAnywhere(tag)
+    }
+
+    /** The options' row of the view (list or chart), brought into view in the sheet where it lies below. */
+    private fun viewEntry(): android.view.accessibility.AccessibilityNodeInfo? {
+        ui.first(UiTags.OVERVIEW_FORM_ENTRY)?.let { return it }
+        val hidden = ui.firstAnywhere(UiTags.OVERVIEW_FORM_ENTRY) ?: return null
+        hidden.performAction(android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+        ui.pause(700)
+        return ui.first(UiTags.OVERVIEW_FORM_ENTRY) ?: ui.firstAnywhere(UiTags.OVERVIEW_FORM_ENTRY)
+    }
+
+    /** Presses "Liste" / "List" ([list]) or "Grafik" / "Chart" in the options' row of the view. */
+    private fun pickViewIn(entry: android.view.accessibility.AccessibilityNodeInfo, list: Boolean): String {
+        val words = if (list) listOf("Liste", "List") else listOf("Grafik", "Chart")
+        val node = words.asSequence().flatMap { entry.findAccessibilityNodeInfosByText(it).asSequence() }
+            .lastOrNull { it.text?.toString() in words }
+            ?: throw StepFailure("no button \"" + words.first() + "\" in the options' row of the view")
+        val said = ui.click(node)
+        ui.pause(900)
+        return said
+    }
+
+    /**
+     * rv174 (store pictures): the sun side of a ride ("Sonne eher links – Schattenseite: rechts") in
+     * view on the page of the journey (the developer test shows it on every ride above ground), then
+     * the page back at its top for the steps after it.
+     */
+    private fun storeSunSide() {
+        if (ui.first(UiTags.JOURNEY_DETAIL) == null) throw StepSkip("the page of the journey is not open")
+        val hint = findTextByScrolling(listOf("Schattenseite", "shady side"))
+        step.facts["sunSide"] = hint != null
+        if (hint == null) {
+            scrollToTop()
+            throw StepSkip("no ride with a sun side on the page (underground, or no ride long enough)")
+        }
+        bringIntoMiddle(hint)
+        ui.pause(900)
+        shot("store-sun-side")
+        scrollToTop()
+    }
+
+    /**
+     * rv180 (store pictures): the sun side from a search of its own (see STORE_SUN_FROM_QUERY), where
+     * the first search had no ride long enough above ground; back on the start page afterwards.
+     */
+    private fun storeSunSearch() {
+        val shooter = store ?: throw StepSkip("only in the store run")
+        if ("17-sun-side" in shooter.taken) throw StepSkip("the sun side came with the first search")
+        try {
+            goToStart()
+            pickPlace(STORE_SUN_FROM_QUERY, STORE_SUN_FROM_WORD, "origin", openWith = UiTags.START_FROM)
+            pickPlace(STORE_SUN_TO_QUERY, STORE_SUN_TO_WORD, "destination", openWith = UiTags.START_TO)
+            awaitChart()
+            val column = ui.poll(8_000) { ui.first(UiTags.CHART_COLUMN) } ?: throw StepSkip("no connection for the sun side")
+            ui.click(column)
+            if (ui.poll(8_000) { ui.first(UiTags.JOURNEY_DETAIL) } == null) {
+                ui.first(UiTags.CHART_COLUMN)?.let { ui.click(it) }
+                ui.poll(6_000) { ui.first(UiTags.JOURNEY_DETAIL) } ?: throw StepSkip("the page of the journey did not open")
+            }
+            // The rail tunnels are read in the background; the hint waits for them.
+            ui.pause(2_500)
+            storeSunSide()
+        } finally {
+            goToStart()
+        }
+    }
+
+    /** rv174 (store pictures): the hint where to board ("Vorne einsteigen – kurzer Weg zur U5") in view on the page of the journey. */
+    private fun storeBoarding() {
+        if (ui.first(UiTags.JOURNEY_DETAIL) == null) throw StepSkip("the page of the journey is not open")
+        val hint = ui.findByScrolling(UiTags.JOURNEY_DETAIL, UiTags.BOARD_ZONE_HINT, screens = 10)
+        if (hint == null) {
+            scrollToTop()
+            throw StepSkip("no hint where to board on the page (no change with a measured way)")
+        }
+        step.facts["boarding"] = ui.textOf(hint).take(200)
+        bringIntoMiddle(hint)
+        ui.pause(900)
+        shot("store-boarding")
+        scrollToTop()
+    }
+
+    /** The first node on the page of the journey whose text holds one of [words], scrolled to; null when none. */
+    private fun findTextByScrolling(words: List<String>): android.view.accessibility.AccessibilityNodeInfo? {
+        // rv180: walked by hand (UiDriver.nodesSaying); Compose does not answer a search by text.
+        fun look(): android.view.accessibility.AccessibilityNodeInfo? = ui.nodesSaying(words, partial = true).firstOrNull()
+        look()?.let { return it }
+        for (forward in listOf(false, true)) {
+            for (screen in 0 until 10) {
+                val list = ui.first(UiTags.JOURNEY_DETAIL) ?: return null
+                val moved = if (forward) ui.scrollForward(list) else ui.scrollBackward(list)
+                ui.pause(500)
+                look()?.let { return it }
+                if (!moved) break
+            }
+        }
+        return null
+    }
+
+    /** Scrolls the page of the journey a step further while [node] sits in the lower third of the screen. */
+    private fun bringIntoMiddle(node: android.view.accessibility.AccessibilityNodeInfo) {
+        val height = context.resources.displayMetrics.heightPixels
+        val list = ui.first(UiTags.JOURNEY_DETAIL) ?: return
+        node.refresh()
+        if (ui.bounds(node).centerY() > height * 2 / 3) {
+            ui.scrollForward(list)
+            ui.pause(600)
+        }
+    }
+
+    private fun scrollToTop() {
+        for (screen in 0 until 12) {
+            val list = ui.first(UiTags.JOURNEY_DETAIL) ?: return
+            if (!ui.scrollBackward(list)) return
+            ui.pause(300)
         }
     }
 
@@ -2589,22 +2875,19 @@ class UiWalkthroughTest {
     }
 
     private fun unfoldWalkMap() {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
-        val folded = WALK_MAP_FOLDED.asSequence().flatMap { root.findAccessibilityNodeInfosByText(it).asSequence() }
+        val folded = ui.nodesSaying(WALK_MAP_FOLDED).asSequence()
             .map { node -> generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node }
             .firstOrNull { it.isVisibleToUser } ?: return
         ui.click(folded)
         ui.pause(1_500)
     }
 
-    private fun changeOnPage(): Boolean {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
-        return CHANGE_MARKS.any { mark -> root.findAccessibilityNodeInfosByText(mark).isNotEmpty() }
-    }
+    private fun changeOnPage(): Boolean = ui.nodesSaying(CHANGE_MARKS).isNotEmpty()
 
     private fun walkMapOpener(): android.view.accessibility.AccessibilityNodeInfo? {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
-        return WALK_MAP_OPENERS.asSequence().flatMap { root.findAccessibilityNodeInfosByText(it).asSequence() }
+        // rv173: by its tag first; Compose does not always answer a search by text for a description.
+        ui.all(UiTags.WALK_MAP_FULL).firstOrNull { it.isVisibleToUser }?.let { return it }
+        return ui.nodesSaying(WALK_MAP_OPENERS).asSequence()
             .map { node -> generateSequence(node) { it.parent }.firstOrNull { it.isClickable } ?: node }
             .firstOrNull { it.isVisibleToUser }
     }

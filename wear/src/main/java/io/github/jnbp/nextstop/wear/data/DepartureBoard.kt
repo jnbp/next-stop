@@ -195,10 +195,11 @@ fun departureBoard(departures: List<Departure>): List<Departure> =
 /**
  * The disruption a departure board shows at its top (r30wear): the first of the providers'
  * warnings of [departures] (each text once, in the order of the board) and how many other ones
- * there are; null where none came.
+ * there are; null where none came. Notices about lifts only with [liftNotices] (rv196).
  */
-fun boardDisruption(departures: List<Departure>): Pair<String, Int>? {
+fun boardDisruption(departures: List<Departure>, liftNotices: Boolean = true): Pair<String, Int>? {
     val texts = departures.flatMap { it.warnings }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        .filter { liftNotices || !isAccessibilityNotice(it, "") }
     val first = texts.firstOrNull() ?: return null
     return first to texts.size - 1
 }

@@ -561,6 +561,25 @@ fun SettingsScreen(onTileTarget: () -> Unit, onAccent: () -> Unit = {}, onHomeTi
                     modifier = Modifier.testTag(WatchUiTags.SETTINGS_MAP_BRIGHTEN),
                 )
             }
+            item {
+                // rv189: the crossed-out phone on the start page while no phone is there; on by default.
+                val offNote by WatchStore.phoneOffNote.collectAsState()
+                SettingSwitch(
+                    checked = offNote,
+                    label = stringResource(R.string.rv189_phone_off_setting),
+                    onChange = { WatchStore.choosePhoneOffNote(context, it) },
+                )
+            }
+            item {
+                // rv191: a new map picture fades in softly; off for slower watches.
+                val fade by WatchStore.mapFade.collectAsState()
+                SettingSwitch(
+                    checked = fade,
+                    label = stringResource(R.string.rv191_map_fade_setting),
+                    onChange = { WatchStore.chooseMapFade(context, it) },
+                    modifier = Modifier.testTag(WatchUiTags.SETTINGS_MAP_FADE),
+                )
+            }
             // The accent of the watch (r30wear): as the phone's scheme, the Next Stop blue, or an own colour.
             item {
                 val choice by WatchStore.accentChoice.collectAsState()

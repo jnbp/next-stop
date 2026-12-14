@@ -1,15 +1,21 @@
-Next Stop is with you for the whole trip, not just the search. It tells you how tight a transfer really is, where to board, what your Plan B is and when to get off. On your phone, on your watch and on a page your friends can follow.
+The fastest way, only with Next Stop. The app tells you where to board so the transfer stays short, finds connections that only work with a sprint and alerts you when there is a faster way during the trip. Plus Plan B under every transfer and the live trip to your destination, on your phone and on your watch.
+
+THE FASTEST WAY
+• Boarding hint, front, middle or back, so the next transfer stays short.
+• Transfer levels Relaxed, Normal, Tight and Sprint. Every transfer is rated by the walking pace it needs, and you decide how tight it may be.
+• Earlier connections you can still catch if you hurry, marked "go now" and "quick!".
+• Shortcut alert when there is a faster way during the trip.
+• "Every minute counts" keeps searching, Sprint transfers included.
 
 WHERE IT WORKS
 You find connections in many countries, wherever Transitous has timetable data. Best covered are Berlin and Brandenburg, with data from BVG and VBB, followed by all of Germany. Station data with entrances, walkways and boarding positions comes from OpenStreetMap. You download it once for your regions, then it lives on your phone.
 
 PLANNING
-• Transfer levels Relaxed, Normal, Tight and Sprint. Every transfer is rated by the walking pace it needs, and you decide how tight it may be.
 • Real transfer paths through the station with stairs, lifts and platforms, on the small and on the big map.
-• Earlier connections you can still catch if you hurry, marked "go now" and "quick!".
 • Slower on foot with luggage, a pram or a walking aid, or step-free. Then the app never counts on running.
 • Results as a chart with a time axis or as a list.
 • Tap an estimated time to see what it is based on.
+• Hints on the ride with icon and word: how full, bicycles, step-free, each can be hidden.
 • Choose modes, hide long-distance trains for the Deutschlandticket, cycle the first and last mile.
 • Plan trips and let them repeat, with a countdown on the start page and a check before you leave.
 • Bring in trips from other apps, from shared text, a calendar entry or a ticket PDF.
@@ -17,9 +23,6 @@ PLANNING
 ON THE WAY
 • Live trip with the next step, countdown and live times, in the app and as a live notification.
 • Plan B under every transfer. When it gets tight or something is cancelled, you see the other ways and how much earlier they arrive.
-• Boarding hint, front, middle or back, so the next transfer stays short.
-• Shortcut alert when there is a faster way during the trip.
-• "Every minute counts" keeps searching, Sprint transfers included.
 • Reminder to get off, with sound and vibration.
 
 MAP AND DEPARTURES

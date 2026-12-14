@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv179: die Hinweise einer Fahrt mit Worten, die Einstellungen "Hinweise zur Fahrt". -->
+<resources>
+    <string name="rv179_ride_hints_title">Hinweise zur Fahrt</string>
+    <string name="rv179_ride_hint_occupancy">Auslastung</string>
+    <string name="rv179_ride_hint_occupancy_text">Wie voll eine Fahrt voraussichtlich ist, wo der Anbieter es sagt.</string>
+    <string name="rv179_ride_hint_bikes">Fahrrad</string>
+    <string name="rv179_ride_hint_bikes_text">Ob du ein Fahrrad mitnehmen darfst.</string>
+    <string name="rv179_ride_hint_step_free">Stufenfrei</string>
+    <string name="rv179_ride_hint_step_free_text">Ob ein Fahrzeug ohne Stufe zu betreten ist. Bei stufenfreier Suche ausgeblendet, dort ist es jede Fahrt.</string>
+    <string name="rv179_hint_bikes">Fahrrad</string>
+</resources>

@@ -39,9 +39,17 @@ object WatchUiTags {
     const val START_PLANNED = "nsw_start_planned"
     const val START_SETTINGS = "nsw_start_settings"
 
+    /** rv190: the header of the nearest station's live departures on the start page (its name, products, distance). */
+    const val START_NEARBY_HEADER = "nsw_start_nearby_header"
+
     /** rv142: the button "Karte" of the start page, and the switch "Karte heller anzeigen" in the settings. */
     const val START_MAP = "nsw_start_map"
     const val SETTINGS_MAP_BRIGHTEN = "nsw_settings_map_brighten"
+    const val SETTINGS_MAP_FADE = "nsw_settings_map_fade"
+
+    /** rv188: the chosen stop's name on the map (a tap opens its departures), and the placeholder rows while departures load. */
+    const val MAP_STOP_CHOSEN = "nsw_map_stop_chosen"
+    const val DEPARTURES_LOADING = "nsw_departures_loading"
 
     fun page(route: String): String = PAGE_PREFIX + route
 }

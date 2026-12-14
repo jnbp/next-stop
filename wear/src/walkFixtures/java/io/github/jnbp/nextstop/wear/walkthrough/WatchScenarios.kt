@@ -53,8 +53,11 @@ object WatchScenarios {
     private const val S5_COLOR = 0xFFEB7405L
     private const val S9_COLOR = 0xFF992746L
 
-    /** The favourites and places the phone sends; with [planned] its next planned trip, leaving in [plannedInMinutes]. */
-    fun places(now: Long, planned: Boolean = false, plannedInMinutes: Long = 42): Item {
+    /**
+     * The favourites and places the phone sends; with [planned] its next planned trip, leaving in [plannedInMinutes];
+     * with [location] (latitude, longitude) the phone's last position, as the phone sends it, taken [now].
+     */
+    fun places(now: Long, planned: Boolean = false, plannedInMinutes: Long = 42, location: Pair<Double, Double>? = null): Item {
         fun list(vararg entries: Pair<Place, String>) = JSONArray().apply {
             entries.forEach { (place, label) -> put(placeJson(place).put("label", label)) }
         }
@@ -63,6 +66,7 @@ object WatchScenarios {
             .put("saved", list(friedrichstrasse to "Friedrichstraße"))
             .put("recent", list(ostkreuz to "Ostkreuz"))
             .put("transferComfort", "Normal")
+        if (location != null) root.put("location", JSONObject().put("lat", location.first).put("lon", location.second).put("time", now))
         if (planned) {
             root.put(
                 "planned",

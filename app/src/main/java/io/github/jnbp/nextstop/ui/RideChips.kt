@@ -119,9 +119,18 @@ fun CompactRideHints(leg: Leg, modifier: Modifier = Modifier, main: @Composable 
     var bikeInfo by remember { mutableStateOf(false) }
     if (sunInfo) SunSideInfoDialog(side = sunText ?: SunSide.Left, onDismiss = { sunInfo = false })
     if (bikeInfo) BikeInfoDialog(note = leg.bikeNote, onDismiss = { bikeInfo = false })
-    val occupancy = leg.occupancy
-    val bike = RideFeature.BikeCarriage in leg.features
-    val stepFree = RideFeature.StepFree in leg.features
+    // rv179: each chip only where the user wants it; step-free not at all with a step-free search.
+    RideHintSetting.load(context)
+    val hints = io.github.jnbp.nextstop.data.rideHintsShown(
+        occupancyKnown = leg.occupancy != null,
+        bikesAllowed = RideFeature.BikeCarriage in leg.features,
+        stepFreeKnown = RideFeature.StepFree in leg.features,
+        choice = RideHintSetting.choice,
+        stepFreeSearch = io.github.jnbp.nextstop.data.stepFreeWalks,
+    )
+    val occupancy = leg.occupancy?.takeIf { hints.occupancy }
+    val bike = hints.bikes
+    val stepFree = hints.stepFree
     if (occupancy == null && !bike && !stepFree && sunText == null) {
         // No small chip: the boarding hint alone, exactly as before.
         main(modifier)
@@ -142,8 +151,10 @@ fun CompactRideHints(leg: Leg, modifier: Modifier = Modifier, main: @Composable 
             }
             if (stepFree) {
                 val label = stringResource(R.string.ride_step_free)
+                // rv179: the wheelchair sign and its word (the drawn ramp of before was not understood).
                 MiniChip(modifier = Modifier.clearAndSetSemantics { contentDescription = label }) {
-                    StepFreeMark(size = 14.dp, color = AppColors.Muted)
+                    GlyphIcon(Glyph.Wheelchair, color = AppColors.Muted, size = 15.dp)
+                    Text(text = label, color = AppColors.Muted, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1)
                 }
             }
             if (bike) BikeChip(onClick = { bikeInfo = true })
@@ -153,9 +164,9 @@ fun CompactRideHints(leg: Leg, modifier: Modifier = Modifier, main: @Composable 
                         visible = sun != null,
                         enter = fadeIn(tween(220)) + expandHorizontally(Motion.settle()),
                         exit = fadeOut(tween(140)) + shrinkHorizontally(Motion.settle()),
-                    ) { SunChip(sunText, large = prominent[0] == true, test = SunSideSetting.test, onTap = { sunInfo = true }) }
+                    ) { SunChip(sunText, large = prominent[0] == true, test = SunSideSetting.testMarked, onTap = { sunInfo = true }) }
                 } else if (sun != null) {
-                    SunChip(sunText, large = prominent[0] == true, test = SunSideSetting.test, onTap = { sunInfo = true })
+                    SunChip(sunText, large = prominent[0] == true, test = SunSideSetting.testMarked, onTap = { sunInfo = true })
                 }
             }
         },
@@ -340,6 +351,8 @@ private fun BikeChip(onClick: () -> Unit) {
         onClickLabel = clickLabel,
     ) {
         GlyphIcon(Glyph.Bike, color = AppColors.Muted, size = 15.dp)
+        // rv179: with its word, as the step-free chip and the occupancy.
+        Text(text = stringResource(R.string.rv179_hint_bikes), color = AppColors.Muted, fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1)
     }
 }
 

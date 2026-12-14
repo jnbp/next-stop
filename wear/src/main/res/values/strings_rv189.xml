@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv189: the crossed-out phone of the start page can be hidden for a watch used on its own. -->
+<resources>
+    <string name="rv189_phone_off_hide">Don\'t show again</string>
+    <string name="rv189_phone_off_hide_hint">Can be switched back on in the settings.</string>
+    <string name="rv189_phone_off_setting">Note without phone</string>
+</resources>

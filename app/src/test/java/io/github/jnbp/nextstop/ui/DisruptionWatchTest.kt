@@ -66,7 +66,8 @@ class StoredDisruptionTest {
     @Test
     fun theNoticesAroundARouteStayApartFromThoseOnItsRides() {
         val ride = StoredDisruption(id = "4", text = "Umleitung", lines = listOf("100"), product = "bus")
-        val around = StoredDisruption(id = "5", text = "Aufzug außer Betrieb", lines = listOf("U2"), product = "subway", around = true)
+        // Not a lift notice: those are shown only with step-free travel (visibleDisruptions).
+        val around = StoredDisruption(id = "5", text = "Ersatzverkehr mit Bussen", lines = listOf("U2"), product = "subway", around = true)
         val status = StoredRouteStatus(2, false, "Umleitung", listOf("100"), 0L, items = listOf(ride, around), radiusMeters = 500)
         assertEquals(listOf("4"), status.rideDisruptions().map { it.id })
         assertEquals(listOf("5"), status.aroundDisruptions().map { it.id })

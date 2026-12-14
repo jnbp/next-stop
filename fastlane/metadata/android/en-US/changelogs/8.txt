@@ -1,0 +1,9 @@
+• Hints on the ride with icon and word, each can be hidden
+• Your position and a saved place merge on the map
+• Material You in dark mode readable
+• Metro buses such as the M46 in the bus colour
+• Tapping an appointment searches from now, "Go" to arrive on time
+• Watch: map also without the phone, fading in
+• Watch: stations merged as on the phone
+• Watch: lift notices as on the phone
+• Open the Play Store on the watch from the settings

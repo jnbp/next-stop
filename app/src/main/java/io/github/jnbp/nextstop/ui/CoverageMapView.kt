@@ -141,6 +141,10 @@ internal object CoverageMapAsset {
 /** For the UI walkthrough: an area to select as a tap would (debug builds read it; null: none asked). */
 object CoverageMapPick {
     var asked by mutableStateOf<String?>(null)
+
+    /** rv176: the store pictures keep the map on the whole world (no flight to the region). Only that test sets it. */
+    @Volatile
+    var holdWorld = false
 }
 
 // How long the map holds the world, flies to the region and zooms: see CoverageFlight.kt (rv95).
@@ -286,7 +290,7 @@ internal fun CoverageMapCard(state: RegionPacks.State, compact: Boolean, modifie
             // region found after the hold); a region found during the hold waits out its rest.
             val clock = SystemClock.uptimeMillis()
             if (startedOnWorld && worldSince == null) worldSince = clock
-            if (!touched) fly(target, COVERAGE_FLY_MILLIS, hold = coverageHoldLeft(worldSince, clock), easing = CoverageEasing)
+            if (!touched && !CoverageMapPick.holdWorld) fly(target, COVERAGE_FLY_MILLIS, hold = coverageHoldLeft(worldSince, clock), easing = CoverageEasing)
         }
         // rv99regions: a tapped area comes gently into the middle with its neighbours; "Ansicht zurücksetzen" goes back.
         LaunchedEffect(zoomTo, limits, map) {

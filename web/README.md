@@ -143,11 +143,14 @@ send a User-Agent to be identifiable by their Referer and to name a contact ther
 
 ## Info site
 
-`index.html` (German) and `en/index.html` (English) are the project's website, with their CSS,
-icon and images in `site/` (the images are copies of `docs/images` plus German variants). Plain
-HTML and CSS: no scripts, no cookies, nothing loaded from other hosts (fonts from `shared/fonts/`),
-light and dark by the system. It is published with the rest of `web/`, so `/live/` and `/route/`
-stay where they are. The Google Play badge is prepared as a comment in both pages.
+`index.html` (German) and `en/index.html` (English) are the project's website, with the pages
+`so-funktionierts/` and `en/how-it-works/`. Their CSS, small script, fonts and images are in
+`assets/` (Google Sans Flex, SIL OFL 1.1); `site/` keeps the icon and pictures the privacy pages and
+the link previews use. The phone and watch in the hero and the grid "So sieht es aus" / "What it
+looks like" are real pictures of the app in `assets/img/shots/` (WebP, made from the store run, see
+docs/store-shots.md). No cookies, nothing loaded from other hosts, light and dark by the system. It is
+published with the rest of `web/`, so `/live/` and `/route/` stay where they are. The Google Play
+button says "soon" until the public release.
 
 ## Link formats
 

@@ -64,6 +64,18 @@ object WatchSettingKeys {
     const val MAP_BRIGHTEN = "mapBrighten"
 
     /**
+     * "true"/"false": the start page of the watch shows the crossed-out phone (and its note) while
+     * no phone is connected (rv189; default on, off for a watch used on its own).
+     */
+    const val PHONE_OFF_NOTE = "phoneOffNote"
+
+    /**
+     * "true"/"false": a new map picture fades in softly over the one before ("Karte weich
+     * einblenden", rv191; default on, MAP_FADE_DEFAULT; off for slower watches).
+     */
+    const val MAP_FADE = "mapFade"
+
+    /**
      * Where the watch's accent comes from: a name of AccentChoice ("Phone": as the phone's
      * colour scheme, the default; "NextStop": the Next Stop blue; "Custom": [ACCENT_CUSTOM]).
      */
@@ -77,6 +89,12 @@ object WatchSettingKeys {
      * "#AARRGGBB", or "NextStop" for the Next Stop scheme (the watch then keeps its own blue).
      */
     const val PHONE_ACCENT = "phoneAccent"
+
+    /**
+     * rv196, written by the phone alone: "true" when notices about lifts and step-free access
+     * show on the watch (the phone's step-free travel), "false" otherwise; missing: off.
+     */
+    const val PHONE_LIFT_NOTICES = "phoneLiftNotices"
 }
 
 /**

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- rv197: die Termin-Kachel: die Kachel sucht ab jetzt, der Los-Knopf für pünktliche Ankunft. -->
+<resources>
+    <string name="rv197_appointment_from_now">Route ab jetzt</string>
+    <string name="rv197_appointment_on_time">Route für pünktliche Ankunft</string>
+</resources>

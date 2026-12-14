@@ -142,6 +142,7 @@
     <string name="map_loading_stops">Lade Haltestellen…</string>
     <string name="tile_target_hint">Nach links wischen am Zifferblatt zeigt die nächste Verbindung hierhin</string>
     <string name="map_from_phone">Karte vom Handy…</string>
+    <string name="map_drawing">Lade Karte…</string>
     <string name="map_no_phone">Kein Handy verbunden</string>
     <string name="map_retry">Karte nicht geladen · Erneut versuchen</string>
     <string name="walk_meters">%d\u00A0m\u00A0zu\u00A0Fuß</string>

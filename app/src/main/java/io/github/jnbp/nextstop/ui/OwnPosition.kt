@@ -30,6 +30,9 @@ import androidx.compose.ui.unit.dp
 import io.github.jnbp.nextstop.data.CompanionPosition
 import io.github.jnbp.nextstop.data.FixKind
 import io.github.jnbp.nextstop.data.Journey
+import io.github.jnbp.nextstop.data.FavoritePlace
+import io.github.jnbp.nextstop.data.SavedPlace
+import io.github.jnbp.nextstop.data.mergedPlace
 import io.github.jnbp.nextstop.data.plausible
 import io.github.jnbp.nextstop.data.rideWay
 import androidx.compose.animation.animateColorAsState
@@ -66,6 +69,12 @@ private const val STALE_CHECK_SLACK_MILLIS = 50L
 
 // The halo of the dot (its radius); an accuracy circle smaller than it is not drawn.
 private val DOT_HALO_RADIUS = 17.dp
+
+// rv179: the ring of the own position around a saved place it is at (see mergedPlace): its size
+// (wider than the largest place pin, 30 dp), its line, and how long joining or parting takes.
+private val MERGED_RING_SIZE = 46.dp
+private val MERGED_RING_LINE = 3.dp
+private const val MERGE_MILLIS = 450
 
 /**
  * Where the traveller is shown on the map. One holder serves the dot ([PositionDot]), the
@@ -297,6 +306,7 @@ internal fun PositionDot(
     dot: OwnDot,
     live: Boolean = false,
     journey: Journey? = null,
+    mergeAt: Pair<Double, Double>? = null,
 ) {
     val shown by rememberMapInAlpha()
     val animate = rememberAnimationsOn()
@@ -353,6 +363,19 @@ internal fun PositionDot(
     // The inks of the accuracy circle and the halo, made in composition, not in every frame.
     val circleInk = AppColors.Blue.copy(alpha = 0.12f)
     val haloInk = AppColors.Blue.copy(alpha = 0.2f)
+    val ringInk = AppColors.Blue.copy(alpha = 0.55f)
+    // rv179: at a saved place ([mergeAt]) the dot slides onto the place's pin and leaves only its
+    // ring around it; the place of the last merge is kept, so parting slides back from there.
+    val mergeSpot = remember { DoubleArray(2) }
+    if (mergeAt != null) {
+        mergeSpot[0] = mergeAt.first
+        mergeSpot[1] = mergeAt.second
+    }
+    val merge by animateFloatAsState(
+        if (mergeAt != null && !stale) 1f else 0f,
+        if (animate) tween(MERGE_MILLIS) else snap(),
+        label = "ownDotMerge",
+    )
     Box(
         modifier = Modifier
             .graphicsLayer { alpha = if (dot.carriedBy != null) 0f else shown * staleAlpha }
@@ -363,15 +386,26 @@ internal fun PositionDot(
                     spot[0] = position.first
                     spot[1] = position.second
                 }
-                val point = map.projection.toScreenLocation(LatLng(spot[0], spot[1]))
+                val lat = if (merge > 0f) spot[0] + (mergeSpot[0] - spot[0]) * merge else spot[0]
+                val lon = if (merge > 0f) spot[1] + (mergeSpot[1] - spot[1]) * merge else spot[1]
+                val point = map.projection.toScreenLocation(LatLng(lat, lon))
                 IntOffset(point.x.roundToInt(), point.y.roundToInt())
             }
             .graphicsLayer {
                 translationX = -size.width / 2f
                 translationY = -size.height / 2f
             }
-            .size(DOT_HALO_RADIUS * 2)
+            .size(DOT_HALO_RADIUS * 2 + (MERGED_RING_SIZE - DOT_HALO_RADIUS * 2) * merge)
             .drawBehind {
+                // rv179: the ring of the own position around the place's pin while merged.
+                if (merge > 0f) {
+                    val line = MERGED_RING_LINE.toPx()
+                    drawCircle(
+                        ringInk.copy(alpha = ringInk.alpha * merge),
+                        radius = this.size.minDimension / 2f - line / 2f,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = line),
+                    )
+                }
                 cameraTick()
                 // No accuracy circle around a stale position: it would tell an accuracy it no longer has.
                 if (stale || !MapAlive.alive(map)) return@drawBehind
@@ -382,16 +416,24 @@ internal fun PositionDot(
                 val radius = (metres / perPixel).toFloat()
                 if (radius <= DOT_HALO_RADIUS.toPx()) return@drawBehind
                 drawCircle(circleInk, radius)
-            }
-            .clip(CircleShape)
-            .background(if (stale) Color.Transparent else haloInk)
-            .padding(8.dp)
-            .clip(CircleShape)
-            .background(AppColors.Card)
-            .padding(3.dp)
-            .clip(CircleShape)
-            .background(dotInk),
-    )
+            },
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        // The dot itself: halo, white rim, blue disc; it fades out where it merges with a place.
+        Box(
+            modifier = Modifier
+                .graphicsLayer { alpha = 1f - merge }
+                .size(DOT_HALO_RADIUS * 2)
+                .clip(CircleShape)
+                .background(if (stale) Color.Transparent else haloInk)
+                .padding(8.dp)
+                .clip(CircleShape)
+                .background(AppColors.Card)
+                .padding(3.dp)
+                .clip(CircleShape)
+                .background(dotInk),
+        )
+    }
 }
 
 /**
@@ -411,4 +453,23 @@ internal fun OwnFollow(map: MapLibreMap?, active: Boolean, dot: OwnDot, frameKey
         delay(FOLLOW_SETTLE_MILLIS)
         dot.follow = map
     }
+}
+
+/**
+ * rv179: the saved place (a favourite of [favorites] or a place of [saved]) the own position
+ * [device] stands at, for the dot to merge with (see mergedPlace); null where there is none. The
+ * place merged with is kept from one composition to the next for the hysteresis of mergedPlace.
+ */
+@Composable
+internal fun rememberMergeAt(
+    device: Pair<Double, Double>?,
+    favorites: List<FavoritePlace>,
+    saved: List<SavedPlace>,
+): Pair<Double, Double>? {
+    val places = remember(favorites, saved) {
+        favorites.map { it.place?.position } + saved.map { it.asFavorite().place?.position }
+    }
+    val merged = remember { arrayOfNulls<Int>(1) }
+    merged[0] = mergedPlace(device, places, merged[0])
+    return merged[0]?.let { places.getOrNull(it) }
 }
