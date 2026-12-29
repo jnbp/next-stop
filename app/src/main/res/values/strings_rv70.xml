@@ -7,6 +7,4 @@
     <string name="rv70_pack_loading">Loading station data for %1$s</string>
     <string name="rv70_pack_done">Station data for %1$s loaded</string>
     <string name="rv70_pack_done_text">Changes there are now rated more precisely.</string>
-    <string name="rv70_pack_failed">Station data for %1$s not loaded</string>
-    <string name="rv70_pack_failed_text">Try again under Settings &gt; Advanced &gt; Regions.</string>
 </resources>

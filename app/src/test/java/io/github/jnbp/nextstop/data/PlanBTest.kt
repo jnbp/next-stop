@@ -213,4 +213,18 @@ class PlanBTest {
         assertEquals(2, shown.legs.size)
         assertEquals(now, shown.departure)
     }
+
+    @Test
+    fun oneTrainFromTwoFeedsIsOneOption() {
+        // The very same train under another name of its stops, each copy with its own live times (+7 and +8).
+        val one = Journey(listOf(ride("RJ 177", "D", "Z", 18, 33, "tr:20260101_10:18_de-DELFI_1", late = 7)))
+        val leg = ride("RJ 177", "D", "Z", 18, 33, "tr:20260101_10:18_cz-CIS_1", late = 8)
+        val two = Journey(listOf(leg.copy(from = "Station D", to = "Station Z", fromPlace = leg.fromPlace!!.copy(id = "cz-d", name = "Station D"), toPlace = leg.toPlace!!.copy(id = "cz-z", name = "Station Z"))))
+        val found = options(connections = listOf(one), ways = listOf(two))
+        assertEquals(listOf("RJ 177"), found.map { it.rest.rides.single().line })
+        assertEquals(PlanBSource.Connection, found.single().source)
+        // Another train of the same minutes stays a way of its own.
+        val other = Journey(listOf(leg.copy(line = "RE 5")))
+        assertEquals(2, options(connections = listOf(one, other)).size)
+    }
 }

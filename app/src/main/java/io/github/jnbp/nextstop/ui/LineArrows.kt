@@ -16,6 +16,9 @@ import kotlin.math.sqrt
 /** The distance between two chevrons along a way on the screen, in dp. */
 const val ARROW_SPACING_DP = 96f
 
+/** A chevron far out shows only where its stretch runs within about 50 degrees of the way as a whole. */
+const val ARROW_ALONG_COSINE = 0.64f
+
 /**
  * Walks along the way through [places] (x and y in turn, pixels; [count] points) as far as
  * [reach] (in points, 0 to count - 1, a part of the next stretch after the whole ones: the way
@@ -23,7 +26,10 @@ const val ARROW_SPACING_DP = 96f
  * direction of the way there (x and y of a unit vector) every [spacing] pixels, the first half a
  * spacing after the start, moved on by [phase] pixels (0 to one spacing: the chevrons flow
  * along the way as it grows). Chevrons farther than [margin] outside the screen ([width] by
- * [height]) are not reported; stretches wholly outside are skipped in one step. Returns how many
+ * [height]) are not reported; stretches wholly outside are skipped in one step. With [look] the
+ * direction is that of the way from as many pixels before the chevron to as many after it (far
+ * out, see [wayDirection]), and a chevron on a stretch that runs across or against that is left
+ * out: it would point off its line. Returns how many
  * were reported.
  */
 inline fun walkArrows(
@@ -35,6 +41,7 @@ inline fun walkArrows(
     height: Float,
     margin: Float,
     phase: Float = 0f,
+    look: Float = 0f,
     each: (x: Float, y: Float, dx: Float, dy: Float) -> Unit,
 ): Int {
     if (count < 2 || spacing <= 0f || reach <= 0f) return 0
@@ -74,8 +81,18 @@ inline fun walkArrows(
             val x = x0 + ux * along
             val y = y0 + uy * along
             if (x >= -margin && x <= width + margin && y >= -margin && y <= height + margin) {
-                each(x, y, ux, uy)
-                reported++
+                if (look > 0f) {
+                    val direction = wayDirection(places, count, index - 1, x, y, look)
+                    val wx = directionX(direction)
+                    val wy = directionY(direction)
+                    if (ux * wx + uy * wy >= ARROW_ALONG_COSINE) {
+                        each(x, y, wx, wy)
+                        reported++
+                    }
+                } else {
+                    each(x, y, ux, uy)
+                    reported++
+                }
             }
             next += spacing
         }

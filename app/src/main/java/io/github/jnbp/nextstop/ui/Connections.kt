@@ -177,7 +177,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
@@ -328,6 +330,8 @@ class ConnectionsState {
     // rv103: true once the user scrolled or pulled the chart to its start for earlier journeys
     // (not the page loaded up front by itself): journeys that left show as columns then too.
     var chartEarlier by mutableStateOf(false)
+    // The one glide to the columns on the left of the chart of this search (see ChartEarlierGlide.kt).
+    val earlierGlide = ChartEarlierGlide()
 }
 
 /**
@@ -645,7 +649,17 @@ fun ConnectionsScreen(
     }
 
     // From WIDE_FROM on, overview and detail card stand side by side instead of sharing the height.
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            // The first touch anywhere on the page: from then on the chart never glides by itself.
+            .pointerInput(state) {
+                if (!state.earlierGlide.touched) {
+                    awaitPointerEventScope { awaitPointerEvent(PointerEventPass.Initial) }
+                    state.earlierGlide.touched = true
+                }
+            },
+    ) {
         // Held sideways on a phone the page is too low to stack its parts: the header and the
         // choices go into a scrolling panel at the side, and the chart (or the list) has the
         // whole height next to it; a picked journey opens there on a page of its own.
@@ -1024,6 +1038,7 @@ fun ConnectionsScreen(
                                     still = (detailPage && !detailBack.active) || (pagewise && (state.opening || headerMoving)),
                                     // Another transfer level was just chosen (see levelHold).
                                     reorderGlide = state.levelHold == null,
+                                    earlierGlide = state.earlierGlide,
                                 )
                             } else {
                                 // The list starts with the next departure; earlier ones live in the chart.
@@ -2040,7 +2055,10 @@ internal class ColumnGeometry(
             }
         }
         // rv132: none above the top of the column (its departure time, and in Plan B the line of now).
-        return columnLineChips(blocks, marks, chip = SEAM_CHIP_HEIGHT * fontScale, ceiling = parts.first().top.value)
+        return columnLineChips(blocks, marks, chip = SEAM_CHIP_HEIGHT * fontScale, ceiling = parts.first().top.value,
+            // None over the arrival time below the column.
+            bottom = arrivalTop.value + CHIP_OVER_ARRIVAL * fontScale,
+        )
     }
 
     /** What of the column is shown at all at this moment (see [ColumnLook]); [lineChips] as [lineChips] gives them. */
@@ -2269,6 +2287,8 @@ private fun JourneyChart(
     onUserEarlier: () -> Unit = {},
     still: Boolean = false,
     reorderGlide: Boolean = true,
+    // The one glide of a search to the columns on the left (see ChartEarlierGlide.kt); null: none.
+    earlierGlide: ChartEarlierGlide? = null,
 ) {
     AllocProbe.begin(AllocProbe.CHART_COMPOSE)
     val perfStarted = ChartPerf.start()
@@ -2442,6 +2462,39 @@ private fun JourneyChart(
                 ).toFloat()
                 if (slide) listState.animateScrollBy(delta) else listState.scrollBy(delta)
             }
+        }
+    }
+
+    // Untouched for a moment, the row glides to the columns on its left that can still be caught,
+    // once per search. Each change of the columns starts the wait anew.
+    if (earlierGlide != null) {
+        val context = LocalContext.current
+        val nowForGlide by rememberUpdatedState(now)
+        val columnsForGlide by rememberUpdatedState(journeys)
+        LaunchedEffect(listState, headId, journeys.size) {
+            if (earlierGlide.shownAt == 0L) earlierGlide.shownAt = System.nanoTime()
+            if (earlierGlide.done || earlierGlide.touched) return@LaunchedEffect
+            delay(CHART_GLIDE_WAIT_MILLIS)
+            val allowed = chartGlideAllowed(
+                timed = timed,
+                touched = earlierGlide.touched,
+                done = earlierGlide.done,
+                screenReader = context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true,
+                animations = glide,
+                batterySaver = BatterySaver.active,
+                shownMillis = (System.nanoTime() - earlierGlide.shownAt) / 1_000_000L,
+            )
+            if (!allowed || stillNow || listState.isScrollInProgress) return@LaunchedEffect
+            val columns = columnsForGlide
+            // The row must be laid out with these very columns.
+            if (listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key != columns.getOrNull(listState.firstVisibleItemIndex)?.id) return@LaunchedEffect
+            val target = chartGlideTarget(
+                columns.map { stillCaught(it, nowForGlide) },
+                listState.firstVisibleItemIndex,
+                cut = listState.firstVisibleItemScrollOffset > 0,
+            ) ?: return@LaunchedEffect
+            earlierGlide.done = true
+            listState.glideTo(target, earlierGlide)
         }
     }
 
@@ -3334,6 +3387,8 @@ private fun JourneyColumn(
     val display = LocalDelayDisplay.current
     val firstLeg = legs.first()
     val startDelay = firstLeg.departureDelayMinutes.takeIf { !cancelled && io.github.jnbp.nextstop.data.journeyDepartureLive(journey) && it > 0 }
+    // Known from a while ago only: grey and "~", not red (see liveIsOld).
+    val startOld = startDelay != null && io.github.jnbp.nextstop.data.liveIsOld(legs.firstOrNull { !it.walking })
     val startDelayShown = startDelay != null && (display.showsDelay || display.strikesPlanned)
     // The total time on top takes a line of its own above the departure time in every column.
     val totalTime = LocalChartTotalTime.current
@@ -3442,7 +3497,7 @@ private fun JourneyColumn(
             } else if (startDelayShown && startDelay != null) {
                 Text(
                     text = stringResource(R.string.delay_short, startDelay.toInt()),
-                    color = AppColors.DelayRed,
+                    color = if (startOld) AppColors.Muted else AppColors.DelayRed,
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -3454,10 +3509,13 @@ private fun JourneyColumn(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (alertingWarnings(journey.warnings, stepFree).isNotEmpty()) WarningMark(size = 12.dp)
+                val startClock = (if (cancelled) journey.departure else display.clockOf(journey.departure, firstLeg.plannedDeparture)).clock()
+                    .let { if (startOld && !display.showsPlanned) io.github.jnbp.nextstop.data.estimatedClockText(it) else it }
                 Text(
-                    text = (if (cancelled) journey.departure else display.clockOf(journey.departure, firstLeg.plannedDeparture)).clock(),
+                    text = startClock,
+                    modifier = estimatesSpoken(startClock),
                     // rv134: the start of a column to hurry for in the colour of its level (Knapp, Sprint).
-                    color = if (hurry != null && !cancelled) levelStrongColor(hurry) else if (startDelay != null && !display.showsPlanned) AppColors.DelayRed else textColor,
+                    color = if (hurry != null && !cancelled) levelStrongColor(hurry) else if (startDelay != null && !startOld && !display.showsPlanned) AppColors.DelayRed else textColor,
                     textDecoration = decoration,
                     fontSize = 12.sp,
                     lineHeight = 14.sp,
@@ -3613,6 +3671,9 @@ private fun JourneyColumn(
 
         val lastLeg = legs.last()
         val arrivalDelay = if (io.github.jnbp.nextstop.data.journeyArrivalLive(journey)) lastLeg.arrivalDelayMinutes else 0L
+        val arrivalOld = arrivalDelay > 0 && !cancelled && io.github.jnbp.nextstop.data.liveIsOld(legs.lastOrNull { !it.walking })
+        val arrivalClock = (if (cancelled) journey.arrival else display.clockOf(journey.arrival, lastLeg.plannedArrival)).clock()
+            .let { if (arrivalOld && !display.showsPlanned) io.github.jnbp.nextstop.data.estimatedClockText(it) else it }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3620,8 +3681,9 @@ private fun JourneyColumn(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                text = (if (cancelled) journey.arrival else display.clockOf(journey.arrival, lastLeg.plannedArrival)).clock(),
-                color = if (!greyed && arrivalDelay > 0 && !display.showsPlanned) AppColors.DelayRed else textColor,
+                text = arrivalClock,
+                modifier = estimatesSpoken(arrivalClock),
+                color = if (!greyed && !arrivalOld && arrivalDelay > 0 && !display.showsPlanned) AppColors.DelayRed else textColor,
                 textDecoration = decoration,
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
@@ -3630,7 +3692,7 @@ private fun JourneyColumn(
             )
             // rv104 (the owner: "der Abstand war mal besser"): the delay ("+14′") right under the arrival
             // time, as the departure's "+3" stands right above its time; the footer follows it.
-            if (!cancelled) ArrivalDelayLine(arrivalDelay, lastLeg.plannedArrival, display)
+            if (!cancelled) ArrivalDelayLine(arrivalDelay, lastLeg.plannedArrival, display, arrivalOld)
             // r50: the arrival if a change does not work, directly under the arrival and above
             // everything else there (total time, level word, delay): a line of its own, so it
             // never lies over the delay ("+1′").
@@ -3916,13 +3978,14 @@ internal fun totalTimeText(
 
 /** rv104: the arrival's delay of a column right under its time: struck planned time and/or "+14′", as the setting says. */
 @Composable
-private fun ArrivalDelayLine(arrivalDelay: Long, endPlanned: OffsetDateTime?, display: io.github.jnbp.nextstop.data.DelayDisplay) {
+private fun ArrivalDelayLine(arrivalDelay: Long, endPlanned: OffsetDateTime?, display: io.github.jnbp.nextstop.data.DelayDisplay, old: Boolean) {
     if (arrivalDelay <= 0) return
     if (display.strikesPlanned && endPlanned != null) StruckTime(endPlanned)
     if (display.showsDelay) {
         Text(
             text = stringResource(R.string.delay_minutes, arrivalDelay.toInt()),
-            color = AppColors.DelayRed,
+            // Known from a while ago only (see liveIsOld).
+            color = if (old) AppColors.Muted else AppColors.DelayRed,
             fontSize = 11.sp,
             lineHeight = 13.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -4764,6 +4827,7 @@ private fun JourneyList(
                                             fontSize = 22.sp,
                                             maxLines = 1,
                                             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+                                            modifier = estimatesSpoken(span),
                                         )
                                     }
                                     if (elseArrival != null) {
@@ -5780,20 +5844,22 @@ internal fun LegTime(
     realtime: Boolean,
     estimated: Boolean = false,
     basis: io.github.jnbp.nextstop.data.EstimateBasis? = null,
+    old: Boolean = false,
 ) {
     val display = LocalDelayDisplay.current
     // One decision for every view (see shownTime, #227).
-    val decided = shownTime(display, time, planned, realtime, delayMinutes)
+    val decided = shownTime(display, time, planned, realtime, delayMinutes, old = old)
     // A refreshed time or delay cross-fades instead of jumping.
     FadeSwap(
         target = LegTimeShown(
-            (if (estimated) time else decided.clock).clock(),
+            if (estimated) time.clock() else decided.marked(decided.clock.clock()),
             delayMinutes,
             realtime,
             estimated,
             struck = decided.struck?.clock(),
             tone = decided.tone,
             delay = decided.delay,
+            old = decided.old,
         ),
         contentAlignment = Alignment.TopEnd,
     ) { shown ->
@@ -5810,7 +5876,7 @@ internal fun LegTime(
                 // rv111: a tap says why it is estimated.
                 modifier = estimatesSpoken(clockText).estimateWhy(time, basis, shown.estimated),
                 // A time the app estimated is "~09:20" in italics and blue, without a delay (#277, rv110): it is a guess.
-                color = timeToneColor(if (shown.estimated) io.github.jnbp.nextstop.data.TimeTone.Estimated else shown.tone, AppColors.Ink),
+                color = if (shown.old && !shown.estimated) AppColors.Muted else timeToneColor(if (shown.estimated) io.github.jnbp.nextstop.data.TimeTone.Estimated else shown.tone, AppColors.Ink),
             )
             // An estimate stands alone: nothing struck, no delay below it.
             if (!shown.estimated && shown.struck != null) {
@@ -5828,7 +5894,7 @@ internal fun LegTime(
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
                     maxLines = 1,
-                    color = if (shown.delay > 0) AppColors.DelayRed else AppColors.Early,
+                    color = if (shown.old) AppColors.Muted else if (shown.delay > 0) AppColors.DelayRed else AppColors.Early,
                 )
             }
         }
@@ -5845,6 +5911,8 @@ private data class LegTimeShown(
     val struck: String? = null,
     // The colour of the time and the "+2" below it, as shownTime decided.
     val tone: io.github.jnbp.nextstop.data.TimeTone = io.github.jnbp.nextstop.data.TimeTone.Scheduled,
+    // A live time from a while ago (see liveIsOld).
+    val old: Boolean = false,
     val delay: Long? = null,
 )
 
@@ -5898,8 +5966,8 @@ private fun RideRow(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.End,
         ) {
-            LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime)
-            LegTime(shown.arrival, shown.plannedArrival, shown.arrivalDelayMinutes, shown.realtime, estimated = shown.arrivalEstimated, basis = shown.arrivalBasis)
+            LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime, old = io.github.jnbp.nextstop.data.liveIsOld(leg))
+            LegTime(shown.arrival, shown.plannedArrival, shown.arrivalDelayMinutes, shown.realtime, estimated = shown.arrivalEstimated, basis = shown.arrivalBasis, old = io.github.jnbp.nextstop.data.liveIsOld(leg))
         }
         Column(
             modifier = Modifier

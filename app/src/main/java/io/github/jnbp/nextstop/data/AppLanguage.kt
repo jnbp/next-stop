@@ -57,9 +57,9 @@ object AppLanguage {
         } ?: "Notice from the railway (in $name)"
     }
 
-    /** [warning] in the app's language (see inAppLanguage). */
-    fun localized(warning: Warning): Warning = try {
-        inAppLanguage(warning, code) { foreignNotice(it) }
+    /** [warning] in the app's language (see inAppLanguage); [cause] and [effect]: the codes of its feed, where it has some. */
+    fun localized(warning: Warning, cause: String? = null, effect: String? = null): Warning = try {
+        inAppLanguage(warning, code, { foreignNotice(it) }, kind = alertKindLine(cause, effect, code))
     } catch (e: RuntimeException) {
         warning
     }

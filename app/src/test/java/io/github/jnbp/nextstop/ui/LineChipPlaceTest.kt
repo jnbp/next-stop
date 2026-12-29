@@ -80,4 +80,30 @@ class LineChipPlaceTest {
         val chips = columnLineChips(listOf(block(0f, 13f), block(20f, 30f)), listOf(SeamChip(10f, 12f), null))
         assertEquals(listOf(LineChipForm.None, LineChipForm.None), chips.map { it.form })
     }
+
+    @Test
+    fun aNameWithoutRoomIsLeftOutInsteadOfCoveringTheArrivalTime() {
+        // Three short rides at the end of a column, the arrival time right below them.
+        val blocks = listOf(block(0f, 4f), block(6f, 4f), block(12f, 4f))
+        val marks = listOf(SeamChip(-1f, 12f), SeamChip(5f, 12f), null)
+        val chips = columnLineChips(blocks, marks, bottom = 18f + CHIP_OVER_ARRIVAL)
+        assertEquals(listOf(LineChipForm.WithBelow, LineChipForm.WithBelow, LineChipForm.None), chips.map { it.form })
+        assertEquals(18f + CHIP_OVER_ARRIVAL, chips[1].place!!.bottom, 0.001f)
+        assertTrue(chips[0].place!!.bottom + SEAM_CHIP_AIR <= chips[1].place!!.top)
+        // One short ride at the end alone keeps its name: it does not reach the letters of the time.
+        assertEquals(LineChipForm.Own, columnLineChips(listOf(block(0f, 40f), block(60f, 4f)), listOf(null, null), bottom = 66f + CHIP_OVER_ARRIVAL)[1].form)
+    }
+
+    @Test
+    fun theMinutesOfAChangeComeBeforeANameWithoutRoom() {
+        // The last ride shares the chip of the change above it: too low, it moves up.
+        val seam = SeamChip(38f, 12f)
+        val chips = columnLineChips(listOf(block(0f, 40f), block(44f, 4f)), listOf(seam, null), bottom = 47f)
+        assertEquals(listOf(LineChipForm.None, LineChipForm.WithAbove), chips.map { it.form })
+        assertEquals(47f, chips[1].place!!.bottom, 0.001f)
+        // A name moved down onto the minutes of the next change goes too.
+        val moved = columnLineChips(listOf(block(0f, 2f), block(3f, 2f), block(30f, 40f)), listOf(null, SeamChip(16f, 12f), null))
+        assertEquals(LineChipForm.Own, moved[0].form)
+        assertEquals(LineChipForm.None, moved[1].form)
+    }
 }

@@ -67,7 +67,7 @@ the app's update check reads GitHub's *latest* release, which must always be a v
      yet, it creates a **draft** from [release-notes-template.md](release-notes-template.md).
    - **Google Play (draft)**, only with the Play secrets: see [play-upload.md](play-upload.md).
 4. Open the GitHub draft, write the notes, publish it **as the latest release**.
-5. In the Play Console: check the two drafts (phone and Wear OS; on the internal test unless
+5. In the Play Console: check the two drafts (phone and Wear OS; on the closed test unless
    `PLAY_TRACK` names another track, see [play-upload.md](play-upload.md)) and release them
    (on production: send them for review).
 

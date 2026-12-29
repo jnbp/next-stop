@@ -126,8 +126,12 @@ fun nextStopRow(position: Float, last: Int): Int {
 
 /**
  * Whether a ride card shows where to board for the change after it (CarriageHint) or the way
- * out at the destination (#127): for every ride not yet over, as the detail of the connection.
+ * out at the destination (#127): for every ride still ahead, as the detail of the connection. Not
+ * on board: "board at the front" is over once the doors are shut (the owner saw it hours into a ride).
  */
+fun boardingSpotShown(phase: JourneyRidePhase): Boolean = phase == JourneyRidePhase.Next || phase == JourneyRidePhase.Later
+
+/** Whether a ride card shows its hints at all (how full it is, bicycles, step-free): for every ride not yet over. */
 fun rideHintShown(phase: JourneyRidePhase): Boolean = phase != JourneyRidePhase.Done
 
 /**

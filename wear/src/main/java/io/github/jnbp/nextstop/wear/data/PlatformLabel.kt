@@ -44,6 +44,20 @@ private val WATCH_PLATFORM_WORD = Regex("^(gleis|gl\\.?|platform|track|bstg\\.?|
 private val WATCH_NUMBERED = Regex("^(\\d{1,3})\\s?([A-Za-z]{1,2}(\\s?-\\s?[A-Za-z])?)?$")
 private val WATCH_LETTERED = Regex("^[A-Za-z]{1,2}\\d{0,2}$")
 
+// Stations that number the platform and its track apart: Polish "2 t. 1", "Peron 2 tor 1", "II/tor 4"
+// (peron, tor), Czech and Slovak "nást. 2 kol. 3" (nástupiště/nástupište, kolej/koľaj). The word of the track must be there:
+// "2/1" alone says nothing.
+private val WATCH_PLATFORM_AND_TRACK = Regex(
+    "^(?:(?:p(?:er(?:on)?)?|n[aá]st(?:upi[sš]t[eě])?)\\.?\\s*)?(\\d{1,2}[a-z]?|[ivx]{1,4})\\s*[,/]?\\s*(?:t(?:or)?|kol(?:ej|aj|ľaj)?|koľ(?:aj)?)\\.?\\s*(\\d{1,3}[a-z]?)$",
+    RegexOption.IGNORE_CASE,
+)
+
+/** The platform and the track of [text] where a railway names both ("2 t. 1"); null else. Twin of platformAndTrack in P data/PlatformNames.kt. */
+fun watchPlatformAndTrack(text: String?): Pair<String, String>? {
+    val match = WATCH_PLATFORM_AND_TRACK.matchEntire(text?.trim()?.replace('\u00A0', ' ') ?: return null) ?: return null
+    return match.groupValues[1].uppercase() to match.groupValues[2]
+}
+
 /**
  * [platform] (already without its line, see [platformWithoutLine]) where it is plausible for a
  * ride of [product], without a word in front; null else. [numbered] tells whether it is a

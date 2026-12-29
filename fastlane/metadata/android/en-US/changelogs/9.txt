@@ -1,0 +1,8 @@
+• Fixed: the app used far too much mobile data
+• Station data that broke off goes on loading by itself
+• Late long-distance trains mostly stay in the search, delays and platforms are more reliable
+• Clearer Plan B, vehicles appear sooner on the map
+• Watch: new design, the former one stays available
+• Watch: new start page and search
+• Watch: the map loads ahead, also without a position
+• Settings show what your Google backup keeps

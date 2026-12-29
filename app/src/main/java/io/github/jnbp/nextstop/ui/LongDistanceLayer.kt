@@ -13,6 +13,7 @@ import io.github.jnbp.nextstop.data.DiagLog
 import io.github.jnbp.nextstop.data.LONG_DISTANCE_MAIN
 import io.github.jnbp.nextstop.data.LongDistanceNetwork
 import io.github.jnbp.nextstop.data.RailFill
+import io.github.jnbp.nextstop.data.NetCount
 import io.github.jnbp.nextstop.data.NetworkLine
 import io.github.jnbp.nextstop.data.TransitousSource
 import io.github.jnbp.nextstop.data.longDistanceKeyRank
@@ -121,7 +122,7 @@ fun LongDistanceNetworkLayer(map: MapLibreMap?, styleTick: Int) {
     LaunchedEffect(Unit) {
         MapQuiet.awaitRest(LONG_DISTANCE_DELAY_MILLIS)
         val app = context.applicationContext
-        LongDistanceNetwork.load(app, TransitousSource(TransitousSource.userAgent(app)), sampleAllowed = { !BatterySaver.active }) { lines ->
+        LongDistanceNetwork.load(app, TransitousSource(TransitousSource.userAgent(app)), sampleAllowed = { !BatterySaver.active }, largeAllowed = { !NetCount.meteredNow() }) { lines ->
             launch {
                 features = withContext(Dispatchers.Default) {
                     // Its railways also draw the air hops of trains no source lent a track (see RailFill).

@@ -124,7 +124,7 @@
     <string name="bell_sheet_ok">OK</string>
     <string name="disruption_notification_place_title">Disruption near %1$s</string>
     <!-- The map at the top of "My routes". -->
-    <string name="ways_map_description">Map of your places; opens the map</string>
+    <string name="ways_map_description">Map of your places; opens it large</string>
     <string name="ways_map_minutes">%1$d′</string>
     <string name="ways_map_hours">%1$d:%2$02d h</string>
     <string name="ways_map_hint">Save places to see them here</string>

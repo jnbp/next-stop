@@ -29,7 +29,7 @@ class NextTileService : CapsuleTileService() {
         val trip = WatchStore.trip.value
         if (TileData.tripRunning(trip, now)) {
             val title = getString(R.string.your_trip)
-            return Drawn(listOf(trip.time), tripFreshness(trip.time - now)) { at -> tripFace(context, title, trip, at) }
+            return Drawn(listOf(trip.time), tripFreshness(trip.time - now)) { at -> tripFace(context, title, trip, at, screenDp) }
         }
         val stop = WatchStore.tileStop() ?: return Drawn(emptyList(), TILE_IDLE_FRESHNESS_MILLIS) {
             Face(getString(R.string.tile_label), message(getString(R.string.tile_empty)), getString(R.string.open), openClick(context, "app", null))

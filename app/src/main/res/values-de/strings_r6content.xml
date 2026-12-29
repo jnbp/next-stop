@@ -18,6 +18,8 @@
     <string name="r6c_hero_spoken_arrival">Ankunft um %1$s</string>
     <string name="r6c_hero_spoken_departure">Abfahrt um %1$s</string>
     <string name="r6c_next_change">ab %1$s · %2$s Umstieg</string>
+    <!-- The same where the change cannot be made any more. -->
+    <string name="r6c_next_change_late">ab %1$s · Umstieg zu spät</string>
     <string name="r6c_plan_b">Plan B</string>
     <string name="r6c_change_short">Ändern</string>
     <string name="r6c_other_connection">Anderen Anschluss wählen</string>

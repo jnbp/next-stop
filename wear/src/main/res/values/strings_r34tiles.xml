@@ -18,7 +18,7 @@
     <string name="r34_head_walk">Walk to</string>
     <string name="r34_head_cycle">Cycle to</string>
     <string name="r34_head_arrived">Arrived</string>
-    <string name="r34_minutes">%d min</string>
+    <string name="r34_minutes">%d′</string>
     <string name="r34_no_trip">No trip running</string>
     <string name="r34_go_home">Home</string>
     <string name="r34_route">Route</string>

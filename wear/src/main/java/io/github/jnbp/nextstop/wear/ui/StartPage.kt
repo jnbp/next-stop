@@ -2,6 +2,7 @@ package io.github.jnbp.nextstop.wear.ui
 
 import java.time.ZoneId
 import io.github.jnbp.nextstop.wear.data.plannedShown
+import io.github.jnbp.nextstop.wear.data.plannedSoon
 import io.github.jnbp.nextstop.wear.data.headerVeil
 import io.github.jnbp.nextstop.wear.data.plannedGlanceText
 import io.github.jnbp.nextstop.wear.data.PlannedGlanceWords
@@ -187,6 +188,7 @@ fun StartScreen(
     onStop: (Place) -> Unit,
     onSettings: () -> Unit,
     onPlace: (Place) -> Unit,
+    onWayTo: (Place) -> Unit = onPlace,
     onPosition: (Place, Departure) -> Unit = { _, _ -> },
     onCourse: (Place, Departure) -> Unit = { _, _ -> },
     onAllDepartures: (Place) -> Unit = onStop,
@@ -200,7 +202,8 @@ fun StartScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // The header first, the first content (trip or departures) in the middle of the screen.
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    // In the expressive look the header holds the buttons of the four parts too: the page opens at its top.
+    val listState = rememberScalingLazyListState(initialCenterItemIndex = if (Look.expressive) 0 else 1)
     var entering by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) { UsualLines.load(context) }
@@ -242,6 +245,12 @@ fun StartScreen(
     }
     val favorites = (places.favorites + places.saved).distinctBy { it.place.id }
     val favoriteDepartures by rememberFavoriteDepartures(favorites, resumed)
+    // The way home from here; without a home on the phone null, the buttons then offer the departures.
+    val home = WatchStore.homePlace(places)
+    val onHome: (() -> Unit)? = home?.let { { onWayTo(it) } }
+    val onFavorites: () -> Unit = {
+        scope.launch { listState.animateScrollToItem(favoritesItem(listState.layoutInfo.totalItemsCount, favorites.size)) }
+    }
     // One clock for every countdown of the page: it ticks when one of the minutes changes.
     val shownGlance = (glance as? GlanceState.Shown)?.glance?.takeIf { live }
     val times = remember(shownGlance, favoriteDepartures, places.planned) {
@@ -292,6 +301,12 @@ fun StartScreen(
                     PhoneOffMark(shown = offNote && phone == PhoneLink.NotConnected, onClick = { phoneInfo = true })
                     // rv135: the header gives way to the disc of the pull, which stands where its name is.
                     if (!trip.active) BrandHeader(play = entering, veil = { headerVeil(pull.fraction, pull.refreshing) })
+                    if (Look.expressive && !trip.active) {
+                        // A planned trip to leave for within the hour comes before the buttons.
+                        val soon = plannedShown(places.planned, now)?.takeIf { plannedSoon(it, now) }
+                        if (soon != null) PlannedEntry(soon, now, modifier = Modifier.padding(bottom = 3.dp).testTag(WatchUiTags.START_PLANNED))
+                        MainParts(onRoute = onRoute, onHome = onHome, onDepartures = onNearby, onMap = onMap, onFavorites = onFavorites)
+                    }
                 }
             }
             // Shown whenever the phone does not answer, even with favourites cached from earlier.
@@ -314,7 +329,7 @@ fun StartScreen(
             }
             // rv88plan: the next planned trip of the phone, with its countdown, while no trip runs.
             val planned = plannedShown(places.planned, now)
-            if (!trip.active && planned != null) {
+            if (!trip.active && planned != null && !(Look.expressive && plannedSoon(planned, now))) {
                 val at = row++
                 item(key = "planned") { PlannedEntry(planned, now, modifier = Modifier.watchEnter(at, entering).testTag(WatchUiTags.START_PLANNED)) }
             }
@@ -342,14 +357,21 @@ fun StartScreen(
             }
             // r41wear: Route and Map form a part of their own, below the departures and "All departures",
             // with the same room above its header as the nearby part has.
+            // The expressive look has both under the name of the app; while a trip runs its card has that place.
             val fromHereAt = row++
-            item {
+            if (!Look.expressive || trip.active) item {
                 ListHeader(modifier = Modifier.padding(top = NEARBY_SECTION_GAP).watchEnter(fromHereAt, entering)) {
                     Text(stringResource(R.string.r41wear_from_here_section), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            if (Look.expressive && trip.active) {
+                val partsAt = row++
+                item(key = "parts") {
+                    MainParts(onRoute = onRoute, onHome = onHome, onDepartures = onNearby, onMap = onMap, onFavorites = onFavorites, modifier = Modifier.watchEnter(partsAt, entering))
+                }
+            }
             val routeAt = row++
-            item {
+            if (!Look.expressive) item {
                 val press = rememberWatchPress()
                 Button(
                     onClick = onRoute,
@@ -361,7 +383,7 @@ fun StartScreen(
                 )
             }
             val mapAt = row++
-            item { MapButton(onClick = onMap, modifier = Modifier.watchEnter(mapAt, entering).testTag(WatchUiTags.START_MAP)) }
+            if (!Look.expressive) item { MapButton(onClick = onMap, modifier = Modifier.watchEnter(mapAt, entering).testTag(WatchUiTags.START_MAP)) }
             val headerAt = row++
             item { ListHeader(modifier = Modifier.watchEnter(headerAt, entering)) { Text(stringResource(R.string.favorites)) } }
             if (favorites.isEmpty()) {
@@ -419,6 +441,10 @@ private fun PlannedEntry(planned: SyncedPlanned, now: Long, modifier: Modifier =
         planB = stringResource(R.string.rv88w_plan_b),
         fails = stringResource(R.string.rv88w_fails),
     )
+    if (Look.expressive) {
+        ExpressivePlannedCard(planned, now, plannedGlanceText(planned, now, ZoneId.systemDefault(), words), onClick = { PhoneSetup.open(context, installed = true) }, modifier = modifier)
+        return
+    }
     Button(
         onClick = { PhoneSetup.open(context, installed = true) },
         modifier = modifier.fillMaxWidth().then(press.modifier),
@@ -960,6 +986,25 @@ private fun FavoriteButton(
 ) {
     val time = departure?.time
     val subline = placeSubline(favorite.label, favorite.place)
+    if (Look.expressive) {
+        ExpressiveFavoriteCard(
+            label = favorite.label, time = time.takeIf { departure != null }, now = now, onClick = onClick, modifier = modifier,
+            below = when {
+                departure != null && time != null -> {
+                    {
+                        LineBadge(departure.line, departure.product, color = departure.color)
+                        StopNameLine(departure.direction, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
+                    }
+                }
+                usual.isNotEmpty() -> { { BadgeRow(usual) } }
+                subline != null -> {
+                    { Text(subline, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                else -> null
+            },
+        )
+        return
+    }
     val secondary: (@Composable RowScope.() -> Unit)? = when {
         departure != null && time != null -> {
             {

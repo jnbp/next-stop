@@ -1241,6 +1241,22 @@ object OsmStations {
         return PlatformChange.samePlatform(from, to)
     }
 
+    /**
+     * True when the map proves that the rail ride [arriving] is left and [next] boarded at one
+     * platform (see [PlatformChange.oneIsland]), also where the provider put a walk between them:
+     * it has one for every change of track, and its way then ran down an escalator and up again
+     * (Mannheim Hbf, track 5 to 4). False while the data is not loaded.
+     */
+    fun sameIsland(arriving: Leg, next: Leg): Boolean {
+        if (data == null || arriving.walking || next.walking || !samePlatformRecordAllowed(arriving, next)) return false
+        return try {
+            PlatformChange.oneIsland(platformEnds(arriving, boarding = false), platformEnds(next, boarding = true))
+        } catch (e: RuntimeException) {
+            DiagLog.w(LOG_TAG, e) { "same island" }
+            false
+        }
+    }
+
     /** Where [ride] is boarded ([boarding]) or left: its stop position, or the platforms of its station it may use. */
     private fun changeEnds(ride: Leg, boarding: Boolean): ChangeEnds? {
         when (modeFamily(ride.product)) {
@@ -2145,7 +2161,7 @@ internal fun looseStopAreas(stopName: String?, areas: List<Pair<OsmStopArea, Dou
 internal fun platformsOfLine(rideLine: String?, track: String?, platforms: List<OsmPlatform>): List<OsmPlatform> {
     val line = rideLine?.let { lineKey(it) }?.takeIf { it.isNotEmpty() }
     val number = platformNumber(track)
-    fun numbered(platform: OsmPlatform) = number != null && platform.ref?.split(';')?.any { platformNumber(it) == number } == true
+    fun numbered(platform: OsmPlatform) = number != null && platform.ref?.split(';', '/', ',')?.any { platformNumber(it) == number } == true
     val byLine = line?.let { wanted -> platforms.filter { p -> p.lines.any { lineKey(it) == wanted } } }.orEmpty()
     val both = byLine.filter { numbered(it) }
     if (both.isNotEmpty()) return both

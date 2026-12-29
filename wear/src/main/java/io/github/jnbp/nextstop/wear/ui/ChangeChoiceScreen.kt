@@ -267,11 +267,14 @@ private fun ChoiceRow(
             }
         }
     }.joinToString(" · ")
+    // In the expressive look each row in the dark tone of its first line, the way taken now in the full one.
+    val tones = if (Look.expressive) rememberLineTones(first.line, first.product, first.color) else null
+    val ink = if (tones != null && row.chosen) tones.onMain else null
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (row.chosen) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
+            .clip(RoundedCornerShape(if (tones != null) 26.dp else 18.dp))
+            .background(if (tones != null) (if (row.chosen) tones.main else tones.deep) else if (row.chosen) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surfaceContainer)
             .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -282,15 +285,15 @@ private fun ChoiceRow(
                     clock(first.departure),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (first.departureDelayMinutes > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    color = ink ?: if (first.departureDelayMinutes > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                 )
-                shownRides.forEach { leg -> LineBadge(leg.line, leg.product, color = leg.color) }
+                shownRides.forEach { leg -> SoftBadge(leg.line, leg.product, color = leg.color, onLine = ink != null) }
             }
             PrimeText(
                 details,
                 fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = ink ?: tones?.soft ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -299,7 +302,7 @@ private fun ChoiceRow(
             Icon(
                 painterResource(R.drawable.ic_check),
                 contentDescription = stringResource(R.string.r35wa_chosen),
-                tint = Brand.Lime,
+                tint = ink ?: Brand.Lime,
                 modifier = Modifier.padding(end = 6.dp).size(22.dp).checkPop(),
             )
         } else {

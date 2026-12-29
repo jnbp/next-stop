@@ -247,7 +247,7 @@ object TripSimulation {
         }
         TripState.journey.value = journey
         written = TripState.journey.value
-        LiveFreshness.mark(LiveSource.Trip, journeysCarryRealtime(listOf(journey)))
+        TripFreshness.marked(journey.id, journeysCarryRealtime(listOf(journey)))
         val position = sim.position(s)
         if (position.phase != SimPhase.Arrived || position.latitude != 0.0) {
             CompanionLocation.simulated(

@@ -28,6 +28,13 @@ fun parsePlanned(json: JSONObject?): SyncedPlanned? {
 /** Shown from now until the time to leave (an offered or started trip is the phone's then). */
 fun plannedShown(planned: SyncedPlanned?, nowMillis: Long): SyncedPlanned? = planned?.takeIf { it.leaveMillis > nowMillis }
 
+/** A planned trip to leave for this soon stands on top of the expressive start page. */
+private const val PLANNED_SOON_MILLIS = 60 * 60_000L
+
+/** Whether it is time to leave for [planned] within the next hour. */
+fun plannedSoon(planned: SyncedPlanned?, nowMillis: Long): Boolean =
+    plannedShown(planned, nowMillis)?.let { it.leaveMillis - nowMillis <= PLANNED_SOON_MILLIS } == true
+
 /** The words of the watch entry, as format strings. */
 data class PlannedGlanceWords(
     /** "jetzt los" */

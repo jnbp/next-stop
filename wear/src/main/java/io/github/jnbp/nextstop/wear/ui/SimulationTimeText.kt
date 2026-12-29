@@ -3,7 +3,9 @@ package io.github.jnbp.nextstop.wear.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.wear.compose.foundation.CurvedTextStyle
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.timeTextCurvedText
 import androidx.wear.compose.material3.timeTextSeparator
@@ -21,7 +23,13 @@ import io.github.jnbp.nextstop.wear.data.WatchStore
 internal fun SimulationTimeText() {
     val trip by WatchStore.trip.collectAsState()
     if (!(trip.active && trip.simulated)) {
-        TimeText()
+        // On a page filled with a light colour (see Look.timeInk) the time is dark, without a ground of its own.
+        val ink = Look.timeInk
+        if (ink == null) {
+            TimeText()
+        } else {
+            TimeText(backgroundColor = Color.Transparent) { time -> timeTextCurvedText(time, CurvedTextStyle(color = ink)) }
+        }
         return
     }
     val label = stringResource(R.string.rv116_sim_label)

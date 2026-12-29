@@ -57,8 +57,6 @@
     <string name="r53_pack_loading">Loading station data for %1$s …</string>
     <string name="r53_pack_progress">%1$s of %2$s MB</string>
     <string name="r53_pack_offline">No network</string>
-    <string name="r53_pack_failed_network">Download interrupted. What was loaded is kept; just try again.</string>
-    <string name="r53_pack_failed_integrity">The downloaded file was damaged and was thrown away. Please download again.</string>
     <string name="r53_pack_failed_space">Not enough free storage on the phone.</string>
     <string name="r53_coverage_detail">Transitous: %1$d of %2$d timetable feeds with live times, %3$d with alerts</string>
 </resources>

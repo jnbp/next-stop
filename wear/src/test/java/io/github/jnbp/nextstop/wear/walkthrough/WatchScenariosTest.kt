@@ -56,6 +56,7 @@ class WatchScenariosTest {
             Live.WalkToEnd to LivePhase.WalkToEnd,
             Live.Arrived to LivePhase.Arrived,
             Live.PlanB to LivePhase.OnBoard,
+            Live.GetOff to LivePhase.OnBoard,
         )
         expected.forEach { (state, phase) -> assertEquals("$state", phase, autoStageOf(taken(WatchScenarios.live(state, now)), now).phase) }
     }

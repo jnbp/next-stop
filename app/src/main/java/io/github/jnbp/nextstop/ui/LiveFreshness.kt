@@ -84,6 +84,11 @@ object LiveFreshness {
     fun markBoard(departures: List<io.github.jnbp.nextstop.data.Departure>?) =
         mark(LiveSource.Departures, io.github.jnbp.nextstop.data.boardCarriesRealtime(departures.orEmpty()))
 
+    /** Whether the data of [source] shown now is live, where that changed without a new answer (its age stays). */
+    fun carries(source: LiveSource, realtime: Boolean) {
+        live[source.ordinal].value = realtime
+    }
+
     /** The data of [source] is gone (a closed search): nothing to tell the age of. */
     fun clear(source: LiveSource) {
         at[source.ordinal].longValue = 0L

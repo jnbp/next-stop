@@ -41,12 +41,26 @@ fun forcedLabelSide(
     areaWidth: Float,
     areaHeight: Float,
     margin: Float,
+    cornerWidth: Float = 0f,
+    cornerHeight: Float = 0f,
 ): Int {
     for (side in 0 until 4) {
-        if (labelInView(labelSideX(side, x, radius, gap, width), labelSideY(side, y, radius, gap, height), width, height, areaWidth, areaHeight, margin)) return side
+        val left = labelSideX(side, x, radius, gap, width)
+        val top = labelSideY(side, y, radius, gap, height)
+        if (!labelInView(left, top, width, height, areaWidth, areaHeight, margin)) continue
+        // Not over the logo of the map in the lower left corner.
+        if (left < cornerWidth && top + height > areaHeight - cornerHeight) continue
+        return side
     }
     return 0
 }
+
+/**
+ * Whether any of the mark at [x], [y] of [radius] lies on a map [areaWidth] × [areaHeight]: only
+ * then its name is held inside the map (see keepInView). A mark off the map has no name on it.
+ */
+fun markInView(x: Float, y: Float, radius: Float, areaWidth: Float, areaHeight: Float): Boolean =
+    x + radius >= 0f && y + radius >= 0f && x - radius <= areaWidth && y - radius <= areaHeight
 
 /** rv137: [start] of something [size] long moved so it lies within 0..[area], [margin] inside; at the margin where it is longer. */
 fun keepInView(start: Float, size: Float, area: Float, margin: Float): Float {

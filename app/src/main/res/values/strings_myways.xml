@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- My routes: the folded list of planned trips, and the map opened large on the page itself. -->
+<resources>
+    <plurals name="myways_more_planned">
+        <item quantity="one">%d more planned</item>
+        <item quantity="other">%d more planned</item>
+    </plurals>
+    <string name="myways_planned_less">Show less</string>
+    <string name="myways_map_close">Close map</string>
+    <string name="myways_map_big">Open on the Map tab</string>
+    <string name="myways_planned_expanded">Expanded</string>
+    <string name="myways_planned_collapsed">Collapsed</string>
+</resources>

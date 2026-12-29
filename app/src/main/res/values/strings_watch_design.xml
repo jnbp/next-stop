@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="watch_classic_design_title">Classic watch design</string>
+    <string name="watch_classic_design_text">The watch app and its tiles look as they did before. Off: the new design with big shapes in the colours of the lines.</string>
+</resources>

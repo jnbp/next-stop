@@ -3,8 +3,8 @@
     <!-- rv88plan: the next planned trip of the phone on the start page. -->
     <string name="rv88w_planned_to">Planned: %1$s</string>
     <string name="rv88w_now">leave now</string>
-    <string name="rv88w_in_min">leave in %1$d min</string>
-    <string name="rv88w_in_hm">leave in %1$d h %2$d min</string>
+    <string name="rv88w_in_min">leave in %1$d′</string>
+    <string name="rv88w_in_hm">leave in %1$d h %2$d′</string>
     <string name="rv88w_in_h">leave in %1$d h</string>
     <string name="rv88w_at">leave at %1$s</string>
     <string name="rv88w_tomorrow">leave tomorrow at %1$s</string>

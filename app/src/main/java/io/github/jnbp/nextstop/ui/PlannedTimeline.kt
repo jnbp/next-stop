@@ -32,10 +32,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.jnbp.nextstop.data.plannedFold
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.PlannedDayWords
 import io.github.jnbp.nextstop.data.PlannedTrip
@@ -100,7 +108,9 @@ internal fun PlannedStackHint(more: Int, modifier: Modifier = Modifier) {
 @Composable
 internal fun PlannedTimeline(trips: List<PlannedTrip>, now: OffsetDateTime, modifier: Modifier = Modifier) {
     val zone = ZoneId.systemDefault()
-    val days = remember(trips, now) { plannedDays(trips, now, zone) }
+    // Many trips fold to the soonest two and a row "N weitere geplant"; open for this session.
+    val fold = plannedFold(trips, PlannedFoldState.open)
+    val days = remember(fold.shown, now) { plannedDays(fold.shown, now, zone) }
     val pattern = stringResource(R.string.rv153_day_pattern)
     val formatter = remember(pattern) { DateTimeFormatter.ofPattern(pattern, Locale.getDefault()) }
     val words = PlannedDayWords(
@@ -138,7 +148,52 @@ internal fun PlannedTimeline(trips: List<PlannedTrip>, now: OffsetDateTime, modi
                     }
                 }
             }
+            if (fold.foldable) {
+                PlannedFoldRow(hidden = fold.hidden, open = PlannedFoldState.open) { PlannedFoldState.open = !PlannedFoldState.open }
+            }
         }
+    }
+}
+
+/** Whether the long list of planned trips on "My routes" is open; kept for the session (the process). */
+internal object PlannedFoldState {
+    var open by mutableStateOf(false)
+}
+
+/**
+ * The row under the folded planned trips: "N weitere geplant" with a chevron down, or "Weniger
+ * anzeigen" with it up once open. Quiet: muted ink on the card colour, as the rows above.
+ */
+@Composable
+private fun PlannedFoldRow(hidden: Int, open: Boolean, onToggle: () -> Unit) {
+    val text = if (open) stringResource(R.string.myways_planned_less) else pluralStringResource(R.plurals.myways_more_planned, hidden, hidden)
+    val state = stringResource(if (open) R.string.myways_planned_expanded else R.string.myways_planned_collapsed)
+    val ink = AppColors.Muted
+    Row(
+        modifier = Modifier
+            .testTag(UiTags.PLANNED_FOLD)
+            .padding(start = 30.dp, top = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(AppColors.Card)
+            .semantics { stateDescription = state }
+            .clickable(role = Role.Button, onClick = onToggle)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text = text, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box(
+            modifier = Modifier
+                .size(width = 12.dp, height = 8.dp)
+                .graphicsLayer { rotationZ = if (open) 180f else 0f }
+                .drawBehind {
+                    val stroke = 1.8.dp.toPx()
+                    drawLine(ink, Offset(0f, 0f), Offset(size.width / 2f, size.height), stroke, cap = StrokeCap.Round)
+                    drawLine(ink, Offset(size.width / 2f, size.height), Offset(size.width, 0f), stroke, cap = StrokeCap.Round)
+                },
+        )
     }
 }
 

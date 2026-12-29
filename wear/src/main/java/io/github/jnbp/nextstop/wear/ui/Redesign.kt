@@ -266,6 +266,10 @@ fun DepartureCapsule(
     onToggle: (() -> Unit)? = null,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    if (Look.expressive) {
+        ExpressiveDepartureCapsule(departure, now, details, ambient, modifier, expanded, onToggle, actions)
+        return
+    }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val sev = remember(departure.line, departure.product) { sevLineOf(departure.line, departure.product) }
     val plain = departure.cancelled || sev != null

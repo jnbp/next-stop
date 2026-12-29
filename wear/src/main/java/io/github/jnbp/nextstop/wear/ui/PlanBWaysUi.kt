@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -35,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
@@ -128,7 +130,9 @@ internal fun PlanBWaysRow(ways: PlanBWays, fold: PlanBFold, active: Boolean, onT
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
                 ways.own?.let { OwnCard(it) }
-                ways.ways.forEach { way -> WayCard(way, onClick = { onWay(way) }) }
+                // The best way by the same measure as the head's "ab +6′"; the order stays the phone's.
+                val best = ways.ways.firstOrNull { it.deltaMinutes == planBBest(ways.ways) }
+                ways.ways.forEach { way -> WayCard(way, best = way === best, onClick = { onWay(way) }) }
             }
         }
     }
@@ -239,11 +243,15 @@ private fun OwnCard(own: PlanBOwn) {
 
 /** One way as a small card: its line, "21:03 → an 21:22" and "+6′ · 2′ zu Fuß"; a tap opens its page. */
 @Composable
-private fun WayCard(way: PlanBWay, onClick: () -> Unit) {
+private fun WayCard(way: PlanBWay, best: Boolean, onClick: () -> Unit) {
     val times = stringResource(R.string.rv144_times, clock(way.departure), clock(way.arrival))
     val pieces = planBPieces(way)
     val wordings = planBSublineWordings(pieces).map { annotated(it) }
     val spoken = waySpoken(way, times, pieces)
+    if (Look.expressive) {
+        ExpressiveWayCard(way, best, times, wordings, spoken, onClick)
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -317,6 +325,7 @@ private const val PAGE_MILLIS = 250
 @Composable
 internal fun PlanBWayOverlay(way: PlanBWay?, onTake: (PlanBWay) -> Unit, onBack: () -> Unit) {
     val animate = rememberWatchAnimationsOn()
+    val close = androidx.compose.runtime.rememberUpdatedState(onBack)
     var last by remember { androidx.compose.runtime.mutableStateOf(way) }
     if (way != null) last = way
     val shown = remember { MutableTransitionState(way != null) }
@@ -334,6 +343,9 @@ internal fun PlanBWayOverlay(way: PlanBWay?, onTake: (PlanBWay) -> Unit, onBack:
         } else {
             ExitTransition.None
         },
+        // Swiping to the right closes it: the pages of the trip under it would take the swipe, and
+        // the smallest watch has no room for "Zurück".
+        modifier = if (way == null) Modifier else Modifier.swipeToClose { close.value() },
         label = "planBWayPage",
     ) {
         last?.let { shownWay -> PlanBWayPage(shownWay, onTake = { onTake(shownWay) }, onBack = onBack) }
@@ -347,6 +359,10 @@ internal fun PlanBWayOverlay(way: PlanBWay?, onTake: (PlanBWay) -> Unit, onBack:
  */
 @Composable
 internal fun PlanBWayPage(way: PlanBWay, onTake: () -> Unit, onBack: () -> Unit) {
+    if (Look.expressive) {
+        ExpressiveWayPage(way, onTake, onBack)
+        return
+    }
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     val platform = platformText(way.platform, way.line, way.product)
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).testTag(WatchUiTags.TRIP_PLAN_B_DETAIL)) {
@@ -417,3 +433,17 @@ internal fun PlanBWayPage(way: PlanBWay, onTake: () -> Unit, onBack: () -> Unit)
         }
     }
 }
+
+/** Calls [onClose] once a drag to the right is let go after a quarter of the width; every sideways drag ends here. Keeps the first [onClose]: the page composes anew each second, a drag goes on. */
+private fun Modifier.swipeToClose(onClose: () -> Unit): Modifier = pointerInput(Unit) {
+    var dragged = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { dragged = 0f },
+        onDragEnd = { if (dragged > size.width * CLOSE_SHARE) onClose() },
+    ) { change, amount ->
+        change.consume()
+        dragged += amount
+    }
+}
+
+private const val CLOSE_SHARE = 0.25f

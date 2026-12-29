@@ -500,6 +500,7 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
             plannedTime = item.timeOrNull("plannedWhen"),
             delaySeconds = if (item.isNull("delay")) null else item.getInt("delay"),
             platform = item.stringOrNull("platform"),
+            plannedPlatform = item.stringOrNull("plannedPlatform"),
             cancelled = item.optBoolean("cancelled", false),
             tripId = item.stringOrNull("tripId"),
             destination = item.optJSONObject("destination")?.let { parseStop(it) },
@@ -650,6 +651,10 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
                     delaySeconds = item.intOrNull("departureDelay") ?: item.intOrNull("arrivalDelay"),
                     plannedArrival = item.timeOrNull("plannedArrival"),
                     plannedDeparture = item.timeOrNull("plannedDeparture"),
+                    arrivalPlatform = item.stringOrNull("arrivalPlatform"),
+                    departurePlatform = item.stringOrNull("departurePlatform"),
+                    plannedArrivalPlatform = item.stringOrNull("plannedArrivalPlatform"),
+                    plannedDeparturePlatform = item.stringOrNull("plannedDeparturePlatform"),
                 )
             }
         }
@@ -722,10 +727,11 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
             connection.connectTimeout = SourcePolicy.CONNECT_MILLIS
             connection.readTimeout = SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             if (code !in 200..299) throw HttpStatusException(code)
-            return JsonReader(InputStreamReader(connection.inputStream, Charsets.UTF_8).buffered(1 shl 14)).use { reader ->
+            return JsonReader(InputStreamReader(connection.countedInput(NetKind.Vehicles), Charsets.UTF_8).buffered(1 shl 14)).use { reader ->
                 readPrunedObject(reader, RADAR_SKIPPED)
             }
         } finally {
@@ -752,11 +758,12 @@ abstract class HafasRestSource(baseUrl: String) : TransitSource {
             connection.connectTimeout = SourcePolicy.CONNECT_MILLIS
             connection.readTimeout = if (path.startsWith("/journeys")) SourcePolicy.JOURNEY_READ_MILLIS else SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             logHttpAnswer("hafas", path, code, started)
             if (code !in 200..299) throw HttpStatusException(code)
-            return connection.inputStream.bufferedReader().use { it.readText() }
+            return connection.countedInput(NetKind.Hafas).bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
         }

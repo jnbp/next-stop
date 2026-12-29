@@ -92,6 +92,32 @@ fun journeysCarryRealtime(journeys: List<Journey>): Boolean =
     journeys.any { journey -> journey.legs.any { !it.walking && (it.realtime || it.cancelled) } }
 
 /**
+ * Whether the followed [journey] shows live times where it matters at [now]: on the ride at hand
+ * (the one on board, else the next one), not on any ride of it. A fresh answer that knows only the
+ * timetable of that train is no "Live", even where the S-Bahn before it is live. A time kept from
+ * an earlier answer ([recent] false) is none either. After the last ride as [journeysCarryRealtime].
+ */
+fun rideAtHandLive(journey: Journey, now: java.time.OffsetDateTime, recent: (Leg) -> Boolean = ::liveIsRecent): Boolean {
+    val ride = journey.legs.firstOrNull { !it.walking && it.arrival.isAfter(now) } ?: return journeysCarryRealtime(listOf(journey))
+    return ride.cancelled || (ride.realtime && recent(ride))
+}
+
+/** False for a ride whose stand-in live times (see KnownTrains) are older than the live answers kept (see RideKindFixes.live). */
+internal fun liveIsRecent(ride: Leg, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    val tripId = ride.tripId ?: return true
+    if (ride.liveSource != null || RideKindFixes.live(tripId, nowMillis) != null) return true
+    return KnownTrains.of(ride, nowMillis)?.let { !it.old || !it.explains(ride) } ?: (!ride.hafasLive && !KnownTrains.outlived(ride, nowMillis))
+}
+
+/**
+ * Whether the live times shown of [ride] are ones from a while ago: it has not left at [now], and
+ * nothing newer came since (see [liveIsRecent]). They are still the best known, but no news: shown
+ * as "~14:40" in grey instead of red or green (see shownTime).
+ */
+fun liveIsOld(ride: Leg?, now: java.time.OffsetDateTime = java.time.OffsetDateTime.now(), recent: (Leg) -> Boolean = ::liveIsRecent): Boolean =
+    ride != null && !ride.walking && ride.realtime && !ride.cancelled && ride.departure.isAfter(now) && !recent(ride)
+
+/**
  * rv131: whether a board carries live data: a row with a live time (a delay, also "+0") or
  * cancelled; null for an empty board, which tells nothing (see LiveFreshness.markBoard).
  */

@@ -181,6 +181,11 @@ class CompanionRowsTest {
         assertTrue(rideHintShown(JourneyRidePhase.Riding))
         assertTrue(rideHintShown(JourneyRidePhase.Later))
         assertFalse(rideHintShown(JourneyRidePhase.Done))
+        // Where to board is over on board; the chips of the ride stay.
+        assertTrue(boardingSpotShown(JourneyRidePhase.Next))
+        assertTrue(boardingSpotShown(JourneyRidePhase.Later))
+        assertFalse(boardingSpotShown(JourneyRidePhase.Riding))
+        assertFalse(boardingSpotShown(JourneyRidePhase.Done))
     }
 
     @Test

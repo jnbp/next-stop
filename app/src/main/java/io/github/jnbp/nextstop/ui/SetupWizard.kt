@@ -2034,6 +2034,11 @@ private fun WatchPage(status: WatchStatus?) {
                     SetupWatchKind.Ready -> {
                         WatchStatusRow(status)
                         WatchOpenCompanionSwitch()
+                        // rv187 as in Settings › Watch: the listing on the watch, to update or install again.
+                        // Without the app on the watch the status row above offers the install already.
+                        if (io.github.jnbp.nextstop.wear.watchPlayOffered(io.github.jnbp.nextstop.update.StoreBuild.NAME)) {
+                            WatchPlayRow(status, shape = RoundedCornerShape(20.dp))
+                        }
                     }
                 }
             }

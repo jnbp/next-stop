@@ -22,8 +22,8 @@ import io.github.jnbp.nextstop.ui.theme.storedPalette
 
 /*
  * The quiet notification of the station pack downloads (docs/regions.md, "The notification"):
- * "Stationsdaten für Berlin werden geladen" with a bar, then "... geladen" or "... nicht
- * geladen". Its own channel "Stationsdaten" (low importance: no sound, no vibration, no pop-up).
+ * "Stationsdaten für Berlin werden geladen" with a bar, then "... geladen"; never a
+ * failure (it is tried again quietly). Its own channel "Stationsdaten" (low importance: no sound, no vibration, no pop-up).
  * Without the permission to post notifications nothing is shown; the downloads are the same.
  * What it shows when is the pure rule nextPackNotice (data/PackNotice.kt); RegionPacks tells it
  * every change of the download manager. The user-initiated transfer job (PackTransferJob) shows
@@ -104,11 +104,6 @@ object PackNotifier {
                 .setContentText(context.getString(R.string.rv70_pack_done_text))
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-            is PackNotice.Failed -> builder
-                .setContentTitle(context.getString(R.string.rv70_pack_failed, name(notice.id)))
-                .setContentText(context.getString(R.string.rv70_pack_failed_text))
-                .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_ERROR)
         }
         return builder.build()
     }

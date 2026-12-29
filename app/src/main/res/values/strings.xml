@@ -22,6 +22,8 @@
     <string name="location_off">Location is switched off on this device, showing Alexanderplatz.</string>
     <string name="platform">Platform %1$s</string>
     <string name="platform_bay">Bay %1$s</string>
+    <string name="platform_and_track">Platform %1$s, track %2$s</string>
+    <string name="platform_track_of">%2$s, track %1$s</string>
     <string name="direction">towards %1$s</string>
     <!-- A destination after an arrow where room is short; read out as "direction" (towards …). -->
     <string name="direction_arrow">→ %1$s</string>
@@ -782,6 +784,7 @@
     <string name="walk_sum_stairs_up">Stairs up</string>
     <string name="walk_sum_stairs_down">Stairs down</string>
     <string name="walk_sum_stairs">Stairs</string>
+    <string name="walk_sum_platform_across">same platform, across</string>
     <string name="walk_sum_lift_up">Lift up</string>
     <string name="walk_sum_lift_down">Lift down</string>
     <string name="walk_sum_times">%1$d× %2$s</string>
@@ -944,6 +947,8 @@
     <string name="wake_title">Wake up – get off soon</string>
     <string name="wake_text">Get off at %1$s at %2$s</string>
     <string name="wake_confirm">I\'m awake</string>
+    <!-- The wake-up alarm: quiet for two minutes, then again. -->
+    <string name="wake_snooze">Snooze</string>
     <string name="platform_changed_title">Platform change: now %1$s</string>
     <string name="platform_changed_dep">%1$s now leaves %2$s from platform %3$s (instead of %4$s)</string>
     <string name="platform_changed_arr">%1$s now arrives at %2$s on platform %3$s (instead of %4$s)</string>

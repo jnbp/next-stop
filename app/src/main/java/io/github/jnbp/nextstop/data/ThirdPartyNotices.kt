@@ -94,7 +94,7 @@ val THIRD_PARTY_LIBRARIES: List<ThirdPartyNotice> = listOf(
         maintainer = "Square",
         license = APACHE,
         url = "https://square.github.io/okhttp/",
-        aliases = listOf("okhttp-bom"),
+        aliases = listOf("okhttp-bom", "okhttp"),
     ),
     ThirdPartyNotice(
         name = "Okio",

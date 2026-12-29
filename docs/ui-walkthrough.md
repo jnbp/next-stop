@@ -568,6 +568,11 @@ seen by it (the screenshot shows that).
 
 ### What it does (standalone, the default)
 
+**Both looks of the app** (`ui/Look.kt`, setting "Watch design"): `./gradlew :wear:uiWalkthrough
+-Pnextstop.wear.looks=on` photographs every page twice on the same made-up data, as
+`NN-new-label.png` and `NN-classic-label.png`, in German, with a board, the connections (both need
+the network) and the wake-up alarm besides. About eight minutes.
+
 No phone is needed: what the phone would send is made up (`wear/src/walkFixtures/.../WatchScenarios.kt`:
 two favourites, one saved place, a planned trip, and one connection through Berlin with a change,
 S5 Alexanderplatz → Ostkreuz, S9 → Adlershof, public stations only) and fed to the watch through

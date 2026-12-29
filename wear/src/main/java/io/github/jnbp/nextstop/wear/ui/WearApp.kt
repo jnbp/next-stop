@@ -205,6 +205,12 @@ fun WearApp() {
                         onSettings = { navController.navigate(Routes.SETTINGS) },
                         onPosition = { stop, departure -> openSpot(stop, departure) },
                         onCourse = { stop, departure -> openCourse(stop, departure) },
+                        // The way to a place (home), also where that place is a stop.
+                        onWayTo = { place ->
+                            Selection.origin = null
+                            Selection.destination = place
+                            navController.navigate(Routes.RESULTS)
+                        },
                         onPlace = { place ->
                             if (place.kind == PlaceKind.Stop && !place.id.contains(':')) {
                                 openDepartures(place, favorite = true)
@@ -417,6 +423,8 @@ fun SettingsScreen(onTileTarget: () -> Unit, onAccent: () -> Unit = {}, onHomeTi
         // r37wear: no auto-centring above an edge button (Wear M3): the last item ends right above it, no gap.
         ScalingLazyColumn(autoCentering = null, state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
             item { ListHeader { Text(stringResource(R.string.settings)) } }
+            // The look of the app first: the new one, or the classic one as it was up to 0.4 (see Look.kt).
+            item { LookChoice(onChoose = { classic -> WatchStore.chooseClassicDesign(context, classic) }) }
             item {
                 // Follows the choice, which changes on the page opened from here.
                 val chosenTarget by WatchStore.tileTargetChoice.collectAsState()
@@ -693,6 +701,10 @@ fun TripCard(trip: TripSnapshot, onClick: () -> Unit) {
         }
     }
     val now = if (tick >= 0) System.currentTimeMillis() else 0L
+    if (Look.expressive) {
+        ExpressiveTripCard(trip, now, onClick)
+        return
+    }
     val times = remember(trip.stops) { trip.stops.map { it.time } }
     val ride = if (trip.kind == StepKind.GetOff) rideProgress(times, now) else null
     val riding = trip.line != null && (trip.kind == StepKind.Board || trip.kind == StepKind.GetOff)

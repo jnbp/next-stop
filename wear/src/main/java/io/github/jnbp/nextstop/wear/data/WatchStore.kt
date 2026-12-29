@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import io.github.jnbp.nextstop.wear.complication.ComplicationKind
 import io.github.jnbp.nextstop.wear.complication.Complications
+import io.github.jnbp.nextstop.wear.tile.TileUpdates
 import org.json.JSONObject
 
 /** Whether the watch reaches a phone with Next Stop on it. */
@@ -112,6 +113,9 @@ object WatchStore {
     /** Whether a new map picture fades in over the one before (rv191, see MapFade.kt); on by default. */
     val mapFade = MutableStateFlow(MAP_FADE_DEFAULT)
 
+    /** Whether the watch app and its tiles keep the classic look (see ui/Look.kt); off by default. */
+    val classicDesign = MutableStateFlow(false)
+
     /**
      * rv196: whether notices about lifts and step-free access show on the watch, as the phone
      * decides for it (WatchSettingKeys.PHONE_LIFT_NOTICES: only for step-free travel); off until a
@@ -170,6 +174,7 @@ object WatchStore {
         mapBrighten.value = settingFlag(settings, WatchSettingKeys.MAP_BRIGHTEN, default = false)
         phoneOffNote.value = settingFlag(settings, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
         mapFade.value = settingFlag(settings, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
+        classicDesign.value = settingFlag(settings, WatchSettingKeys.CLASSIC_DESIGN, default = false)
         liftNotices.value = liftNoticesShown(settings, liftNoticesForced)
         applyAccent(settings)
         lastPhoneTrip.value = PhoneTripSeen(prefs.getLong(KEY_PHONE_TRIP_AT, 0L), prefs.getBoolean(KEY_PHONE_TRIP_RUNNING, false))
@@ -254,6 +259,14 @@ object WatchStore {
         changeSetting(context, WatchSettingKeys.MAP_FADE, value.toString())
     }
 
+    /** Switches between the classic and the expressive look of the app and its tiles; the phone gets the change too. */
+    fun chooseClassicDesign(context: Context, value: Boolean) {
+        val changed = classicDesign.value != value
+        classicDesign.value = value
+        changeSetting(context, WatchSettingKeys.CLASSIC_DESIGN, value.toString())
+        if (changed) TileUpdates.onDesignChanged(context.applicationContext)
+    }
+
     /** Chooses where the accent comes from (r30wear); the phone gets the change too. */
     fun chooseAccent(context: Context, value: AccentChoice) {
         changeSetting(context, WatchSettingKeys.ACCENT, value.name)
@@ -329,6 +342,11 @@ object WatchStore {
         mapBrighten.value = settingFlag(merged, WatchSettingKeys.MAP_BRIGHTEN, default = false)
         phoneOffNote.value = settingFlag(merged, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
         mapFade.value = settingFlag(merged, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
+        val classic = settingFlag(merged, WatchSettingKeys.CLASSIC_DESIGN, default = false)
+        if (classic != classicDesign.value) {
+            classicDesign.value = classic
+            TileUpdates.onDesignChanged(context.applicationContext)
+        }
         liftNotices.value = liftNoticesShown(merged, liftNoticesForced)
         applyAccent(merged)
         val icons = settingFlag(merged, WatchSettingKeys.STATE_ICONS, default = STATE_ICONS_DEFAULT)
@@ -557,6 +575,9 @@ object WatchStore {
         prefs(context).edit().putString(KEY_HOME_TILE_TARGET, placeJson(place).toString()).apply()
         homeTileTargetChoice.value = place
     }
+
+    /** The place marked as home on the phone; null without one. */
+    fun homePlace(places: SyncedPlaces): Place? = homeTileTarget(null, places)
 
     private fun storedPlace(context: Context, key: String): Place? =
         prefs(context).getString(key, null)

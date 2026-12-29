@@ -406,11 +406,11 @@ internal fun CompanionHero(
         // In words, not an arrow (#154): where the connection leaves and the minutes to change;
         // "zu spät" where it cannot be made, as the change card says (one verdict, rv75).
         val minutes = io.github.jnbp.nextstop.data.changeMinutesShown(it.time)
-        stringResource(
-            R.string.r6c_next_change,
-            where,
-            if (minutes != null) stringResource(R.string.companion_minutes, minutes) else stringResource(R.string.companion_reach_late),
-        )
+        if (minutes != null) {
+            stringResource(R.string.r6c_next_change, where, stringResource(R.string.companion_minutes, minutes))
+        } else {
+            stringResource(R.string.r6c_next_change_late, where)
+        }
     }
     // Getting off a long ride: its clock time is in the lime counter itself now (#148).
     val longRide: String? = null

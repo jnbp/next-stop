@@ -24,6 +24,7 @@ import io.github.jnbp.nextstop.data.Stop
 import io.github.jnbp.nextstop.data.WalkDetails
 import io.github.jnbp.nextstop.data.WalkSegmentKind
 import io.github.jnbp.nextstop.data.WalkTargetKind
+import io.github.jnbp.nextstop.data.otherEdge
 import io.github.jnbp.nextstop.data.walkDetails
 import io.github.jnbp.nextstop.ui.theme.AppColors
 
@@ -132,6 +133,24 @@ private fun near(a: Pair<Double, Double>, b: Pair<Double, Double>): Boolean {
     val north = (b.first - a.first) * 111_320.0
     val east = (b.second - a.second) * 111_320.0 * Math.cos(Math.toRadians(a.first))
     return north * north + east * east <= 15.0 * 15.0
+}
+
+/**
+ * The summary of the walk [shape] (see [walkSummaryText]); for a change on one platform only
+ * that: "gleicher Bahnsteig, gegenüber", or without known tracks "Gleicher Bahnsteig".
+ */
+fun walkShapeSummary(
+    context: Context,
+    shape: WalkShape,
+    minutes: Long?,
+    brokenLifts: List<Pair<Double, Double>>,
+    wayParts: List<Pair<Double, WalkSegmentKind>> = shape.wayParts,
+): String? {
+    if (shape.way.onePlatform) {
+        val across = shape.way.change?.let { otherEdge(it.first, it.second) } == true
+        return context.getString(if (across) R.string.walk_sum_platform_across else R.string.carriage_same_platform)
+    }
+    return walkSummaryText(context, shape.details, shape.summaryPos, minutes, brokenLifts, targetName = shape.targetName, wayParts = wayParts)
 }
 
 /**

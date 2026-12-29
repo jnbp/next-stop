@@ -67,8 +67,14 @@ private fun compactName(line: String): String = line.filter { !it.isWhitespace()
  * see composeLineName), so HAFAS may give it its kind. Null for any other line.
  */
 internal fun kindCheckNumber(line: String?): String? =
-    longDistanceNumber(line) ?: line?.trim()?.takeIf { it.length in 2..6 && it.all { char -> char.isDigit() } }
+    longDistanceNumber(line) ?: polishTrainNumber(line) ?: line?.trim()?.takeIf { it.length in 2..6 && it.all { char -> char.isDigit() } }
         ?.trimStart('0')?.ifEmpty { null }
+
+// The kinds of Polish long-distance trains, which run through to Berlin and Frankfurt (Oder);
+// HAFAS has the same number, as a rule under "EC".
+private val POLISH_TRAIN = Regex("^(?:EIC|EIP|TLK) ?0*([1-9][0-9]*)$", RegexOption.IGNORE_CASE)
+
+private fun polishTrainNumber(line: String?): String? = line?.trim()?.let { POLISH_TRAIN.matchEntire(it) }?.groupValues?.get(1)
 
 /*
  * rv108: no category jump while HAFAS is asked. A long-distance train of Transitous whose run is
@@ -126,7 +132,7 @@ fun matchingRun(ours: String?, planned: OffsetDateTime?, theirs: List<Departure>
     val number = kindCheckNumber(ours) ?: return null
     val at = planned?.toEpochSecond() ?: return null
     return theirs.asSequence()
-        .filter { !it.additional && longDistanceNumber(it.line) == number }
+        .filter { !it.additional && kindCheckNumber(it.line) == number }
         .mapNotNull { run -> (run.plannedTime ?: run.time)?.toEpochSecond()?.let { run to kotlin.math.abs(it - at) } }
         .filter { it.second <= KIND_MATCH_MINUTES * 60 }
         .minByOrNull { it.second }?.first
@@ -340,7 +346,10 @@ object RideKindFixes {
     /** Takes in what HAFAS knows live of the ride [tripId] (joined with what was known, see mergedLive). */
     fun putLive(tripId: String, live: RunLive) {
         if (lives.size >= MAX_ENTRIES) dropOlderHalf(lives) { it.atMillis }
-        lives.compute(tripId) { _, old -> mergedLive(old, live) }
+        lives.compute(tripId) { _, old ->
+            // A board kept for a while may come in after a newer course.
+            if (old != null && old.atMillis > live.atMillis) mergedLive(live, old) else mergedLive(old, live)
+        }
         if (live.stops.isNotEmpty()) counter.update { it + 1 }
     }
 
@@ -348,11 +357,11 @@ object RideKindFixes {
     fun live(tripId: String, nowMillis: Long = System.currentTimeMillis()): RunLive? =
         lives[tripId]?.takeIf { nowMillis - it.atMillis < LIVE_KEEP_MILLIS && it.stops.isNotEmpty() }
 
-    /** True when the course of the ride [tripId] may be asked for at HAFAS again: it is linked, and nothing newer is known or asked for. */
-    fun liveDue(tripId: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+    /** True when the course of the ride [tripId] may be asked for at HAFAS again: it is linked, and nothing newer than [everyMillis] is known or asked for. */
+    fun liveDue(tripId: String, nowMillis: Long = System.currentTimeMillis(), everyMillis: Long = LIVE_REFRESH_MILLIS): Boolean {
         if (linkOf(tripId, nowMillis) == null || tripId in livePending) return false
         val known = lives[tripId] ?: return true
-        return !known.wholeRun || nowMillis - known.atMillis >= LIVE_REFRESH_MILLIS
+        return (!known.wholeRun && everyMillis <= LIVE_REFRESH_MILLIS) || nowMillis - known.atMillis >= everyMillis
     }
 
     fun claimLive(tripId: String): Boolean = livePending.add(tripId)

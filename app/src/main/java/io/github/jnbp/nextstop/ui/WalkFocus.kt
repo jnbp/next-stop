@@ -180,15 +180,7 @@ private fun WalkFocusText(focus: WalkFocus, following: Boolean, hasPosition: Boo
         val context = LocalContext.current
         val broken = rememberBrokenLifts(shape.details)
         val summary = remember(shape, broken, minutes) {
-            walkSummaryText(
-                context,
-                shape.details,
-                shape.summaryPos,
-                minutes.takeIf { !walk.cycling },
-                broken,
-                targetName = shape.targetName,
-                wayParts = shape.wayParts,
-            )
+            walkShapeSummary(context, shape, minutes.takeIf { !walk.cycling }, broken, wayParts = shape.wayParts)
         }
         // Never cut here: as many lines as it takes.
         WalkSummaryLine(summary, modifier = Modifier.padding(top = 2.dp), maxLines = Int.MAX_VALUE)

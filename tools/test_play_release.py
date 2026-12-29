@@ -208,8 +208,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("track: ${{ steps.wear.outputs.track }}", self.text)
         self.assertNotIn("wear:${{", self.text)
 
-    def test_drafts_go_to_the_internal_test_unless_the_variable_says_otherwise(self):
-        self.assertIn("PLAY_TRACK: ${{ vars.PLAY_TRACK || 'internal' }}", self.text)
+    def test_drafts_go_to_the_closed_test_unless_the_variable_says_otherwise(self):
+        self.assertIn("PLAY_TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}", self.text)
         self.assertNotIn("|| 'production'", self.text)
 
     def test_the_keystores_are_removed_also_after_a_failure(self):

@@ -108,11 +108,14 @@ object Protocol {
 
     /**
      * The wake-up alarm of the phone (see WakeRing): `{"ringing": true, "key", "stop",
-     * "arrival", "ring", "line"?}` while it rings (a new "ring" every minute), `{"ringing": false}`
+     * "arrival", "ring", "line"?, "snoozeBy"?}` while it rings (a new "ring" every minute), `{"ringing": false}`
      * once it stops. "Ich bin wach" on the watch sends [MSG_WAKE_OK]; the phone stops on both.
      */
     const val PATH_WAKE = "/nextstop/wake"
     const val MSG_WAKE_OK = "/nextstop/wake-ok"
+
+    /** "Schlummern" on the watch: the phone falls quiet on both and rings again later; offered until "snoozeBy" (epoch ms) of [PATH_WAKE]. */
+    const val MSG_WAKE_SNOOZE = "/nextstop/wake-snooze"
 
     /** The keys of an answer at [PATH_MAP_IMAGE]: the key of its request and the picture. */
     const val KEY_MAP_KEY = "key"

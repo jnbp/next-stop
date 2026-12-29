@@ -86,6 +86,7 @@ class TripResumeReceiver : BroadcastReceiver() {
         }
         // rv96: "Wo bin ich?" as the traveller left it, before the trip shows again.
         TripProgressPin.restore(TripMark.pin(context, trip))
+        clearTripFreshnessFor(trip)
         TripState.journey.value = trip
         val started = startTripService(context)
         DiagLog.i("TripResume") { "followed trip resumed after update, service started: $started" }

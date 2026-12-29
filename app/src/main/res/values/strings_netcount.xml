@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: what the app downloaded by kind of request (see NetCount). -->
+    <string name="net_count_title">Data used</string>
+    <string name="net_count_text">What the app downloaded in the last days, by kind of request. Stays on the phone; copied by a tap.</string>
+    <string name="net_count_none">Nothing counted yet</string>
+</resources>

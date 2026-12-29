@@ -45,6 +45,8 @@ playAppUpdate = "2.1.0"
 
 [libraries]
 public-transport-enabler = { group = "com.github.schildbach", name = "public-transport-enabler", version.ref = "publicTransportEnabler" }
+# The version comes from the BOM.
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp" }
 okhttp-bom = { group = "com.squareup.okhttp3", name = "okhttp-bom", version.ref = "okhttp" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

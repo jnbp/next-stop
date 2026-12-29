@@ -60,3 +60,52 @@ Not part of this step: connection search, chart, companion, watch, Play Store.
 - Widgets, live notification and further watch views are designed later, when the basics run.
 - Name check before any public release (other apps called "Nextstop"/"Next Stop" exist).
 - Consequences of GPL-3.0 when distributing.
+
+## Watch: the expressive and the classic look
+
+The watch app has two looks, switched at the top of its settings (and with the phone's watch
+settings, key `classicDesign`): the **expressive** one is the default, the **classic** one is the
+app as it was up to 0.4. Both show the same state; a page asks `Look.expressive` only for how to
+draw it. The classic composables stay where they were and hand over to their expressive twin at
+their top, so nothing of what is shown or tapped is decided twice.
+
+- `data/LineTones.kt` (tested): the tones of a line, all in its hue. `main` fills big shapes (the
+  colour itself, lightened where it is too dark for black), `onMain` the dark ink on it, `deep`
+  the ground of a card, `mid` a chip on it, `soft` light text. The badge of a line keeps the
+  exact colour of its operator; only on a ground in that very colour (the filled boarding page, the
+  best way of Plan B, the change taken) it turns dark with light text, or it would vanish.
+- Minutes always carry their sign (4′), in both looks; no "min" on the watch.
+- The countdown before a departure has no ring around the screen: it read as the progress of a ride
+  that has not begun. The ring belongs to the ride, with a piece per stretch.
+- The start page (expressive): icon and name, below them round buttons (`MainParts`): route, home,
+  map, favourites, then the stop nearby and its departures. Only the route is in full colour, so the
+  colours of the lines stand out. Home searches the way there; without a saved home the button is
+  the departures nearby. "Favourites" scrolls to them further down. A planned trip to leave for
+  within the hour stands above the buttons. While a trip runs, its card comes first.
+- "Where to?" (expressive, `ui/ExpressiveRoute.kt`): start and destination under each other, joined
+  by a dotted line; the destination is the search. Below home and work, then the recent places.
+  "Where from?" has the own position on top instead of the start.
+- The map of the surroundings opens without a position too: at home, work or another place of the
+  user, saying "No position", until a fix is there. Pages that only load stand still (`LoadingPage`).
+- A map moved by hand loads ahead (`data/MapAhead.kt`, `ui/MapAheadLayer.kt`): after the first small
+  picture larger ones, the next while the view still moves and led in its direction. Pictures fade
+  out at their edges into the ground of the map. What is in sight stays on top, down to its labels;
+  a new picture of the same zoom comes in under it and only adds what is beyond. Stops are
+  loaded while it moves too, and each sign springs up when it first comes into sight.
+- The user's own place on a map is a plain round dot in both looks.
+- `ui/Look.kt`: the wavy shapes with one big number (`CookieCount`: nine waves for stops and
+  minutes, four for a way on foot, six for a platform, twelve for "done"), the ring with a piece per
+  stretch between two stops (`drawStopRing`), chips and badges.
+- `ui/ExpressiveTrip.kt`, `ExpressiveLists.kt`, `ExpressiveDetails.kt`, `tile/TileExpressive.kt`:
+  the pages, cards, maps and tiles.
+- The colour of the line fills the screen in the last two minutes before a departure, lime at the
+  stop to get off. Lime also stands for the destination and the wake-up alarm.
+- Always-on: white outlines and text on black, nothing filled, nothing moving.
+- The edge buttons are Wear's own `EdgeButton` in both looks.
+
+### Delays from a while ago
+
+The delay of a late long-distance train is kept up to an hour after the last answer about it (see
+`KnownTrains`), as it is still the best known. After ten minutes without a newer answer it is no
+news any more: the results, the chart and the journey page show the time as "~14:40" in grey with a
+grey "+72", not in red (`liveIsOld`, `shownTime`). With the next live answer it is red or green again.

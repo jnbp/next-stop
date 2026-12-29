@@ -10,6 +10,7 @@ import io.github.jnbp.nextstop.data.journeyKey
 import io.github.jnbp.nextstop.data.missChangeKey
 import io.github.jnbp.nextstop.data.searchOrder
 import io.github.jnbp.nextstop.data.spliceJourney
+import io.github.jnbp.nextstop.data.withAltChanges
 import io.github.jnbp.nextstop.data.withSeatingInBounds
 
 /*
@@ -65,6 +66,15 @@ fun tightRequests(journeys: List<Journey>, asked: Set<String> = emptySet()): Lis
     return byKey.map { (key, value) -> TightRequest(key, value.first, value.second, value.third) }
 }
 
+/**
+ * The journeys of a search that tighter departures are asked for: those of the provider, not the
+ * app's own; one of the provider that is only offered as another change point of a journey the app
+ * made (see withTighterJourneys) is asked for like before.
+ */
+fun tightSources(journeys: List<Journey>): List<Journey> = journeys.flatMap { journey ->
+    if (journey.split == null) listOf(journey) else journey.altChanges.map { it.journey }.filter { it.split == null }
+}
+
 /** The first ride of [legs] from [from] on; null when there is none. */
 private fun firstRide(legs: List<Leg>, from: Int = 0): Leg? = legs.drop(from).firstOrNull { !it.walking }
 
@@ -94,12 +104,20 @@ fun tighterAlternatives(journey: Journey, keepLegs: Int, options: List<Journey>)
 
 /**
  * [journeys] with [added] put in among them in the order of a search (see [searchOrder]); a
- * journey already there (see [journeyKey]) is not added again.
+ * journey already there (see [journeyKey]) is not added again, nor one offered as another change
+ * point. The very same vehicles with another change stop are one journey (see withAltChanges): the
+ * one with the easier change stays and offers the other. A journey of [keep] (ids: the picked,
+ * the open and the followed one) stays the shown one of its twins.
  */
-fun withTighterJourneys(journeys: List<Journey>, added: List<Journey>): List<Journey> {
-    val known = journeys.map { journeyKey(it) }.toMutableSet()
+fun withTighterJourneys(journeys: List<Journey>, added: List<Journey>, keep: Set<String> = emptySet()): List<Journey> {
+    val known = HashSet<String>()
+    for (journey in journeys) {
+        known += journeyKey(journey)
+        for (alt in journey.altChanges) known += journeyKey(alt.journey)
+    }
     // Each with its joined rides inside their bounds (see withSeatingInBounds, #57).
     val fresh = added.filter { known.add(journeyKey(it)) }.map { withSeatingInBounds(it) }
     if (fresh.isEmpty()) return journeys
-    return (journeys + fresh).sortedWith(searchOrder)
+    val pinned = if (keep.isEmpty()) emptySet() else journeys.filter { it.id in keep }.mapTo(HashSet()) { journeyKey(it) }
+    return withAltChanges(journeys + fresh, pinned).sortedWith(searchOrder)
 }

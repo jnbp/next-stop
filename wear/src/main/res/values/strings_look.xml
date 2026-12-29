@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The two looks of the watch app (see ui/Look.kt). -->
+<resources>
+    <string name="look_setting">Watch design</string>
+    <string name="look_new">New</string>
+    <string name="look_classic">Classic</string>
+    <string name="look_stops">stops</string>
+    <string name="look_seconds">s</string>
+    <string name="look_get_off_now">Get off now</string>
+    <string name="look_change_now">Change now</string>
+    <string name="look_then">then</string>
+    <string name="look_get_off">Get off</string>
+    <string name="look_departs">Departs</string>
+    <string name="look_leave_in">Leave in</string>
+    <string name="look_leave_at">Leave at</string>
+    <string name="look_arrive">Arriving</string>
+    <string name="look_arrive_in">Arrive in</string>
+    <string name="look_arrive_at">Arrive at</string>
+    <string name="look_in">in</string>
+    <string name="look_from_here">From here</string>
+    <string name="look_to_here">To here</string>
+    <string name="look_from">From</string>
+    <string name="map_no_position">No position</string>
+</resources>

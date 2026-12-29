@@ -1,6 +1,7 @@
 package io.github.jnbp.nextstop.ui
 
 import android.widget.Toast
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,7 +68,7 @@ import io.github.jnbp.nextstop.ui.theme.ACCENT_PRESETS
  */
 
 // The rows of the group: the state of the watch, the hint, the Play Store row (Play build only), then the settings (for groupShape).
-private const val WATCH_GROUP_LAST = 13
+private const val WATCH_GROUP_LAST = 14
 
 // The watch map styles, in the order of the choice; the names are those the watch stores (MapStyleSetting).
 private val WATCH_MAP_STYLES = listOf("Auto", "Light", "Dark")
@@ -92,6 +93,7 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
     val timeTravel = settingFlag(settings, WatchSettingKeys.CROWN_TIME_TRAVEL, default = false)
     val phoneOffNote = settingFlag(settings, WatchSettingKeys.PHONE_OFF_NOTE, default = true)
     val mapFade = settingFlag(settings, WatchSettingKeys.MAP_FADE, default = MAP_FADE_DEFAULT)
+    val classicDesign = settingFlag(settings, WatchSettingKeys.CLASSIC_DESIGN, default = false)
     SettingsGroup(label = stringResource(R.string.watch_group)) {
         WatchStatusRow(status, shape = groupShape(0, WATCH_GROUP_LAST))
         // Changes made while the watch is away wait in the Data Layer and arrive once it connects.
@@ -198,11 +200,19 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
             checked = mapFade,
             onChange = { WatchSettings.set(context, WatchSettingKeys.MAP_FADE, it.toString()) },
         )
+        // The look of the watch app and its tiles as it was up to 0.4 (off: the expressive one).
+        SwitchRow(
+            shape = groupShape(13, WATCH_GROUP_LAST),
+            title = stringResource(R.string.watch_classic_design_title),
+            text = stringResource(R.string.watch_classic_design_text),
+            checked = classicDesign,
+            onChange = { WatchSettings.set(context, WatchSettingKeys.CLASSIC_DESIGN, it.toString()) },
+        )
         // The accent of the watch (r30wear): as this phone's scheme, the Next Stop blue, or an own colour.
         val accentChoice = settings[WatchSettingKeys.ACCENT]?.value?.takeIf { it in WATCH_ACCENT_CHOICES } ?: WATCH_ACCENT_CHOICES[0]
         val accentCustom = watchArgbOf(settings[WatchSettingKeys.ACCENT_CUSTOM]?.value)?.takeIf { it in ACCENT_PRESETS } ?: ACCENT_PRESETS.first()
         SettingsRow(
-            shape = groupShape(13, WATCH_GROUP_LAST),
+            shape = groupShape(14, WATCH_GROUP_LAST),
             title = stringResource(R.string.r30wear_accent_title),
             text = stringResource(R.string.r30wear_accent_text),
         ) {
@@ -231,13 +241,13 @@ internal fun WatchSettingsGroup(status: WatchStatus?) {
 /**
  * rv187: "Open in the Play Store on the watch", with or without Next Stop on the watch. A tap
  * opens the listing on the connected watch; without a watch, or if it could not be sent, a short
- * note says so.
+ * note says so. Also on the watch page of the setup (see WatchPage), in a card of its own.
  */
 @Composable
-private fun WatchPlayRow(status: WatchStatus?) {
+internal fun WatchPlayRow(status: WatchStatus?, shape: Shape = groupShape(1, WATCH_GROUP_LAST)) {
     val context = LocalContext.current
     SettingsRow(
-        shape = groupShape(1, WATCH_GROUP_LAST),
+        shape = shape,
         title = stringResource(R.string.rv187_watch_play_title),
         text = stringResource(R.string.rv187_watch_play_text),
     ) {

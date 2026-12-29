@@ -10,6 +10,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.asin
 import kotlin.math.cos
@@ -42,7 +43,9 @@ class TransitousSource(
 
     // Short-lived answers by request, so that repeated asks within seconds cost nothing; within
     // a budget of text, and forgotten once too old (see ResponseCache, #72).
-    private val cache = ResponseCache(CACHE_ENTRIES, CACHE_MAX_CHARS, CACHE_MAX_ENTRY_CHARS)
+    // One for all clients of the same server: the app in front, its trip service and the watch
+    // for a faster way each have their own client and asked for the same rides within seconds.
+    private val cache = sharedCache(this.baseUrl)
 
     // The way of a trip on the map by its id; it does not change, so it is fetched only once.
     // At most SHAPE_ENTRIES ways and SHAPE_MAX_POINTS points in all: the way of an ICE across
@@ -111,11 +114,15 @@ class TransitousSource(
         }
         val zoom = (ln(360.0 / width) / ln(2.0)).coerceIn(10.0, 18.0)
         val now = OffsetDateTime.now()
+        // The span asked for starts at a quarter of a minute, not at this very second: a district
+        // asks twice in a row (the trains first, then everything, see loadMapVehicles), which
+        // MOTIS cannot tell apart; the second one is then the same address and costs nothing.
+        val from = vehicleSpanStart(now)
         val query = "/api/v6/map/trips?zoom=${"%.1f".format(Locale.ROOT, zoom)}" +
             "&min=$south,$west&max=$north,$east" +
-            "&startTime=${encode(isoTime(now))}&endTime=${encode(isoTime(now.plusSeconds(60)))}" +
+            "&startTime=${encode(isoTime(from))}&endTime=${encode(isoTime(from.plusSeconds(VEHICLE_SPAN_SECONDS)))}" +
             "&precision=5&language=$language"
-        val list = JSONArray(get(query, CACHE_VEHICLES_MILLIS))
+        val list = JSONArray(vehicleAnswer(query))
         val found = LinkedHashMap<String, Vehicle>()
         for (index in 0 until list.length()) {
             if (found.size >= results) break
@@ -591,8 +598,17 @@ class TransitousSource(
     }
 
     /** One ride of a journey cut out of its whole trip: from the stop of boarding to the one of getting off. */
-    private fun refreshedRide(entry: JSONObject, tripId: String, polylines: Boolean): Leg? {
-        val trip = tripItinerary(tripId, detailed = polylines && shapeOf(tripId) == null)
+    private fun refreshedRide(
+        entry: JSONObject,
+        tripId: String,
+        polylines: Boolean,
+        keepMillis: Long = tripKeepMillis(entry.time("fs"), entry.time("ts"), OffsetDateTime.now()),
+    ): Leg? {
+        val trip = tripItinerary(
+            tripId,
+            detailed = polylines && shapeOf(tripId) == null,
+            keepMillis = keepMillis,
+        )
         val leg = trip.legs.firstOrNull { !isStreetMode(it.text("mode")) } ?: return null
         val places = tripPlaces(trip)
         val board = findStop(places, entry.text("fi"), entry.text("fn"), entry.time("fs"), departure = true, after = -1)
@@ -601,6 +617,10 @@ class TransitousSource(
             ?: return null
         val boardJson = places[board]
         val alightJson = places[alight]
+        // Over by plan but hours late and still under way: as fresh as any ride that is on.
+        if (keepMillis == RIDE_OVER_KEEP_MILLIS && alightJson.time("arrival")?.plusMinutes(RIDE_LATE_SLACK_MINUTES)?.isAfter(OffsetDateTime.now()) == true) {
+            return refreshedRide(entry, tripId, polylines, CACHE_TRIP_MILLIS)
+        }
         val plannedDeparture = boardJson.time("scheduledDeparture") ?: entry.time("fs")
         val plannedArrival = alightJson.time("scheduledArrival") ?: entry.time("ts")
         val fromPlace = placeStop(boardJson)
@@ -675,11 +695,11 @@ class TransitousSource(
         val realtime: Boolean get() = legs.any { it.optBoolean("realTime", false) }
     }
 
-    private fun tripItinerary(tripId: String, detailed: Boolean): TripAnswer {
+    private fun tripItinerary(tripId: String, detailed: Boolean, keepMillis: Long = CACHE_TRIP_MILLIS): TripAnswer {
         val root = JSONObject(
             get(
                 "/api/v6/trip?tripId=${encode(tripId)}&detailedLegs=$detailed&language=$language",
-                CACHE_TRIP_MILLIS,
+                keepMillis,
             ),
         )
         val list = root.optJSONArray("legs") ?: throw IOException("no trip")
@@ -754,6 +774,11 @@ class TransitousSource(
             },
             plannedArrival = place.time("scheduledArrival"),
             plannedDeparture = place.time("scheduledDeparture"),
+            // MOTIS has one track per call, live where its feed says so.
+            arrivalPlatform = place.text("track"),
+            departurePlatform = place.text("track"),
+            plannedArrivalPlatform = place.text("scheduledTrack"),
+            plannedDeparturePlatform = place.text("scheduledTrack"),
         )
     }
 
@@ -956,14 +981,24 @@ class TransitousSource(
         hops
     }
 
+    // The last answer about the vehicles of the map, whatever its size (the cache keeps no answer
+    // as large as that of a whole city, see CACHE_MAX_ENTRY_CHARS): address, answer, when.
+    @Volatile
+    private var lastVehicles: Triple<String, String, Long>? = null
+
+    private fun vehicleAnswer(query: String): String {
+        lastVehicles?.let { (path, body, at) -> if (path == query && System.currentTimeMillis() - at in 0 until CACHE_VEHICLES_MILLIS) return body }
+        return get(query, CACHE_VEHICLES_MILLIS).also { lastVehicles = Triple(query, it, System.currentTimeMillis()) }
+    }
+
     private fun get(path: String, keepMillis: Long): String {
         cache.get(path, keepMillis, System.currentTimeMillis())?.let { return it }
         // rv82: the same request on its way already is not sent twice (see InFlight); its answer is then in the cache too.
         return inFlight.get(path) { cache.get(path, keepMillis, System.currentTimeMillis()) ?: fetch(path, keepMillis) }
     }
 
-    // Requests on their way, by path (see InFlight).
-    private val inFlight = InFlight<String>()
+    // Requests on their way, by path (see InFlight); like the cache one for all clients.
+    private val inFlight = sharedInFlight(this.baseUrl)
 
     private fun fetch(path: String, keepMillis: Long): String {
         val started = System.nanoTime()
@@ -973,11 +1008,12 @@ class TransitousSource(
             // A journey search may take MOTIS long; everything else answers within seconds or not at all.
             connection.readTimeout = if (path.startsWith("/api/v") && "/plan?" in path) SourcePolicy.JOURNEY_READ_MILLIS else SourcePolicy.READ_MILLIS
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             connection.setRequestProperty("User-Agent", userAgent)
             val code = connection.responseCode
             logHttpAnswer("transitous", path, code, started)
             if (code !in 200..299) throw HttpStatusException(code)
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val body = connection.countedInput(netKindOf(path)).bufferedReader().use { it.readText() }
             cache.put(path, body, keepMillis, System.currentTimeMillis())
             return body
         } finally {
@@ -987,6 +1023,14 @@ class TransitousSource(
 
     companion object {
         const val DEFAULT_URL = "https://api.transitous.org"
+
+        private val caches = ConcurrentHashMap<String, ResponseCache>()
+        private val asked = ConcurrentHashMap<String, InFlight<String>>()
+
+        private fun sharedCache(baseUrl: String): ResponseCache =
+            caches.getOrPut(baseUrl) { ResponseCache(CACHE_ENTRIES, CACHE_MAX_CHARS, CACHE_MAX_ENTRY_CHARS) }
+
+        private fun sharedInFlight(baseUrl: String): InFlight<String> = asked.getOrPut(baseUrl) { InFlight() }
 
         /** The list of the data Transitous is built from, which the app must link. */
         const val SOURCES_URL = "https://transitous.org/sources/"
@@ -1141,6 +1185,8 @@ private fun warningsOf(alerts: JSONArray?): List<Warning> {
                     // rv160: the alert's own type (GTFS-RT effect, else its severity), see alertEffectLabel.
                     sourceLabel = alertEffectLabel(alert.text("effect"), alert.text("severityLevel")),
                 ),
+                cause = alert.text("cause"),
+                effect = alert.text("effect"),
             )
         }
     }.distinct()
@@ -1346,6 +1392,45 @@ private const val CACHE_PLAN_MILLIS = 60_000L
 private const val CACHE_TRIP_MILLIS = 20_000L
 private const val CACHE_STOPTIMES_MILLIS = 20_000L
 private const val CACHE_VEHICLES_MILLIS = 15_000L
+
+// The vehicles of the map are asked for over this many seconds from the start of the span.
+private const val VEHICLE_SPAN_SECONDS = 75L
+private const val VEHICLE_SPAN_STEP_SECONDS = 15L
+
+/** The start of the span the vehicles are asked for at [now]: the last quarter of a minute. */
+internal fun vehicleSpanStart(now: OffsetDateTime): OffsetDateTime =
+    now.withNano(0).minusSeconds(now.second % VEHICLE_SPAN_STEP_SECONDS)
+
+// A ride of a journey that is not on: over this long by plan, or leaving only this far ahead ...
+private const val RIDE_OVER_MINUTES = 120L
+private const val RIDE_FAR_MINUTES = 90L
+
+// A ride counts as still on until this long after its live arrival.
+private const val RIDE_LATE_SLACK_MINUTES = 15L
+
+// ... is loaded again only this often with the journey.
+private const val RIDE_OVER_KEEP_MILLIS = 15 * 60_000L
+private const val RIDE_FAR_KEEP_MILLIS = 2 * 60_000L
+
+/**
+ * How long the answer about a ride of a journey loaded again counts as fresh at [now], by its
+ * planned [departure] and [arrival]: a journey is loaded again whole every 30 s while it is
+ * followed, but a ride long over or hours ahead does not change by the half minute.
+ */
+internal fun tripKeepMillis(departure: OffsetDateTime?, arrival: OffsetDateTime?, now: OffsetDateTime): Long = when {
+    arrival != null && now.isAfter(arrival.plusMinutes(RIDE_OVER_MINUTES)) -> RIDE_OVER_KEEP_MILLIS
+    departure != null && now.isBefore(departure.minusMinutes(RIDE_FAR_MINUTES)) -> RIDE_FAR_KEEP_MILLIS
+    else -> CACHE_TRIP_MILLIS
+}
+
+/** What a request to MOTIS counts as (see NetCount), by its [path]. */
+internal fun netKindOf(path: String): NetKind = when {
+    "/map/trips" in path -> NetKind.Vehicles
+    "/trip?" in path -> NetKind.Trip
+    "/plan?" in path -> NetKind.Search
+    "/stoptimes?" in path -> NetKind.Board
+    else -> NetKind.Other
+}
 private const val CACHE_PLACES_MILLIS = 5 * 60_000L
 
 /**

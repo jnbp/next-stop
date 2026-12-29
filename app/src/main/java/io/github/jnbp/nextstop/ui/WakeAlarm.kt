@@ -26,10 +26,14 @@ import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.WakeAction
 import io.github.jnbp.nextstop.data.WAKE_TEST_PREFIX
 import io.github.jnbp.nextstop.data.WakeLead
+import io.github.jnbp.nextstop.data.WakeSnooze
 import io.github.jnbp.nextstop.data.WakeTarget
 import io.github.jnbp.nextstop.data.nextWakeLook
 import io.github.jnbp.nextstop.data.plainStopName
 import io.github.jnbp.nextstop.data.wakeAction
+import io.github.jnbp.nextstop.data.wakeSnoozeJson
+import io.github.jnbp.nextstop.data.wakeSnoozeOf
+import io.github.jnbp.nextstop.data.wakeSnoozeUntil
 import io.github.jnbp.nextstop.data.wakeTargets
 import io.github.jnbp.nextstop.data.wakeTestTarget
 import io.github.jnbp.nextstop.ui.theme.storedPalette
@@ -39,8 +43,15 @@ private const val WAKE_NOTIFICATION = 6
 private const val WAKE_TICK_REQUEST = 30
 private const val WAKE_CONFIRM_REQUEST = 31
 private const val WAKE_PAGE_REQUEST = 32
+private const val WAKE_SNOOZE_REQUEST = 33
 internal const val ACTION_WAKE_TICK = "io.github.jnbp.nextstop.WAKE_TICK"
 internal const val ACTION_WAKE_CONFIRM = "io.github.jnbp.nextstop.WAKE_CONFIRM"
+internal const val ACTION_WAKE_SNOOZE = "io.github.jnbp.nextstop.WAKE_SNOOZE"
+internal const val EXTRA_WAKE_RING = "io.github.jnbp.nextstop.WAKE_RING"
+
+// The snooze is kept in this file of settings, so it outlasts the process (not backed up: it is of minutes).
+private const val WAKE_SNOOZE_FILE = "wake_snooze"
+private const val WAKE_SNOOZE_KEY = "snooze"
 
 // The service looks at the alarm this often while a trip runs; an alarm wakes the device between.
 private const val WAKE_LOOK_MILLIS = 10_000L
@@ -51,6 +62,9 @@ private const val WAKE_LOOK_MILLIS = 10_000L
  * clock, on the phone (an alarm notification that opens [WakeAlarmActivity] over the lock
  * screen; the app vibrates and rings by itself, see [WakeSound]) and on the watch (over [PhoneBridge.PATH_WAKE]),
  * every minute again until "Ich bin wach" is tapped on either; confirming on one stops both.
+ * "Schlummern" on either stops both as well, and it rings again two minutes later (see
+ * [io.github.jnbp.nextstop.data.wakeSnoozeUntil]); kept on the device, so it does also where the
+ * process ended meanwhile, until the trip ends or "Ich bin wach".
  * Per trip it is switched in the companion ([forTrip]). Times: see [wakeTargets], [wakeAction].
  */
 object WakeAlarm {
@@ -67,6 +81,14 @@ object WakeAlarm {
 
     private val confirmed = mutableSetOf<String>()
     private var lastRing: OffsetDateTime? = null
+    private var snoozed: WakeSnooze? = null
+    private var snoozeRead = false
+
+    // True while a snooze stands on the device: also once it rings again, until that ring is confirmed or over.
+    private var snoozeKept = false
+
+    // A snoozed ring that came again without its trip (the process had ended): it goes on by itself.
+    private var alone: WakeTarget? = null
     private var ringCount = 0
     // Rings and stops go to the watch one after the other, in the order they happened: one
     // thread starts them in order and the fair lock keeps that order while they wait.
@@ -121,28 +143,41 @@ object WakeAlarm {
     fun check(context: Context) {
         val app = context.applicationContext
         val journey = TripState.journey.value
-        if (journey == null) {
-            if (ringing.value?.key?.startsWith(WAKE_TEST_PREFIX) != true) stopRinging(app)
+        val now = OffsetDateTime.now()
+        // A test ring (see test) goes on until it is confirmed.
+        if (ringing.value?.key?.startsWith(WAKE_TEST_PREFIX) == true) {
+            if (journey == null) arm(app, null)
+            return
+        }
+        val own = journey?.let { targets(app, it, now) }.orEmpty()
+        // What rings without the trip: a snoozed test, or a snoozed ring whose process ended (its trip with it).
+        val held = synchronized(this) {
+            readSnooze(app, now)?.target?.takeIf { journey == null || it.key.startsWith(WAKE_TEST_PREFIX) } ?: alone?.takeIf { journey == null }
+        }
+        if (journey == null && held == null) {
+            stopRinging(app)
             arm(app, null)
             return
         }
-        val now = OffsetDateTime.now()
-        // A test ring (see test) goes on until it is confirmed.
-        if (ringing.value?.key?.startsWith(WAKE_TEST_PREFIX) == true) return
-        val targets = targets(app, journey, now)
+        val targets = own + listOfNotNull(held)
         val (action, next) = synchronized(this) {
             val ringingKey = ringing.value?.key
-            val action = wakeAction(targets, confirmed, ringingKey, lastRing, now)
+            val action = wakeAction(targets, confirmed, ringingKey, lastRing, now, snoozed)
             if (action is WakeAction.Ring) {
                 lastRing = now
                 ringCount++
+                // It stays on the device while it rings: a process that ends now must go on ringing after its next start.
+                if (action.target.key == snoozed?.target?.key) snoozed = null
+                alone = action.target.takeIf { journey == null }
             }
+            // Over, or gone with another plan: nothing to come back for.
+            if (action == WakeAction.Stop && snoozed == null) keepSnooze(app, null)
             val ringingAfter = when (action) {
                 is WakeAction.Ring -> action.target.key
                 WakeAction.Stop -> null
                 WakeAction.None -> ringingKey
             }
-            action to nextWakeLook(targets, confirmed, ringingAfter, if (ringingAfter != null) lastRing else null, now)
+            action to nextWakeLook(targets, confirmed, ringingAfter, if (ringingAfter != null) lastRing else null, now, snoozed)
         }
         when (action) {
             is WakeAction.Ring -> ring(app, journey, action.target, action.first)
@@ -184,16 +219,64 @@ object WakeAlarm {
     fun confirm(context: Context) {
         val app = context.applicationContext
         val key = ringing.value?.key
-        synchronized(this) { if (key != null) confirmed.add(key) }
+        synchronized(this) {
+            if (key != null) confirmed.add(key)
+            keepSnooze(app, null)
+            alone = null
+        }
         DiagLog.i(TAG) { "confirmed" }
         stopRinging(app)
         check(app)
     }
 
+    /**
+     * "Schlummern", on the phone or the watch: quiet on both, ringing again as [wakeSnoozeUntil]
+     * says. Nothing where nothing rings or no time is left before getting off: it goes on ringing.
+     * [told] is the ring the notification was made for, for a tap after the process ended.
+     */
+    fun snooze(context: Context, told: WakeTarget? = null) {
+        val app = context.applicationContext
+        val target = ringing.value ?: told ?: return
+        val until = wakeSnoozeUntil(OffsetDateTime.now(), target.arrival) ?: return
+        synchronized(this) {
+            keepSnooze(app, WakeSnooze(target, until))
+            alone = null
+        }
+        DiagLog.i(TAG) { "snoozed" }
+        stopRinging(app)
+        check(app)
+    }
+
+    // The snooze that runs, after a start of the process the one kept on the device. Under the lock.
+    private fun readSnooze(app: Context, now: OffsetDateTime): WakeSnooze? {
+        if (!snoozeRead) {
+            snoozeRead = true
+            val text = snoozeFile(app).getString(WAKE_SNOOZE_KEY, null)
+            snoozeKept = text != null
+            snoozed = wakeSnoozeOf(text, now)
+        }
+        return snoozed
+    }
+
+    // Keeps [snooze] (null: none any more). Written at once: the process may end right after. Under the lock.
+    private fun keepSnooze(app: Context, snooze: WakeSnooze?) {
+        val nothingKept = snoozeRead && !snoozeKept
+        snoozeRead = true
+        snoozed = snooze
+        if (snooze == null && nothingKept) return
+        snoozeKept = snooze != null
+        snoozeFile(app).edit().apply { if (snooze == null) remove(WAKE_SNOOZE_KEY) else putString(WAKE_SNOOZE_KEY, wakeSnoozeJson(snooze)) }.commit()
+    }
+
+    private fun snoozeFile(app: Context) = app.getSharedPreferences(WAKE_SNOOZE_FILE, Context.MODE_PRIVATE)
+
     /** Switches the alarm of this trip; ringing stops when it goes off. */
     fun setForTrip(context: Context, on: Boolean) {
         forTrip.value = on
-        if (!on) stopRinging(context.applicationContext)
+        if (!on) {
+            synchronized(this) { keepSnooze(context.applicationContext, null) }
+            stopRinging(context.applicationContext)
+        }
         check(context)
     }
 
@@ -204,7 +287,10 @@ object WakeAlarm {
     fun setLeadForTrip(context: Context, lead: WakeLead?) {
         leadForTrip.value = lead
         forTrip.value = true
-        synchronized(this) { confirmed.clear() }
+        synchronized(this) {
+            confirmed.clear()
+            keepSnooze(context.applicationContext, null)
+        }
         check(context)
     }
 
@@ -215,6 +301,8 @@ object WakeAlarm {
         leadForTrip.value = null
         synchronized(this) {
             confirmed.clear()
+            keepSnooze(app, null)
+            alone = null
             lastRing = null
         }
         stopRinging(app)
@@ -233,6 +321,15 @@ object WakeAlarm {
         context,
         WAKE_CONFIRM_REQUEST,
         Intent(context, WakeAlarmReceiver::class.java).setAction(ACTION_WAKE_CONFIRM),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The action "Schlummern" of the notification. */
+    private fun snoozeIntent(context: Context, target: WakeTarget): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        WAKE_SNOOZE_REQUEST,
+        Intent(context, WakeAlarmReceiver::class.java).setAction(ACTION_WAKE_SNOOZE)
+            .putExtra(EXTRA_WAKE_RING, wakeSnoozeJson(WakeSnooze(target, target.at))),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -265,6 +362,12 @@ object WakeAlarm {
             // The watch rings by itself (see PhoneBridge.PATH_WAKE): not bridged to it as well.
             .setLocalOnly(true)
             .addAction(R.drawable.ic_stat_trip, context.getString(R.string.wake_confirm), confirm)
+            // Only while there is time for it; the notification is made anew with every ring.
+            .apply {
+                if (wakeSnoozeUntil(OffsetDateTime.now(), target.arrival) != null) {
+                    addAction(R.drawable.ic_stat_trip, context.getString(R.string.wake_snooze), snoozeIntent(context, target))
+                }
+            }
             .build()
         try {
             // Posted anew every minute, so it alerts again (one id: never two at once).
@@ -290,11 +393,12 @@ object WakeAlarm {
     }
 }
 
-/** The alarm of the next ring and the button "Ich bin wach" of the notification. */
+/** The alarm of the next ring and the buttons "Ich bin wach" and "Schlummern" of the notification. */
 class WakeAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ACTION_WAKE_CONFIRM -> WakeAlarm.confirm(context)
+            ACTION_WAKE_SNOOZE -> WakeAlarm.snooze(context, wakeSnoozeOf(intent.getStringExtra(EXTRA_WAKE_RING), OffsetDateTime.now())?.target)
             else -> {
                 // The alarm that was set is used up: the next one is set whatever its time.
                 WakeAlarm.alarmFired()

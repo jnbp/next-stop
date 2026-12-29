@@ -16,7 +16,7 @@
     <string name="rv74_notice">%1$s: %2$s</string>
     <string name="rv74_reminder_moved">Erinnerung jetzt um %1$s</string>
     <string name="rv74_footer">Nach %1$s · los um %2$s</string>
-    <string name="rv74_take">Übernehmen</string>
+    <string name="rv74_take">Nehmen</string>
     <string name="rv74_view">Ansehen</string>
     <string name="rv74_taken">Plan B übernommen</string>
     <string name="rv74_taken_text">Losgehen um %1$s · %2$s um %3$s</string>

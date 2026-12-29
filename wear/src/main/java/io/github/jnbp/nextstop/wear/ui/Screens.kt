@@ -1,5 +1,7 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import io.github.jnbp.nextstop.wear.data.placeSubline
+import io.github.jnbp.nextstop.wear.data.SyncedPlace
 import io.github.jnbp.nextstop.wear.data.fitBand
 import io.github.jnbp.nextstop.wear.data.badgeCategory
 import io.github.jnbp.nextstop.wear.data.journeyLevel
@@ -133,7 +135,9 @@ import io.github.jnbp.nextstop.wear.data.listedStopName
 import io.github.jnbp.nextstop.wear.data.shownPlaceName
 import io.github.jnbp.nextstop.wear.data.platformWithoutLine
 import io.github.jnbp.nextstop.wear.data.plausibleWatchPlatform
+import io.github.jnbp.nextstop.wear.data.watchPlatformAndTrack
 import io.github.jnbp.nextstop.wear.data.isBayProduct
+import io.github.jnbp.nextstop.wear.tile.TileData
 
 private val client = BvgClient()
 
@@ -362,6 +366,10 @@ fun NearbyStopsScreen(onStop: (Place) -> Unit) {
         } finally {
             loading = false
         }
+    }
+    if (loading && problem == null && stops?.value.isNullOrEmpty()) {
+        LoadingPage(stringResource(R.string.nearby_departures), stringResource(R.string.loading))
+        return
     }
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
     ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
@@ -661,6 +669,7 @@ private fun BoardAction(label: Int, icon: Int, onClick: () -> Unit, primary: Boo
  */
 @Composable
 internal fun platformText(platform: String?, line: String? = null, product: String? = null): String? {
+    watchPlatformAndTrack(platform)?.let { (name, track) -> return stringResource(R.string.platform_and_track, name, track) }
     val (shown, numbered) = plausibleWatchPlatform(platformWithoutLine(platform, line), product) ?: return null
     return when {
         !numbered -> shown
@@ -725,6 +734,17 @@ fun RouteScreen(
     )
     ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
         ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
+            // The expressive look has the question, the start and the search in one (see ExpressiveRoute).
+            val headed = Look.expressive && (onPickOrigin != null || onHere != null)
+            if (headed) {
+                item(key = "from-to") {
+                    if (onHere != null) {
+                        WhereFromHead(onHere = onHere, onSearch = { typeOrSpeak() })
+                    } else if (onPickOrigin != null) {
+                        FromToHead(origin?.let { shownPlaceName(it) } ?: stringResource(R.string.r36wear_from_here), onOrigin = onPickOrigin, onSearch = { typeOrSpeak() })
+                    }
+                }
+            } else {
             // "Where to?" (r30wear): the question the page asks, speaking as its main action below.
             item { ListHeader { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) } }
             if (onPickOrigin != null) {
@@ -748,13 +768,14 @@ fun RouteScreen(
                     )
                 }
             }
+            }
             // Shown whenever the phone does not answer, even with places cached from earlier.
             phoneNoteItems(
                 phone,
                 synced = places.synced || !places.isEmpty,
                 onReconnect = { scope.launch { WatchStore.refresh(context) } },
             )
-            item {
+            if (!headed) item {
                 val press2 = rememberWatchPress()
                 Button(
                     onClick = { typeOrSpeak() },
@@ -791,6 +812,16 @@ fun RouteScreen(
             fun toggle(section: Int) {
                 expanded = if (section in expanded) expanded - section else expanded + section
             }
+            // Two places beside each other in the expressive look; the same places in the same order.
+            if (Look.expressive) {
+                val pick: (SyncedPlace) -> Unit = { onDestination(it.place) }
+                val quick = TileData.homeAndWork(places).toList().filterNotNull()
+                if (quick.isNotEmpty()) item(key = "home-work") { SideBySide(quick) { place, modifier -> HomeOrWork(place, { pick(place) }, modifier) } }
+                // Right under home and work the recent places need no title of their own.
+                placePairs(recentBeside(places.recent, quick, SECTION_PREVIEW_PAIRED), R.string.recent.takeIf { quick.isEmpty() }, recentBeside(places.recent, quick, places.recent.size).size, { stringResource(R.string.show_all, places.recent.size) }, onAllRecent, pick)
+                foldingPlaces(places.favorites, R.string.favorites, R.string.favorites in expanded, { toggle(R.string.favorites) }, pick)
+                foldingPlaces(places.saved, R.string.saved, R.string.saved in expanded, { toggle(R.string.saved) }, pick)
+            } else {
             previewSection(
                 places.recent,
                 R.string.recent,
@@ -804,6 +835,7 @@ fun RouteScreen(
             }
             foldingSection(places.saved, R.string.saved, R.string.saved in expanded, { toggle(R.string.saved) }) { place ->
                 PlaceButton(place, onClick = { onDestination(place.place) })
+            }
             }
             foldingSection(
                 upcoming(places.appointments),
@@ -944,6 +976,32 @@ private fun <T> ScalingLazyListScope.previewSection(
     items(list.take(SECTION_PREVIEW)) { entry -> row(entry) }
     if (total <= SECTION_PREVIEW) return
     item { SmallAction(text = more(), onClick = onMore) }
+}
+
+// Entries a paired section shows before "Show all": two rows of two.
+private const val SECTION_PREVIEW_PAIRED = 4
+
+@Composable
+private fun PlaceHalf(place: SyncedPlace, onPick: (SyncedPlace) -> Unit, modifier: Modifier) =
+    HalfCard(place.label, placeSubline(place.label, place.place), onClick = { onPick(place) }, modifier = modifier)
+
+/** [previewSection] for places, two beside each other (the expressive look). */
+private fun ScalingLazyListScope.placePairs(list: List<SyncedPlace>, title: Int?, total: Int, more: @Composable () -> String, onMore: () -> Unit, onPick: (SyncedPlace) -> Unit) {
+    if (list.isEmpty()) return
+    if (title != null) item { ListHeader { Text(stringResource(title)) } }
+    items(list.chunked(2)) { row -> SideBySide(row) { place, modifier -> PlaceHalf(place, onPick, modifier) } }
+    if (total > list.size) item { SmallAction(text = more(), onClick = onMore) }
+}
+
+/** [foldingSection] for places, two beside each other (the expressive look). */
+private fun ScalingLazyListScope.foldingPlaces(list: List<SyncedPlace>, title: Int, expanded: Boolean, onToggle: () -> Unit, onPick: (SyncedPlace) -> Unit) {
+    if (list.isEmpty()) return
+    item { ListHeader { Text(stringResource(title)) } }
+    val shown = if (expanded) list else list.take(SECTION_PREVIEW_PAIRED)
+    items(shown.chunked(2)) { row -> SideBySide(row) { place, modifier -> PlaceHalf(place, onPick, modifier) } }
+    val rest = list.size - SECTION_PREVIEW_PAIRED
+    if (rest <= 0) return
+    item { SmallAction(text = if (expanded) stringResource(R.string.show_less) else stringResource(R.string.show_more, rest), onClick = onToggle) }
 }
 
 /** One appointment of the phone: title, then day and time with the location. */
@@ -1210,6 +1268,11 @@ internal fun comfortLabel(comfort: TransferComfort): Int = when (comfort) {
  */
 @Composable
 private fun JourneyCard(journey: Journey, ambient: Boolean, onStart: () -> Unit, onDetails: () -> Unit) {
+    if (Look.expressive) {
+        val level = remember(journey) { journeyLevel(journey) }
+        ExpressiveJourneyCard(journey, level, ambient, onStart, onDetails) { JourneyBand(journey) }
+        return
+    }
     val cardPress = rememberWatchPress()
     val shape = RoundedCornerShape(24.dp)
     Column(

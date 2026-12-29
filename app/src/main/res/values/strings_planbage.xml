@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The age of Plan B below 5 seconds (it moves on in 5-second steps). Short, in the head row. -->
+    <string name="planb_age_short_now">now</string>
+    <!-- The same, read out with the head. -->
+    <string name="planb_age_head_now">updated just now</string>
+</resources>

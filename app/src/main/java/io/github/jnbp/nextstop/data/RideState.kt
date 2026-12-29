@@ -330,6 +330,13 @@ object RideTracker {
     var onBoardTripId: String? = null
         private set
 
+    // The runs of the vehicle the traveller is on: that of the ride, and the one it goes on as (see onBoardRuns).
+    @Volatile
+    private var onBoardRuns: Set<String> = emptySet()
+
+    /** True where the traveller is on the vehicle of the run [tripId] by position. */
+    fun rides(tripId: String): Boolean = tripId in onBoardRuns
+
     /** rv81: the run of the vehicle the traveller waits for at its stop by position; null for none. Read every frame by the map. */
     @Volatile
     var waitingTripId: String? = null
@@ -341,12 +348,13 @@ object RideTracker {
         val leg = journey.plausible().legs.getOrNull(fix.legIndex)
         // rv81: the map puts the traveller into that vehicle only where the position rides with it, never by the times alone.
         onBoardTripId = if ((onBoard || fix.kind == FixKind.AtEnd) && !fix.timesOnly && leg != null && !leg.walking) leg.tripId else null
+        onBoardRuns = onBoardRuns(journey, fix, now)
         waitingTripId = if (fix.kind == FixKind.AtBoarding && leg != null && !leg.walking) leg.tripId else null
         if (!onBoard || leg == null || leg.walking) {
             eta.value = null
             return null
         }
-        val before = eta.value?.takeIf { it.journeyId == fix.journeyId && it.legIndex == fix.legIndex }
+        val before = carriedTo(journey)?.takeIf { it.journeyId == fix.journeyId && it.legIndex == fix.legIndex }
         val made = nextRideEta(before, leg, fix, now)
         eta.value = made
         return made
@@ -354,17 +362,63 @@ object RideTracker {
 
     /** The arrival on board for [journey] at [nowMillis], when it belongs to it and is fresh. */
     fun etaFor(journey: Journey, nowMillis: Long): RideEta? {
-        val current = eta.value ?: return null
-        if (current.journeyId != journey.id) return null
+        val current = carriedTo(journey) ?: return null
         if (abs(nowMillis - current.atMillis) > FIX_MAX_AGE_MILLIS) return null
         return current
     }
 
+    // What [carriedTo] made for another plan, until the next position: made once, not at every look.
+    @Volatile
+    private var carried: Triple<RideEta, String, RideEta?>? = null
+
+    /** The latest arrival on board where it is of [journey], or goes along to it with the ride (see [carriedEta]). */
+    private fun carriedTo(journey: Journey): RideEta? {
+        val current = eta.value ?: return null
+        if (current.journeyId == journey.id) return current
+        carried?.takeIf { it.first === current && it.second == journey.id }?.let { return it.third }
+        val before = CompanionPosition.fix.value ?: return null
+        val made = carriedEta(current, before, journey)
+        carried = Triple(current, journey.id, made)
+        return made
+    }
+
     fun clear() {
         eta.value = null
+        carried = null
         onBoardTripId = null
+        onBoardRuns = emptySet()
         waitingTripId = null
     }
+}
+
+/**
+ * The arrival on board [eta], made from the fix [fix], for another plan [journey] that rides the
+ * same vehicle (see [carriedFix]): the same arrival where that ride is left at the same stop;
+ * left at another stop, worked out anew from the same fix, with the speed smoothed so far. Null
+ * where [journey] does not ride it.
+ */
+fun carriedEta(eta: RideEta, fix: PositionFix, journey: Journey): RideEta? {
+    if (eta.journeyId == journey.id) return eta
+    if (eta.journeyId != fix.journeyId || eta.legIndex != fix.legIndex) return null
+    val moved = carriedFix(fix, journey) ?: return null
+    if (moved.kind != FixKind.OnRide && moved.kind != FixKind.OnBoardEarly) return null
+    if (moved.ride?.end == fix.ride?.end) return eta.copy(journeyId = journey.id, legIndex = moved.legIndex)
+    val leg = journey.plausible().legs.getOrNull(moved.legIndex) ?: return null
+    val at = java.time.Instant.ofEpochMilli(eta.atMillis).atZone(leg.arrival.offset).toOffsetDateTime()
+    val fresh = nextRideEta(null, leg, moved.copy(speed = eta.speed?.toFloat() ?: moved.speed), at)
+    return fresh.copy(standing = eta.standing, stillSinceMillis = eta.stillSinceMillis)
+}
+
+/**
+ * The runs of the vehicle the fix [fix] has the traveller of [journey] on by position at [now]
+ * (never by the times alone): the run of the ride and, where it is joined from two runs (see
+ * Leg.tripIdAt), the one it goes on as, under which the map draws it. Empty where on none.
+ */
+fun onBoardRuns(journey: Journey, fix: PositionFix, now: OffsetDateTime): Set<String> {
+    val on = fix.kind == FixKind.OnRide || fix.kind == FixKind.OnBoardEarly || fix.kind == FixKind.AtEnd
+    if (!on || fix.timesOnly || fix.byTimes) return emptySet()
+    val leg = journey.plausible().legs.getOrNull(fix.legIndex)?.takeIf { !it.walking } ?: return emptySet()
+    return setOfNotNull(leg.tripId, leg.tripIdAt(now))
 }
 
 // Farther than this (m) from the end of the ride, the speed of the moment says nothing about the

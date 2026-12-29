@@ -39,6 +39,8 @@ data class JourneyTextWords(
     val arrives: String,
     val platform: String,
     val bay: String,
+    /** "Bahnsteig %1$s, Gleis %2$s": where a railway names both. */
+    val platformTrack: String = "%1\$s/%2\$s",
     val position: String,
     val walkToStop: String,
     val walkToLine: String,
@@ -92,6 +94,7 @@ private fun boardingPlace(leg: Leg, words: JourneyTextWords, locale: Locale): St
     return when (shown.kind) {
         PlatformKind.Track -> words.platform.fill(locale, shown.name)
         PlatformKind.Bay -> words.bay.fill(locale, shown.name)
+        PlatformKind.PlatformTrack -> words.platformTrack.fill(locale, shown.name, shown.track.orEmpty())
         PlatformKind.Text -> shown.name
     }
 }

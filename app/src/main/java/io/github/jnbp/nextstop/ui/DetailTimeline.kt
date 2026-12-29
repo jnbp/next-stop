@@ -746,7 +746,10 @@ private fun DetailRideInfo(journey: Journey, index: Int, leg: Leg) {
         // One row with occupancy, step-free, bicycles and the sunny side as small chips (#220).
         val following = remember(journey, own) { rideAfter(journey, own) }
         CompactRideHints(own) { hintModifier ->
-            if (following != null) {
+            // Left already (a trip under way): where to board it is over, as in the companion (boardingSpotShown).
+            if (own.departure.isBefore(java.time.OffsetDateTime.now())) {
+                Unit
+            } else if (following != null) {
                 CarriageHint(arriving = own, next = following, modifier = hintModifier, walkMinutes = walkBetween(journey, own))
             } else if (own === journey.rides.lastOrNull() && journey.legs.last().walking && journey.legs.last().toPlace?.kind != PlaceKind.Stop) {
                 DestinationHint(journey = journey, ride = own, modifier = hintModifier)
@@ -965,10 +968,10 @@ private fun DetailStopLine(leg: Leg, stops: List<Stopover>?, index: Int, lastInd
         // One time column in every row, tabular figures: the platforms stand on one line (#237).
         StopTimeColumn(modifier = Modifier.padding(start = 4.dp)) {
             when {
-                boarding -> LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime)
-                destination -> LegTime(leg.arrival, leg.plannedArrival, leg.arrivalDelayMinutes, leg.realtime, estimated = leg.arrivalEstimated, basis = leg.arrivalBasis)
+                boarding -> LegTime(leg.departure, leg.plannedDeparture, leg.departureDelayMinutes, leg.realtime, old = io.github.jnbp.nextstop.data.liveIsOld(leg))
+                destination -> LegTime(leg.arrival, leg.plannedArrival, leg.arrivalDelayMinutes, leg.realtime, estimated = leg.arrivalEstimated, basis = leg.arrivalBasis, old = io.github.jnbp.nextstop.data.liveIsOld(leg))
                 // A stop between: its departure with the delay of that time (#226), as the delay setting says (#227).
-                else -> stop?.let { stopTimeBetween(it) }?.let { time -> DelayedTime(time = time, fontSize = 13.sp, fontWeight = FontWeight.Normal, plain = AppColors.Muted) }
+                else -> stop?.let { stopTimeBetween(it, io.github.jnbp.nextstop.data.liveIsOld(leg)) }?.let { time -> DelayedTime(time = time, fontSize = 13.sp, fontWeight = FontWeight.Normal, plain = AppColors.Muted) }
             }
         }
         if (place != null && dots) {

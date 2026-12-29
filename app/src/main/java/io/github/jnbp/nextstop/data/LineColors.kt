@@ -141,13 +141,23 @@ object LineColors {
     }
 
     /**
-     * The colour of a ride of [line] of [product] that runs at [at] (see [Leg.ridePlace]), in
-     * this order: for a U-Bahn of Berlin the colour and text of the BVG's line sign, before any
-     * colour a provider sent, so its badge is always the BVG's; the colour its provider sent
-     * with it ([provided], [providedText]); the colour of Berlin's network map for an S-Bahn of
-     * Berlin ([berlinRapid]); the colour
-     * a provider or OpenStreetMap knows for a line of that name and product near [at]. Null
-     * where none is known: the colour of its kind or product applies then.
+     * The colour of a ride of [line] of [product] that runs at [at] (see [Leg.ridePlace]). The
+     * one place where the colour of a line is decided: badges, the map's routes and vehicles,
+     * the widget and the watch (the phone sends it the colour worked out here) all take it.
+     *
+     * A U-Bahn or S-Bahn of Berlin keeps the colour (and for a U-Bahn the ink) of the BVG's line
+     * sign or of the network map ([berlinRapid]) wherever it runs in the area of the VBB, so the
+     * S7 at Potsdam Hbf is still the S7 of Berlin.
+     *
+     * In Berlin itself ([houseColours]) the house colours of BVG and VBB win and nothing a
+     * provider or OpenStreetMap sends counts: every other ride (buses, trams, ferries, regional
+     * trains) gets null, so the BVG/VBB colour of its product applies. A feed's blue for the bus
+     * 101 is no colour of the bus 101.
+     *
+     * Elsewhere, Potsdam and the rest of Brandenburg included, each provider's own colours count,
+     * in this order: the colour its provider sent with it ([provided], [providedText]); the
+     * colour a provider or OpenStreetMap knows for a line of that name and product near [at].
+     * Null where none is known: the colour of its kind or product applies then.
      *
      * Without [at] (a ride whose place is not known) where the app looks ([focus]) stands in.
      */
@@ -159,10 +169,11 @@ object LineColors {
         providedText: Int? = null,
     ): Style? {
         berlinSubwayStyle(line, product, at)?.let { return it }
+        berlinRapid(line, product, at)?.let { return Style(it, null) }
+        if (houseColours(at)) return null
         // rv178: a Metro line of Berlin keeps the BVG colour of its product (null here), whatever a provider sent.
         if (berlinMetroLine(line, product, at)) return null
         if (provided != null) return Style(provided, providedText)
-        berlinRapid(line, product, at)?.let { return Style(it, null) }
         val known = lookup(rapidLineName(line, product), product, at ?: focus) ?: return null
         return Style(known.color, known.text)
     }
@@ -249,6 +260,18 @@ object LineColors {
     fun inHomeArea(at: Pair<Double, Double>?): Boolean {
         val place = at ?: focus ?: return true
         return inVbbArea(place.first, place.second)
+    }
+
+    /**
+     * True where a ride at [at] (or, without it, where the app looks: [focus]) runs in Berlin
+     * ([inBerlin]), where the house colours of BVG and VBB decide the colour of every line (see
+     * [rideStyle]). False in the rest of the VBB area (Potsdam, Cottbus, ...), where each
+     * provider's own colours count, and where neither place is known: a colour sent with the
+     * ride counts then.
+     */
+    fun houseColours(at: Pair<Double, Double>?): Boolean {
+        val place = at ?: focus ?: return false
+        return inBerlin(place.first, place.second)
     }
 
     /** Forgets everything; for tests. */

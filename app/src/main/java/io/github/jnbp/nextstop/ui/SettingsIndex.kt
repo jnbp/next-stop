@@ -251,6 +251,7 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
             row(R.string.r8wear_state_icons_title, R.string.r8wear_state_icons_text, "uhr watch wear komplikation complication symbol icon zifferblatt watch face")
             row(R.string.r8wear_time_travel_title, R.string.r8wear_time_travel_text, "uhr watch wear krone crown zeitreise time travel drehen später")
             row(R.string.rv189_watch_phone_off_title, R.string.rv189_watch_phone_off_text, "uhr watch wear ohne handy without phone allein alone solo lte durchgestrichen hinweis note ausblenden hide nicht mehr anzeigen")
+            row(R.string.watch_classic_design_title, R.string.watch_classic_design_text, "uhr watch wear design aussehen look klassisch classic alt old neu new expressive material kacheln tiles")
             row(R.string.rv191_map_fade_title, R.string.rv191_map_fade_text, "uhr watch wear karte map einblenden fade animation weich soft langsam slow")
             row(R.string.r30wear_accent_title, R.string.r30wear_accent_text, "uhr watch wear farbe color colour akzent accent")
         }
@@ -275,6 +276,11 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
             row(R.string.about_license, R.string.about_license_text, "lizenz license licence gpl open source")
             row(R.string.about_libraries, R.string.about_libraries_text, "lizenzen licenses bibliotheken libraries open source drittanbieter third party")
             row(R.string.about_sources, R.string.about_sources_text, "daten quelle datenquellen data sources namensnennung attribution openstreetmap osm vbb bvg transitous")
+        }
+        place(SettingPlace.PAGE) {
+            group(R.string.backup_group) {
+                row(R.string.backup_title, R.string.backup_text, "backup sicherung sichern gesichert google cloud wiederherstellen restore neues handy new phone daten data umzug")
+            }
         }
         place(SettingPlace.PAGE) {
             group(R.string.r36set_reset_group) {
@@ -323,6 +329,7 @@ internal val SETTINGS_INDEX: List<SettingEntry> by lazy {
                 row(R.string.developer_report, R.string.developer_report_text, "entwickler developer fehlerbericht bug report log teilen share")
                 row(R.string.developer_clear_logs, R.string.developer_clear_logs_text, "entwickler developer logs löschen clear protokoll")
                 row(R.string.developer_perf_lab, R.string.developer_perf_lab_text, "entwickler developer performance labor lab leistung messen")
+                row(R.string.net_count_title, R.string.net_count_text, "entwickler developer datenverbrauch mobile daten data usage traffic megabyte mb netz network")
                 row(R.string.r30rt_check, R.string.r30rt_check_text, "entwickler developer datenquellen prüfung data source check echtzeit realtime")
                 row(R.string.r56vbb_check, R.string.r56vbb_check_text, "entwickler developer vbb zugang access prüfen check schlüssel key")
                 row(R.string.r5perf_jank_meter, R.string.r5perf_jank_meter_text, "entwickler developer jank ruckeln frames performance messer meter")

@@ -84,8 +84,8 @@ android {
         applicationId = "io.github.jnbp.nextstop"
         minSdk = 31
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.4.1"
+        versionCode = 9
+        versionName = "0.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -187,6 +187,8 @@ dependencies {
     // One OkHttp for MapLibre (asks for 4.12) and public-transport-enabler (asks for 5.4): see
     // the okhttp entry in libs.versions.toml.
     implementation(platform(libs.okhttp.bom))
+    // Its own client for MapLibre, which counts the downloads of the map (see ui/MapNetwork.kt).
+    implementation(libs.okhttp)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
     implementation(libs.androidx.work.runtime)

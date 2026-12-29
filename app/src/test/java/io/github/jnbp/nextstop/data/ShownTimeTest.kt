@@ -2,6 +2,7 @@ package io.github.jnbp.nextstop.data
 
 import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** #227: one time as the setting "Verspätungen" shows it, for live on time, late, early and no live data. */
@@ -78,5 +79,20 @@ class ShownTimeTest {
         assertEquals(TimeTone.Late, shownTime(d, late, planned, true, 3, estimated = false).tone)
         assertEquals(TimeTone.OnTime, shownTime(d, planned, planned, true, 0).tone)
         assertEquals(TimeTone.Scheduled, shownTime(d, planned, planned, false, 0).tone)
+    }
+
+    @Test
+    fun anOldLiveTimeCarriesTheMark() {
+        val planned = java.time.OffsetDateTime.parse("2026-12-22T13:28:00+01:00")
+        val late = planned.plusMinutes(72)
+        val old = shownTime(DelayDisplay.RealtimeAndDelay, late, planned, realtime = true, delayMinutes = 72, old = true)
+        assertEquals("~14:40", old.marked("14:40"))
+        assertEquals(72L, old.delay)
+        // The timetable's time is no guess, only the delay beside it is old.
+        val timetable = shownTime(DelayDisplay.PlannedAndDelay, late, planned, realtime = true, delayMinutes = 72, old = true)
+        assertTrue(timetable.old)
+        assertEquals("13:28", timetable.marked("13:28"))
+        // Without live times there is nothing old.
+        assertEquals("13:28", shownTime(DelayDisplay.RealtimeAndDelay, planned, planned, realtime = false, delayMinutes = 0, old = true).marked("13:28"))
     }
 }

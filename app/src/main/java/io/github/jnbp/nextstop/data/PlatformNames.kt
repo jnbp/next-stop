@@ -12,14 +12,18 @@ package io.github.jnbp.nextstop.data
  * the S-Bahn tunnels' 101 to 109 (Frankfurt, Stuttgart), with letters for sections
  * ("4a", "11 A-C"); for trams, buses and ferries a bay of 1 to MAX_BAY or a letter ("A",
  * "B2"). Anything else that is a bare number is left out; a text that says what it is
- * ("Pos. 11") stays as it is.
+ * ("Pos. 11") stays as it is. A railway that names platform and track apart ("2 t. 1" in Poland:
+ * peron 2, tor 1) is read as both (see platformAndTrack).
  */
 
-/** What a platform is called: a track ("Gleis"), a bay of a tram or bus stop ("Steig"), or a text that names itself. */
-enum class PlatformKind { Track, Bay, Text }
+/** What a platform is called: a track ("Gleis"), a bay of a tram or bus stop ("Steig"), a platform with a track of its own number, or a text that names itself. */
+enum class PlatformKind { Track, Bay, PlatformTrack, Text }
 
-/** A platform as it is shown: what it is called and its number or name, without a word in front. */
-data class ShownPlatform(val kind: PlatformKind, val name: String)
+/**
+ * A platform as it is shown: what it is called and its number or name, without a word in front.
+ * [track]: the track at the platform [name] where the railway names both ("Bahnsteig 2, Gleis 1"); null else.
+ */
+data class ShownPlatform(val kind: PlatformKind, val name: String, val track: String? = null)
 
 // The highest track number taken for a track of a station.
 private const val MAX_TRACK = 59
@@ -39,6 +43,23 @@ private val NUMBERED = Regex("^(\\d{1,3})\\s?([A-Za-z]{1,2}(\\s?-\\s?[A-Za-z])?)
 // A bay named by letters, with a number or not: "A", "B2", "AB".
 private val LETTERED = Regex("^[A-Za-z]{1,2}\\d{0,2}$")
 
+// Stations that number the platform and its track apart: Polish "2 t. 1", "Peron 2 tor 1", "II/tor 4"
+// (peron, tor), Czech and Slovak "nást. 2 kol. 3" (nástupiště/nástupište, kolej/koľaj). The word of the track must be there:
+// "2/1" alone says nothing.
+private val PLATFORM_AND_TRACK = Regex(
+    "^(?:(?:p(?:er(?:on)?)?|n[aá]st(?:upi[sš]t[eě])?)\\.?\\s*)?(\\d{1,2}[a-z]?|[ivx]{1,4})\\s*[,/]?\\s*(?:t(?:or)?|kol(?:ej|aj|ľaj)?|koľ(?:aj)?)\\.?\\s*(\\d{1,3}[a-z]?)$",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * The platform and the track of [text] where a railway names both apart ("2 t. 1" is 2 and 1, see
+ * PLATFORM_AND_TRACK); null for anything else.
+ */
+fun platformAndTrack(text: String?): Pair<String, String>? {
+    val match = PLATFORM_AND_TRACK.matchEntire(text?.trim()?.replace('\u00A0', ' ') ?: return null) ?: return null
+    return match.groupValues[1].uppercase() to match.groupValues[2]
+}
+
 /**
  * [platform] as it is shown for a ride of [product] (see above), or null where there is none
  * or it is not plausible. The kind follows the family of the product (see [modeFamily]): a bay
@@ -47,6 +68,7 @@ private val LETTERED = Regex("^[A-Za-z]{1,2}\\d{0,2}$")
 fun shownPlatform(platform: String?, product: String?): ShownPlatform? {
     val raw = platform?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val core = raw.replace(PLATFORM_WORD, "").trim()
+    platformAndTrack(raw)?.let { (name, track) -> return ShownPlatform(PlatformKind.PlatformTrack, name, track) }
     // The id of a stop point ("de:05314:61908:3:78") is never a platform.
     if (core.isEmpty() || ':' in core) return null
     val family = modeFamily(product.orEmpty())

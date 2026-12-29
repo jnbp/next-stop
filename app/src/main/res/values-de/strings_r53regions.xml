@@ -57,8 +57,6 @@
     <string name="r53_pack_loading">Stationsdaten für %1$s werden geladen …</string>
     <string name="r53_pack_progress">%1$s von %2$s MB</string>
     <string name="r53_pack_offline">Kein Netz</string>
-    <string name="r53_pack_failed_network">Laden unterbrochen. Was schon da ist, bleibt; einfach noch einmal versuchen.</string>
-    <string name="r53_pack_failed_integrity">Die geladene Datei war beschädigt und wurde verworfen. Bitte noch einmal laden.</string>
     <string name="r53_pack_failed_space">Zu wenig freier Speicher auf dem Handy.</string>
     <string name="r53_coverage_detail">Transitous: %1$d von %2$d Fahrplan-Feeds mit Echtzeit, %3$d mit Störungsmeldungen</string>
 </resources>

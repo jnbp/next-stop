@@ -55,6 +55,7 @@ class RegionPackQueueTest {
         val store = RegionPackStore(dir, freeBytes = { free })
         val packs = HashMap<String, RegionPack>()
         var conditions = PackConditions(foreground = true, network = PackNetwork.Connected)
+        var time = 0L
         val started = ArrayList<String>()
         val installed = ArrayList<String>()
         val queue: RegionPackQueue = RegionPackQueue(
@@ -64,6 +65,7 @@ class RegionPackQueueTest {
             },
             conditions = { conditions },
             onInstalled = { installed += it },
+            clock = { time },
         )
 
         fun pack(id: String, size: Int, date: String = "2026-12-01", seed: Int = id.hashCode()): RegionPack {
@@ -364,5 +366,48 @@ class RegionPackQueueTest {
         phone.queue.pump()
         assertEquals(listOf("alpha", "beta"), phone.installed)
         assertNull(phone.queue.job("beta"))
+    }
+
+    @Test
+    fun aBrokenConnectionIsTriedAgainByItselfLaterAndLater() {
+        // The network is there, only this connection breaks off (a train between two cells): not a failure for good.
+        val phone = Phone()
+        phone.pack("alpha", 200_000)
+        var reads = 0
+        phone.host.whileReading = { if (++reads == 4) throw IOException("connection reset") }
+        phone.add("alpha")
+        phone.queue.pump()
+        assertEquals(PackJobState.Failed, phone.state("alpha"))
+        val wait = phone.queue.millisToRetry()!!
+        assertEquals(packRetryWaitMillis(1, PackFailure.Network), wait)
+        // Not before its time, and never off screen.
+        phone.time += wait - 1
+        phone.queue.pump()
+        assertEquals(1, phone.host.requests.size)
+        phone.time += 1
+        phone.conditions = phone.conditions.copy(foreground = false)
+        phone.queue.pump()
+        assertEquals(1, phone.host.requests.size)
+        phone.conditions = phone.conditions.copy(foreground = true)
+        phone.queue.pump()
+        // What was loaded is continued, not loaded again.
+        assertTrue(phone.host.requests[1].second > 0)
+        assertEquals(listOf("alpha"), phone.installed)
+        assertNull(phone.queue.millisToRetry())
+        // A host that stays away is asked less and less often.
+        phone.host.down = true
+        phone.pack("beta", 20_000)
+        phone.add("beta")
+        val waits = (1..6).map {
+            phone.queue.pump()
+            phone.queue.millisToRetry()!!.also { next -> phone.time += next }
+        }
+        assertEquals(waits.sorted(), waits)
+        assertEquals(waits[4], waits[5])
+        // The user's own try starts anew.
+        phone.queue.enqueue("beta", 0)
+        assertEquals(0, phone.queue.job("beta")!!.attempts)
+        // Without room there is nothing to hurry for.
+        assertEquals(30 * 60_000L, packRetryWaitMillis(1, PackFailure.NoSpace))
     }
 }

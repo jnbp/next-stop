@@ -39,6 +39,10 @@ import io.github.jnbp.nextstop.wear.data.RescueOffer
  */
 @Composable
 fun RescueCard(offer: RescueOffer, onSwitch: () -> Unit, onLater: () -> Unit) {
+    if (Look.expressive) {
+        ExpressiveRescueCard(offer, onSwitch, onLater)
+        return
+    }
     // Never scrolls (#180): the question and "Switch" always stay; what does not fit goes first.
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
         FitColumn(top = 36.dp, bottom = 28.dp, horizontal = 24.dp, edge = 8.dp, spacing = 4.dp) {

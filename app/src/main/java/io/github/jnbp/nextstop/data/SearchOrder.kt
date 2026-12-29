@@ -337,10 +337,13 @@ private class DominanceFacts(val journey: Journey) {
  * and only change at another stop somewhere: the same number of rides (two at least), each
  * pair one run (the same handle, or the same line meeting at one end at the same planned
  * time), the first boarded and the last left at the same station at the same planned time.
- * Journeys on other lines, at other times or with a swapped rest are never such twins.
+ * Journeys on other lines, at other times or with a rest the user swapped are never such twins.
+ * Those the app put together (a tighter change, see TightJourneys.kt) are: the same bus and the
+ * same U-Bahn, one from the search and one made here, stood side by side in the chart. Times
+ * compare by the minute, as two sources give one run with and without its seconds.
  */
 fun sameRidesOtherChange(a: Journey, b: Journey): Boolean {
-    if (a === b || a.split != null || b.split != null) return false
+    if (a === b || restSwapped(a) || restSwapped(b)) return false
     val ridesA = a.rides
     val ridesB = b.rides
     if (ridesA.size < 2 || ridesA.size != ridesB.size) return false
@@ -348,8 +351,10 @@ fun sameRidesOtherChange(a: Journey, b: Journey): Boolean {
     val firstB = ridesB.first()
     val lastA = ridesA.last()
     val lastB = ridesB.last()
-    if (!sameStation(firstA.fromPlace, firstA.from, firstB.fromPlace, firstB.from) || plannedLeave(firstA) != plannedLeave(firstB)) return false
-    if (!sameStation(lastA.toPlace, lastA.to, lastB.toPlace, lastB.to) || plannedReach(lastA) != plannedReach(lastB)) return false
+    // The times first: they tell most pairs of one line apart without comparing names.
+    if (plannedLeave(firstA) != plannedLeave(firstB) || plannedReach(lastA) != plannedReach(lastB)) return false
+    if (!sameStation(firstA.fromPlace, firstA.from, firstB.fromPlace, firstB.from)) return false
+    if (!sameStation(lastA.toPlace, lastA.to, lastB.toPlace, lastB.to)) return false
     if (!ridesA.indices.all { sameVehicleInJourneys(ridesA[it], ridesB[it]) }) return false
     // Somewhere the change is at another stop; else they are the same journey.
     return ridesA.indices.any { index ->
@@ -358,9 +363,15 @@ fun sameRidesOtherChange(a: Journey, b: Journey): Boolean {
     }
 }
 
-private fun plannedLeave(ride: Leg) = (ride.plannedDeparture ?: ride.departure).toInstant()
+// The minute (since the epoch) a ride leaves and arrives as planned.
+private fun plannedLeave(ride: Leg) = Math.floorDiv((ride.plannedDeparture ?: ride.departure).toEpochSecond(), 60L)
 
-private fun plannedReach(ride: Leg) = (ride.plannedArrival ?: ride.arrival).toInstant()
+private fun plannedReach(ride: Leg) = Math.floorDiv((ride.plannedArrival ?: ride.arrival).toEpochSecond(), 60L)
+
+// True where the user swapped the rest of [journey] at a change (see adaptJourney), not the app.
+// A variant picked at its other change point (see switchToAltChange) names the one it came from
+// and stays its twin, also where the app had made it.
+private fun restSwapped(journey: Journey): Boolean = journey.split != null && journey.userSwap && journey.altChanges.isEmpty()
 
 // One vehicle in two journeys, boarded or left at other stops.
 private fun sameVehicleInJourneys(a: Leg, b: Leg): Boolean {
@@ -433,7 +444,9 @@ private fun withOffers(kept: Journey, others: List<Journey>): Journey {
  * ([Journey.altChanges]). A journey that offers the other already (the variant the user
  * switched to, see [switchToAltChange]) stays as it is, and so does one already shown (its key
  * in [shownKeys]): the pick, the stops loaded for it and a swapped rest stay with it, and a
- * better twin found later is offered on it. Genuinely different journeys stay apart.
+ * better twin found later is offered on it. Only where one of the two is the app's own and the
+ * twin that would go has the more relaxed worst change, both stay: the level filter would hide
+ * the shown one with its offer. Genuinely different journeys stay apart.
  */
 fun withAltChanges(journeys: List<Journey>, shownKeys: Set<String> = emptySet()): List<Journey> {
     if (journeys.size < 2) return journeys
@@ -441,7 +454,7 @@ fun withAltChanges(journeys: List<Journey>, shownKeys: Set<String> = emptySet())
     val groups = journeys.indices.groupBy { index ->
         val journey = journeys[index]
         val rides = journey.rides
-        if (rides.size < 2 || journey.split != null) {
+        if (rides.size < 2 || restSwapped(journey)) {
             null
         } else {
             "${rides.size}|${plannedLeave(rides.first())}|${plannedReach(rides.last())}|" +
@@ -474,6 +487,8 @@ fun withAltChanges(journeys: List<Journey>, shownKeys: Set<String> = emptySet())
                     else -> a
                 }
                 val other = if (keep === a) b else a
+                val appMade = a.split != null || b.split != null
+                if (appMade && !aOffersB && !bOffersA && ChangeQuality(other).worst < ChangeQuality(keep).worst) continue
                 result[first] = withOffers(keep, keep.altChanges.map { it.journey } + other + other.altChanges.map { it.journey })
                 dropped[second] = true
             }

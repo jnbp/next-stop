@@ -471,6 +471,7 @@ object FootPaths {
             connection.connectTimeout = TIMEOUT_MILLIS
             connection.readTimeout = TIMEOUT_MILLIS
             connection.setRequestProperty("User-Agent", AppUserAgent.value)
+            connection.askPacked()
             val code = connection.responseCode
             // Busy or broken for a moment: worth another try. Any other refusal stays one.
             if (code == 429 || code >= 500) {
@@ -478,7 +479,7 @@ object FootPaths {
                 return FootAnswer.Failed
             }
             if (code != HttpURLConnection.HTTP_OK) return FootAnswer.NoWay
-            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            val text = connection.countedInput(NetKind.Walk).bufferedReader().use { it.readText() }
             val path = parseFootRoute(text)
             return if (path == null || path.size < 2) FootAnswer.NoWay else FootAnswer.Way(path)
         } finally {

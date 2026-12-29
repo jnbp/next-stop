@@ -55,6 +55,11 @@ fun Leg.withRunStops(stops: List<Stopover>): Leg {
         arrival = last.arrival ?: arrival,
         plannedDeparture = plannedDep,
         plannedArrival = plannedArr,
+        // The run knows a changed platform too; the timetable's stays the ride's own where it has one.
+        departurePlatform = plausiblePlatform(first.departurePlatform, product) ?: departurePlatform,
+        arrivalPlatform = plausiblePlatform(last.arrivalPlatform, product) ?: arrivalPlatform,
+        plannedDeparturePlatform = plannedDeparturePlatform ?: plausiblePlatform(first.plannedDeparturePlatform, product),
+        plannedArrivalPlatform = plannedArrivalPlatform ?: plausiblePlatform(last.plannedArrivalPlatform, product),
         stopovers = stops.subList(board, alight + 1),
         realtime = realtime || live,
     )

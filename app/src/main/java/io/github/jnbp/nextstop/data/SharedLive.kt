@@ -108,13 +108,15 @@ private fun withSharedLive(leg: Leg, departure: Leg?, arrival: Leg?, span: Leg?)
     if (departure != null && departure !== leg) {
         val platform = departure.departurePlatform ?: result.departurePlatform
         if (departure.departure != result.departure || platform != result.departurePlatform) {
-            result = result.copy(departure = departure.departure, departurePlatform = platform)
+            // The timetable's platform comes with it, so a changed one stays marked as changed.
+            val planned = result.plannedDeparturePlatform ?: departure.plannedDeparturePlatform
+            result = result.copy(departure = departure.departure, departurePlatform = platform, plannedDeparturePlatform = planned)
         }
     }
     if (arrival != null && arrival !== leg) {
         val platform = arrival.arrivalPlatform ?: result.arrivalPlatform
         if (arrival.arrival != result.arrival || platform != result.arrivalPlatform || arrival.arrivalEstimated != result.arrivalEstimated || arrival.arrivalBasis != result.arrivalBasis) {
-            result = result.copy(arrival = arrival.arrival, arrivalPlatform = platform, arrivalEstimated = arrival.arrivalEstimated, arrivalBasis = arrival.arrivalBasis)
+            result = result.copy(arrival = arrival.arrival, arrivalPlatform = platform, plannedArrivalPlatform = result.plannedArrivalPlatform ?: arrival.plannedArrivalPlatform, arrivalEstimated = arrival.arrivalEstimated, arrivalBasis = arrival.arrivalBasis)
         }
     }
     if (span != null && span !== leg && span.cancelled != result.cancelled) {

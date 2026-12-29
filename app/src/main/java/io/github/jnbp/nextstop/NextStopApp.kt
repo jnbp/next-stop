@@ -75,6 +75,16 @@ class NextStopApp : Application() {
                 false
             }
         }
+        // What the app downloads, counted by kind on the phone only (see NetCount): in the developer options and the bug report.
+        io.github.jnbp.nextstop.data.NetCount.metered = { !RealtimeOverlays.unmetered() }
+        io.github.jnbp.nextstop.data.NetCount.systemBytes = {
+            val uid = android.os.Process.myUid()
+            val received = android.net.TrafficStats.getUidRxBytes(uid)
+            if (received < 0) -1L else received + android.net.TrafficStats.getUidTxBytes(uid).coerceAtLeast(0)
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            io.github.jnbp.nextstop.data.NetCount.install(java.io.File(noBackupFilesDir, "net-count.txt"))
+        }
         // The pace by bicycle of the bike combo, for every search (see BikePace).
         BikePace.kmh = UxPrefs(this).bikeSpeedKmh
         // The notification channels from before the five of today go (see ChannelKind).

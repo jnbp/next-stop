@@ -12,6 +12,9 @@ import io.github.jnbp.nextstop.data.WalkDetails
 import io.github.jnbp.nextstop.data.WalkSegmentKind
 import io.github.jnbp.nextstop.data.WalkTarget
 import io.github.jnbp.nextstop.data.WalkTargetKind
+import io.github.jnbp.nextstop.data.acrossPlatformMinutes
+import io.github.jnbp.nextstop.data.acrossPlatformWay
+import io.github.jnbp.nextstop.data.platformNumber
 import io.github.jnbp.nextstop.data.changeRidesAround
 import io.github.jnbp.nextstop.data.changeRidesOf
 import io.github.jnbp.nextstop.data.hasMeasuredChangeWay
@@ -83,6 +86,8 @@ data class WalkWay(
     val next: Leg? = null,
     val ride: Leg? = null,
     val change: Pair<Leg, Leg>? = null,
+    /** Both rides use one platform (see acrossPlatformWay): the way is straight across it, past no stairs or lifts. */
+    val onePlatform: Boolean = false,
 ) {
     /** The points of the way to its target. */
     val points: List<Pair<Double, Double>>
@@ -125,6 +130,7 @@ data class WalkShape(
  */
 internal object WalkWaySources {
     var stationWay: (Leg, Leg) -> StationWalkWay? = { arriving, next -> StationPaths.wayFor(arriving, next) }
+    var acrossPlatform: (Leg, Leg) -> List<Pair<Double, Double>>? = { arriving, next -> acrossPlatformWay(arriving, next) }
     var footWay: (Pair<Double, Double>, Pair<Double, Double>) -> List<Pair<Double, Double>> = { a, b -> FootPaths.wayBetween(a, b) }
     var footPath: (Leg) -> List<Pair<Double, Double>> = { FootPaths.pathFor(it) }
     var straightBetween: (Pair<Double, Double>, Pair<Double, Double>) -> Boolean = { a, b -> FootPaths.statusBetween(a, b) == FootWay.Straight }
@@ -132,6 +138,7 @@ internal object WalkWaySources {
 
     fun reset() {
         stationWay = { arriving, next -> StationPaths.wayFor(arriving, next) }
+        acrossPlatform = { arriving, next -> acrossPlatformWay(arriving, next) }
         footWay = { a, b -> FootPaths.wayBetween(a, b) }
         footPath = { FootPaths.pathFor(it) }
         straightBetween = { a, b -> FootPaths.statusBetween(a, b) == FootWay.Straight }
@@ -208,9 +215,13 @@ fun stationChangeWay(arriving: Leg, next: Leg): WalkWay? {
 
 /**
  * The way of the walk leg [walk], between the rides [change] where it is the walk of a change:
- * the measured way through the station where it is known, else its way on foot.
+ * straight across where both stop at one platform (see acrossPlatformWay), the measured way
+ * through the station where it is known, else its way on foot.
  */
 fun legWalkWay(walk: Leg, change: Pair<Leg, Leg>?): WalkWay {
+    change?.let { WalkWaySources.acrossPlatform(it.first, it.second) }?.let { across ->
+        return WalkWay(WalkWayKind.Leg, walk, across, across.last(), straight = false, stationWay = null, change = change, onePlatform = true)
+    }
     val station = change?.let { WalkWaySources.stationWay(it.first, it.second) }?.takeIf { it.points.size >= 2 }
     val path = station?.points ?: WalkWaySources.footPath(walk)
     // A way through the station leads to the platform itself, not to the entrance the walk aims for.
@@ -338,9 +349,30 @@ private fun sameRide(a: Leg, b: Leg): Boolean =
 /** The walk the big map shows for the change from [arriving] to [next] without a walk leg (#191): its way's. */
 internal fun changeFocusWalk(arriving: Leg, next: Leg): Leg? = changeWalkWay(arriving, next)?.walk
 
+/** The shape of a way across one platform: its two tracks, and nothing on the way (no escalator of that platform is taken). */
+private fun onePlatformShape(way: WalkWay): WalkShape {
+    val (arriving, next) = way.change!!
+    val planned = java.time.Duration.between(way.walk.departure, way.walk.arrival).toMinutes().coerceAtLeast(0)
+    return WalkShape(
+        way = way,
+        startLabel = platformNumber(arriving.arrivalPlatform)?.let { WalkEndLabel.Track(it) },
+        targetLabel = platformNumber(next.departurePlatform)?.let { WalkEndLabel.Track(it) },
+        startRide = null,
+        targetRide = null,
+        startLines = emptyList(),
+        targetLines = emptyList(),
+        targetIsPosition = false,
+        details = WalkDetails.EMPTY,
+        summaryPos = null,
+        minutes = acrossPlatformMinutes(way.path, planned),
+        targetName = null,
+    )
+}
+
 /** [way] with what is shown with it (see [WalkShape]). */
 fun walkShapeOf(way: WalkWay): WalkShape {
     val points = way.points
+    if (way.onePlatform) return onePlatformShape(way)
     return when (way.kind) {
         WalkWayKind.Leg -> {
             val walk = way.walk

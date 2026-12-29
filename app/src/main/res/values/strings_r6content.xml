@@ -18,6 +18,8 @@
     <string name="r6c_hero_spoken_arrival">Arrival at %1$s</string>
     <string name="r6c_hero_spoken_departure">Departure at %1$s</string>
     <string name="r6c_next_change">from %1$s · %2$s to change</string>
+    <!-- The same where the change cannot be made any more. -->
+    <string name="r6c_next_change_late">from %1$s · too late to change</string>
     <string name="r6c_plan_b">Plan B</string>
     <string name="r6c_change_short">Change</string>
     <string name="r6c_other_connection">Choose another connection</string>

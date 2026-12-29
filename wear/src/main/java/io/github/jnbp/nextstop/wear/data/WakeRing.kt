@@ -21,8 +21,14 @@ import org.json.JSONObject
 import io.github.jnbp.nextstop.wear.R
 import io.github.jnbp.nextstop.wear.ui.WakeAlarmActivity
 
-/** What the wake-up alarm of the phone says: where to get off ([stop]) and when ([arrival], a clock time "03:11"). */
-data class WakeInfo(val key: String, val stop: String, val arrival: String, val ring: Int)
+/**
+ * What the wake-up alarm of the phone says: where to get off ([stop]) and when ([arrival], a clock
+ * time "03:11"). It can be snoozed until [snoozeBy] (epoch ms); 0 from a phone that knows no snooze.
+ */
+data class WakeInfo(val key: String, val stop: String, val arrival: String, val ring: Int, val snoozeBy: Long = 0L) {
+    /** Whether "Schlummern" is offered at [nowMillis]. */
+    fun snoozable(nowMillis: Long): Boolean = nowMillis <= snoozeBy
+}
 
 /**
  * The wake-up alarm of the phone on the watch ([Protocol.PATH_WAKE]): every ring of the phone
@@ -75,7 +81,7 @@ object WakeRing {
             // "2026-01-01T03:11+01:00" → "03:11"
             text.substringAfter('T', "").take(5)
         }
-        val info = WakeInfo(root.optString("key"), root.optString("stop"), arrival, root.optInt("ring"))
+        val info = WakeInfo(root.optString("key"), root.optString("stop"), arrival, root.optInt("ring"), root.optLong("snoozeBy", 0L))
         if (ringing.value == info) return
         ringing.value = info
         ring(context, info)
@@ -86,6 +92,13 @@ object WakeRing {
         val app = context.applicationContext
         synchronized(order) { stop(app) }
         scope.launch { sending.withLock { WatchStore.sendToPhone(app, Protocol.MSG_WAKE_OK, ByteArray(0)) } }
+    }
+
+    /** "Schlummern" on the watch: quiet here and tells the phone, which rings both again later. */
+    fun snooze(context: Context) {
+        val app = context.applicationContext
+        synchronized(order) { stop(app) }
+        scope.launch { sending.withLock { WatchStore.sendToPhone(app, Protocol.MSG_WAKE_SNOOZE, ByteArray(0)) } }
     }
 
     // The confirmations go to the phone one after the other.

@@ -37,8 +37,8 @@ object WatchScenarios {
     /** The start of every made-up trip key ("walk:toStart"); a real trip of the phone never has it. */
     const val KEY_PREFIX = "walk:"
 
-    /** The states of the live trip the walkthrough shows, in the order of a ride; rv144watchplanb: [Live.PlanB] is on board with the phone's Plan B of the change. */
-    enum class Live { ToStart, Boarding, OnBoard, Change, Delayed, Rescue, WalkToEnd, Arrived, PlanB }
+    /** The states of the live trip the walkthrough shows, in the order of a ride; rv144watchplanb: [Live.GetOff] is on board a minute before the change, [Live.PlanB] on board with the phone's Plan B of the change. */
+    enum class Live { ToStart, Boarding, OnBoard, Change, Delayed, Rescue, WalkToEnd, Arrived, PlanB, GetOff }
 
     /** A data item of the phone: where it lies ([path]) and its text. */
     data class Item(val path: String, val json: String)
@@ -174,6 +174,11 @@ object WatchScenarios {
                 walk = WalkSketch(adlershof.name, "Ziel", 52.434744, 13.541276, 52.433500, 13.545000, 3),
             )
             Live.Arrived -> base.copy(kind = StepKind.Arrived, place = adlershof.name, time = now, planIndex = 2, arrival = now)
+            // The next stop is the one to get off at, in a minute.
+            Live.GetOff -> snapshot(Live.OnBoard, now).copy(
+                time = now + MINUTE, stopsLeft = 1, progress = 0.45f,
+                stops = s5Stops.mapIndexed { index, stop -> stop.copy(time = now + MINUTE - (s5Stops.lastIndex - index) * 3 * MINUTE) },
+            )
             // rv144watchplanb: on board, and the phone's Live-Fahrt found three other ways on from the change.
             Live.PlanB -> snapshot(Live.OnBoard, now).copy(planB = planB(t, now))
         }

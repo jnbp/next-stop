@@ -126,6 +126,7 @@ object PlannedTripAlarms {
             return
         }
         TripState.shortcutAlert.value = AppPrefs(app).shortcutAlert
+        clearTripFreshnessFor(trip.journey)
         TripState.journey.value = trip.journey
         if (startTripService(app)) {
             DiagLog.i(TAG) { "companion started" }

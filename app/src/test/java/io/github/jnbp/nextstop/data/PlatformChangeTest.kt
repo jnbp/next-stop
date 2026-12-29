@@ -116,4 +116,42 @@ class PlatformChangeTest {
         val onBoard = u8.copy(stayOnBoard = true)
         assertNull(PlatformChange.walkBetween(s25, onBoard, rail, this::ends) { _, _ -> 300 })
     }
+
+    @Test
+    fun twoTracksOfOneIslandAreProvenByTheMapOnly() {
+        // Mannheim Hbf as in osm-baden-wuerttemberg.json: track 4 and 5 share an island, 5 and 7 do not.
+        val platforms = listOf(
+            OsmPlatform(49.480263 to 8.467752, 49.477781 to 8.472738, "2;3", "0", listOf("S10", "S5")),
+            OsmPlatform(49.48013 to 8.467602, 49.47775 to 8.472334, "4;5", "0", listOf("S5")),
+            OsmPlatform(49.479847 to 8.467645, 49.477511 to 8.472385, "7;8", "0", emptyList()),
+        )
+        fun ends(line: String, track: String?) = PlatformChange.Ends(complex, platformsOfLine(line, track, platforms))
+        assertTrue(PlatformChange.oneIsland(ends("ICE 1", "5"), ends("ICE 103", "4")))
+        assertFalse(PlatformChange.oneIsland(ends("ICE 1", "5"), ends("ICE 103", "7")))
+        // Without a track the S5 may use two islands: nothing is proven. Nor without any platform.
+        assertFalse(PlatformChange.oneIsland(ends("S5", null), ends("ICE 103", "4")))
+        assertFalse(PlatformChange.oneIsland(ends("ICE 1", null), ends("ICE 103", null)))
+        assertFalse(PlatformChange.oneIsland(null, ends("ICE 103", "4")))
+        // Mapped "Gleis 3/4" or "2, 3" instead of "3;4" it is the same island.
+        for (ref in listOf("Gleis 3/4", "3/4", "3, 4")) {
+            val island = listOf(platforms[1].copy(ref = ref, lines = emptyList()))
+            assertTrue(ref, PlatformChange.oneIsland(PlatformChange.Ends(complex, platformsOfLine("RE 1", "3", island)), PlatformChange.Ends(complex, platformsOfLine("RE 2", "4", island))))
+        }
+        // Equal numbers at another station complex are no platform shared.
+        assertFalse(PlatformChange.oneIsland(ends("ICE 1", "5"), PlatformChange.Ends(Any(), listOf(platforms[1]))))
+    }
+
+    @Test
+    fun theWayAcrossAPlatformIsStraightAndShort() {
+        val arriving = s25.copy(arrivalPlatform = "5", path = listOf(49.4900 to 8.4600, 49.47900 to 8.46995))
+        val next = u8.copy(departurePlatform = "Gleis 4", path = listOf(49.47895 to 8.47015, 49.4700 to 8.4900))
+        val way = acrossPlatformWay(arriving, next) { _, _ -> true }
+        assertEquals(listOf(49.47900 to 8.46995, 49.47895 to 8.47015), way)
+        assertNull(acrossPlatformWay(arriving, next) { _, _ -> false })
+        assertTrue(otherEdge(arriving, next))
+        assertFalse(otherEdge(arriving, next.copy(departurePlatform = "5")))
+        assertFalse(otherEdge(arriving, next.copy(departurePlatform = null)))
+        assertEquals(1L, acrossPlatformMinutes(way!!, planned = 2))
+        assertEquals(0L, acrossPlatformMinutes(way, planned = 0))
+    }
 }

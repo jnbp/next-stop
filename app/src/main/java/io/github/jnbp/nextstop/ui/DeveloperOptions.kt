@@ -47,6 +47,7 @@ import io.github.jnbp.nextstop.BuildConfig
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.AppPrefs
 import io.github.jnbp.nextstop.data.DiagLog
+import io.github.jnbp.nextstop.data.NetCount
 import io.github.jnbp.nextstop.data.DiagReportInput
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import io.github.jnbp.nextstop.ui.theme.AppFont
@@ -79,6 +80,17 @@ private const val LOG_TAG = "Developer"
 
 // The numbers of the jank meter are read again this often while the options show them (ms).
 private const val JANK_REFRESH_MILLIS = 1_000L
+
+// The developer options show the data used on this many days; the copy has all kept.
+private const val NET_DAYS_SHOWN = 2
+
+/** What the app downloaded on the last [days] days it counted, by kind (see NetCount), the newest first. */
+internal fun netCountText(days: Int): String {
+    NetCount.save()
+    return NetCount.tally.days().take(days).joinToString("\n") { day ->
+        (listOf(day) + NetCount.tally.lines(day)).joinToString("\n")
+    }
+}
 
 /** The version of the app, and above it the developer options once they are unlocked. */
 @Composable
@@ -157,6 +169,7 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
     var reportOpen by remember { mutableStateOf(false) }
     var sourceCheckOpen by remember { mutableStateOf(false) }
     var vbbCheckOpen by remember { mutableStateOf(false) }
+    var netDays by remember { mutableStateOf("") }
     var crashShown by remember { mutableStateOf<String?>(null) }
     var sunIntroShown by remember { mutableStateOf(false) }
     // rv116: the dialog of the simulated live trip (see TripSimulationUi.kt).
@@ -166,6 +179,7 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
         val (crash, count) = withContext(Dispatchers.IO) { DiagCapture.lastCrashTime(context) to DiagCapture.eventCount(context) }
         crashTime = crash
         events = count
+        netDays = withContext(Dispatchers.IO) { netCountText(NET_DAYS_SHOWN) }
     }
     SunSideSetting.load(context)
     // Shown from here it stays due: the next hint of a ride opens it again.
@@ -188,8 +202,9 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
     val jankRows = 1 + if (jankOn) jankLines.size.coerceAtLeast(1) + 4 else 0
     // One more for the copy of the chart's measurement (see ChartPerf), one for its selection (r47).
     // One more for the preview of the regions (r53), unless the build names a pack server (r61).
+    // One more for the data used by kind of request (see NetCount).
     // One more for the check of the VBB access (r56); one for the simulated live trip (rv116).
-    val rows = (if (crashTime != null) 17 else 16) + jankRows - (if (regionHost) 1 else 0)
+    val rows = (if (crashTime != null) 18 else 17) + jankRows - (if (regionHost) 1 else 0)
     val last = rows - 1
     SettingsGroup(label = stringResource(R.string.developer_options)) {
         // Counted afresh each time the rows are composed.
@@ -256,6 +271,21 @@ private fun DeveloperOptions(prefs: AppPrefs, onHide: () -> Unit) {
             title = stringResource(R.string.developer_perf_lab),
             text = stringResource(R.string.developer_perf_lab_text),
             onClick = { PerfLab.shown = true },
+        )
+        // What the app downloaded, by day and kind (see NetCount); a tap copies all days.
+        DevActionRow(
+            shape = groupShape(index++, last),
+            title = stringResource(R.string.net_count_title),
+            text = netDays.ifEmpty { stringResource(R.string.net_count_none) } + "\n" + stringResource(R.string.net_count_text),
+            onClick = {
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) { netCountText(days = Int.MAX_VALUE) }
+                    netDays = withContext(Dispatchers.IO) { netCountText(NET_DAYS_SHOWN) }
+                    context.getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Next Stop", text))
+                    Toast.makeText(context, R.string.r5perf_jank_copied, Toast.LENGTH_SHORT).show()
+                }
+            },
         )
         // Transitous against the realtime sources of a stop, while the window is open (see SourceCheck).
         DevActionRow(

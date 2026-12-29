@@ -101,6 +101,16 @@ most kinds of trains. The display name then goes through the existing DB-style n
 | Journey dedup of one train from two feeds | `SearchOrder.withoutSameRunTwins` | already by train number and ≤400 m (unchanged) |
 | Stored keys | `StationIdentity.stationKey`, `noteStored`, `resolveId` | `ifopt:` / `uic:` / `vbb:` key stored beside the id, see below |
 
+## One platform
+
+"Gleicher Bahnsteig" never follows from equal track numbers alone: by the timetable only at the very
+same stop id with the same number (`samePlatformByNumbers`), else by the map (`OsmPlatform`, whose `ref`
+names every track of an island: "4;5"). `PlatformChange.oneIsland` is the strict form: each of the two rides
+may use exactly one platform of the station, by its line and track, and it is the same one. Then a walk
+the provider put between them (it has one for every change of track) is drawn straight across, passes
+no lift or escalator and says "gleicher Bahnsteig, gegenüber" (`acrossPlatformWay`, `WalkWay.onePlatform`):
+Mannheim Hbf, track 5 to 4. The packs have the refs already; nothing in them had to change.
+
 ## Cost
 
 `facts()` is computed once per stop (id, name, product count) and cached (cleared above 8192

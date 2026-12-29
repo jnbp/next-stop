@@ -12,6 +12,13 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -73,7 +80,7 @@ import org.maplibre.android.snapshotter.MapSnapshotter
  * place cards beside them, a warning mark where a notice touches them), the notices of the
  * cards as warning markers at their stops, and the saved routes as faint dashed lines. The
  * pins are drawn by Compose over the picture, so each can be tapped; a tap on the map itself
- * opens the Map tab on the same area.
+ * opens the same map large over the page (WaysMapLarge), with the same pins and their taps.
  */
 
 /** A place as a pin: [minutes] the travel time from its card, [affected] a notice touches it. */
@@ -176,6 +183,8 @@ fun WaysMapHeader(
     onMap: (List<Pair<Double, Double>>) -> Unit,
     modifier: Modifier = Modifier,
     areas: List<WaysMapArea> = emptyList(),
+    heightDp: Int = WAYS_MAP_HEIGHT,
+    large: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -185,7 +194,7 @@ fun WaysMapHeader(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(WAYS_MAP_HEIGHT.dp)
+            .height(heightDp.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(AppColors.Chip)
             .border(1.dp, AppColors.GlassBorder, RoundedCornerShape(28.dp)),
@@ -200,14 +209,14 @@ fun WaysMapHeader(
             areas.filter { inHomeRegion(it.position, anchor) }.flatMap { areaBounds(it) }
         val shownPoints = fitPoints.ifEmpty { listOf(BERLIN_MIDDLE) }
         val camera = remember(shownPoints, widthDp) {
-            waysCamera(shownPoints, widthDp.toDouble(), WAYS_MAP_HEIGHT.toDouble(), MAP_PAD)
+            waysCamera(shownPoints, widthDp.toDouble(), heightDp.toDouble(), MAP_PAD)
                 ?: WaysCamera(waysMercatorX(BERLIN_MIDDLE.second), waysMercatorY(BERLIN_MIDDLE.first), MIN_FIT_ZOOM)
         }
-        val key = String.format(Locale.ROOT, "%s|%d|%.6f|%.6f|%.2f", styleUrl, widthDp, camera.centerX, camera.centerY, camera.zoom)
+        val key = String.format(Locale.ROOT, "%s|%dx%d|%.6f|%.6f|%.2f", styleUrl, widthDp, heightDp, camera.centerX, camera.centerY, camera.zoom)
         var picture by remember(key) { mutableStateOf<Bitmap?>(WaysMapCache.pictures.get(key)) }
         LaunchedEffect(key) {
             if (picture != null) return@LaunchedEffect
-            val made = snapshotBase(context, styleUrl, widthDp, WAYS_MAP_HEIGHT, camera, density)
+            val made = snapshotBase(context, styleUrl, widthDp, heightDp, camera, density)
             if (made != null) {
                 WaysMapCache.pictures.put(key, made)
                 picture = made
@@ -219,13 +228,20 @@ fun WaysMapHeader(
             if (picture != null && settle.value < 1f) settle.animateTo(1f, tween(MAP_SETTLE_MILLIS))
         }
         val width = widthDp.toDouble()
-        val height = WAYS_MAP_HEIGHT.toDouble()
+        val height = heightDp.toDouble()
         fun inside(at: Pair<Double, Double>): Boolean = at.first in -8.0..(width + 8.0) && at.second in -8.0..(height + 8.0)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .semantics { contentDescription = description }
-                .clickable(role = Role.Button) { onMap(shownPoints) },
+                .then(
+                    if (large) {
+                        Modifier
+                    } else {
+                        Modifier
+                            .semantics { contentDescription = description }
+                            .clickable(role = Role.Button) { onMap(shownPoints) }
+                    },
+                ),
         ) {
             picture?.let { shown ->
                 Image(
@@ -388,6 +404,23 @@ fun WaysMapHeader(
                 }
             }
         }
+        if (large) {
+            // Opened large: the Map tab (with its own search and stops) stays one tap away.
+            Text(
+                text = stringResource(R.string.myways_map_big),
+                color = AppColors.Ink,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(12.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(AppColors.Card)
+                    .clickable(role = Role.Button) { onMap(shownPoints) }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
+        }
         if (places.isEmpty()) {
             Text(
                 text = stringResource(R.string.ways_map_hint),
@@ -396,7 +429,8 @@ fun WaysMapHeader(
                 fontSize = 12.sp,
                 maxLines = 2,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
+                    // Opened large, the hint stands at the top: the bottom holds "Im Karten-Tab öffnen".
+                    .align(if (large) Alignment.TopStart else Alignment.BottomStart)
                     .padding(10.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(AppColors.Card)
@@ -542,3 +576,69 @@ private val BERLIN_MIDDLE = 52.52 to 13.405
 // The marks of places beyond the edge: their size, and how far inside the edge their middle sits.
 private const val EDGE_MARK = 28.0
 private const val EDGE_INSET = 18.0
+
+/**
+ * The map of "My routes" opened large over the page (a tap on the small one): the same pins,
+ * notices, routes and circles, as tall as the screen allows, with their own taps; a tap on a
+ * pin or a notice closes it first, so the card, the route or the notice shows on the page. The
+ * round close button at the top and Back close it; "Im Karten-Tab öffnen" goes on to the Map tab.
+ */
+@Composable
+fun WaysMapLarge(
+    here: Pair<Double, Double>?,
+    places: List<WaysMapPlace>,
+    notices: List<WaysMapNotice>,
+    routes: List<WaysMapRoute>,
+    areas: List<WaysMapArea>,
+    onNotice: (String) -> Unit,
+    onMap: (List<Pair<Double, Double>>) -> Unit,
+    onClose: () -> Unit,
+) {
+    val closingPlaces = places.map { place -> place.copy(onClick = { onClose(); place.onClick() }) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(
+            modifier = Modifier
+                .testTag(UiTags.WAYS_MAP_LARGE)
+                .fillMaxSize()
+                .background(AppColors.PlainGround)
+                .safeDrawingPadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                RoundButton(
+                    glyph = Glyph.Close,
+                    description = stringResource(R.string.myways_map_close),
+                    onClick = onClose,
+                    solid = true,
+                    modifier = Modifier.testTag(UiTags.WAYS_MAP_LARGE_CLOSE),
+                )
+                Text(
+                    text = stringResource(R.string.tab_favorites),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    maxLines = 1,
+                )
+            }
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                WaysMapHeader(
+                    here = here,
+                    places = closingPlaces,
+                    notices = notices,
+                    routes = routes,
+                    areas = areas,
+                    onNotice = { id ->
+                        onClose()
+                        onNotice(id)
+                    },
+                    onMap = { points ->
+                        onClose()
+                        onMap(points)
+                    },
+                    heightDp = maxHeight.value.toInt().coerceAtLeast(WAYS_MAP_HEIGHT),
+                    large = true,
+                )
+            }
+        }
+    }
+}

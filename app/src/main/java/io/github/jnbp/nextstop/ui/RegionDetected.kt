@@ -158,7 +158,7 @@ internal fun DetectedRegion(
         if (job != null && job.state != PackJobState.Failed) {
             PackProgressBar(job, Modifier.fillMaxWidth())
             Text(
-                text = packStatus(row, job).first + if (continueNote) " · " + stringResource(R.string.rv83_continue) else "",
+                text = packStatus(row, job) + if (continueNote) " · " + stringResource(R.string.rv83_continue) else "",
                 color = AppColors.Muted,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,

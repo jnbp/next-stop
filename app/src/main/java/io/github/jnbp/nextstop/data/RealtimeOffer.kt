@@ -11,6 +11,10 @@ package io.github.jnbp.nextstop.data
  *    national feed has realtime for a part of its operators");
  *  - other countries: the operators with live times that Transitous's feed list names (where the
  *    row is the whole country), else how many of its data sets have live times.
+ *  - a country whose whole timetable comes from a handful of data sources ([FEW_SOURCES]) names
+ *    them, with or without live times: "every connection by the timetable" stood under Nigeria,
+ *    where the one source is the ferries of Lagos. The feed list cannot tell a national timetable
+ *    from one operator, so the line claims neither; it says whose timetable it is.
  * The coverage table knows nothing per mode outside Germany, so nothing per mode is said there.
  * No Android: tested on the JVM (RealtimeOfferTest).
  */
@@ -32,7 +36,10 @@ sealed class RealtimeOffer {
     /** Live times for a part, nothing more known. */
     object Some : RealtimeOffer()
 
-    /** Every connection by the timetable, no live times. */
+    /** All there is comes from these few data sources by [names]; [live]: with live times. */
+    data class FewSources(val names: List<String>, val live: Boolean) : RealtimeOffer()
+
+    /** By the timetable of many data sources, no live times. */
     object TimetableOnly : RealtimeOffer()
 
     /** Not known: nothing is said. */
@@ -40,6 +47,16 @@ sealed class RealtimeOffer {
 }
 
 private const val OFFER_NAMES = 2
+
+/** Up to so many timetable feeds a country's sources are named instead of praised (FEW_FEEDS of tools/build_region_coverage.py). */
+const val FEW_SOURCES = 3
+
+/** The names of the few data sources all of a country comes from ([FEW_SOURCES]); null where it has more, or they are not known by name. */
+fun fewSources(coverage: CountryCoverage?): List<String>? {
+    if (coverage == null || coverage.timetable != Support.Yes || coverage.datasetsOnly || coverage.operatorsMore > 0) return null
+    if (coverage.feeds !in 1..FEW_SOURCES || coverage.operators.isEmpty()) return null
+    return coverage.operators.map { it.name }
+}
 
 /**
  * What is live in a region of [country] (ISO code): [ownSource] where the app's own sources answer
@@ -51,6 +68,8 @@ fun realtimeOffer(country: String, ownSource: Boolean, coverage: CountryCoverage
     if (ownSource) return RealtimeOffer.Modes(Support.Yes, Support.Yes, Support.Yes)
     val level = coverage?.realtime ?: return RealtimeOffer.Unknown
     if (country.equals("DE", ignoreCase = true)) return RealtimeOffer.Modes(Support.Yes, level, level)
+    val few = fewSources(coverage)
+    if (few != null && level != Support.Partly) return RealtimeOffer.FewSources(few, live = level == Support.Yes)
     if (level == Support.No) return RealtimeOffer.TimetableOnly
     if (level == Support.Yes) return RealtimeOffer.Everywhere
     val live = coverage.operators.filter { it.realtime }

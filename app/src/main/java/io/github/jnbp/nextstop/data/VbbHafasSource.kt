@@ -338,6 +338,7 @@ class VbbHafasSource(
             plannedTime = planned,
             delaySeconds = live?.let { ChronoUnit.SECONDS.between(planned, it).toInt() },
             platform = item.optString("rtTrack").ifEmpty { item.optString("track") }.ifEmpty { null },
+            plannedPlatform = item.optString("track").ifEmpty { null },
             cancelled = item.optBoolean("cancelled", false),
             tripId = item.optJSONObject("JourneyDetailRef")?.optString("ref")?.ifEmpty { null },
             warnings = messages(item),
@@ -351,18 +352,27 @@ class VbbHafasSource(
             val name = item.optString("name").ifEmpty { return@mapNotNull null }
             val plannedDeparture = time(item, "depDate", "depTime")
             val liveDeparture = time(item, "rtDepDate", "rtDepTime")
+            val plannedArrival = time(item, "arrDate", "arrTime")
+            val liveArrival = time(item, "rtArrDate", "rtArrTime")
             Stopover(
                 name = name,
-                arrival = time(item, "rtArrDate", "rtArrTime") ?: time(item, "arrDate", "arrTime"),
+                arrival = liveArrival ?: plannedArrival,
                 departure = liveDeparture ?: plannedDeparture,
                 place = place(item),
                 delaySeconds = if (liveDeparture != null && plannedDeparture != null) {
                     ChronoUnit.SECONDS.between(plannedDeparture, liveDeparture).toInt()
+                } else if (liveArrival != null && plannedArrival != null) {
+                    // The last stop has an arrival only; its live time counts too.
+                    ChronoUnit.SECONDS.between(plannedArrival, liveArrival).toInt()
                 } else {
                     null
                 },
-                plannedArrival = time(item, "arrDate", "arrTime"),
+                plannedArrival = plannedArrival,
                 plannedDeparture = plannedDeparture,
+                arrivalPlatform = item.optString("rtArrTrack").ifEmpty { item.optString("arrTrack") }.ifEmpty { null },
+                departurePlatform = item.optString("rtDepTrack").ifEmpty { item.optString("depTrack") }.ifEmpty { null },
+                plannedArrivalPlatform = item.optString("arrTrack").ifEmpty { null },
+                plannedDeparturePlatform = item.optString("depTrack").ifEmpty { null },
             )
         }
     }
@@ -585,11 +595,12 @@ object VbbHttp : VbbTransport {
             connection.readTimeout = READ_MILLIS
             // Errors found before "format" is read come as XML unless JSON is asked for here too.
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             val code = connection.responseCode
             val body = if (code in 200..299) {
-                connection.inputStream.bufferedReader().use { it.readText() }
+                connection.countedInput(NetKind.Hafas).bufferedReader().use { it.readText() }
             } else {
-                connection.errorStream?.bufferedReader()?.use { reader ->
+                connection.unpackedError()?.bufferedReader()?.use { reader ->
                     val buffer = CharArray(ERROR_CHARS)
                     val read = reader.read(buffer)
                     if (read > 0) String(buffer, 0, read) else ""

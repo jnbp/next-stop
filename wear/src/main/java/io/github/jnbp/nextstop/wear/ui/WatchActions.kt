@@ -146,10 +146,11 @@ private fun measureWordSafe(measurer: TextMeasurer, text: String, style: TextSty
  * ([EdgeLabel]); [spoken] is what TalkBack says, the full wording.
  */
 @Composable
-fun EdgeAction(text: String, onClick: () -> Unit, icon: Int? = null, primary: Boolean = false, spoken: String = text, size: EdgeButtonSize = EdgeButtonSize.Medium) {
+fun EdgeAction(text: String, onClick: () -> Unit, icon: Int? = null, primary: Boolean = false, spoken: String = text, size: EdgeButtonSize = EdgeButtonSize.Medium, modifier: Modifier = Modifier) {
     val press = remember { MutableInteractionSource() }
     EdgeButton(
         onClick = onClick,
+        modifier = modifier,
         buttonSize = size,
         colors = if (primary) brandButtonColors() else brandTonalButtonColors(),
         interactionSource = press,

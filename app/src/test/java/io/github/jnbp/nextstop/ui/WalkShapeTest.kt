@@ -172,4 +172,28 @@ class WalkShapeTest {
         }
         assertEquals(emptyList<String>(), offenders)
     }
+
+    @Test
+    fun aChangeOnOnePlatformGoesStraightAcrossWithoutTheWayThroughTheStation() {
+        standIns(measured)
+        val arriving = subway.copy(arrivalPlatform = "5")
+        val next = suburban.copy(departurePlatform = "4")
+        WalkWaySources.stationWay = { _, _ -> measured }
+        WalkWaySources.acrossPlatform = { a, n -> if (a === arriving && n === next) listOf(a.path.last(), n.path.first()) else null }
+        val walk = Leg(
+            null, "walking", true, "Musterbahnhof", "Musterbahnhof", start.plusMinutes(10), null, start.plusMinutes(12), null,
+            null, null, null, false, path = measured.points,
+        )
+        val shape = walkShapeOf(legWalkWay(walk, arriving to next))
+        assertTrue(shape.way.onePlatform)
+        assertEquals(listOf(subwayEnd, suburbanStart), shape.points)
+        // No escalator, lift or stairs is named, and it is no "straight line" for want of a way.
+        assertTrue(shape.details.isEmpty)
+        assertTrue(shape.wayParts.isEmpty())
+        assertEquals(false, shape.way.straight)
+        assertEquals(WalkEndLabel.Track("5"), shape.startLabel)
+        assertEquals(WalkEndLabel.Track("4"), shape.targetLabel)
+        // Any other change keeps the measured way.
+        assertEquals(measured.points, legWalkWay(walk, arriving to next.copy(departurePlatform = "7")).path)
+    }
 }

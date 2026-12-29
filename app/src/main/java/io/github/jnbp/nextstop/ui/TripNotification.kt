@@ -18,7 +18,6 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.os.Build
-import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
@@ -63,9 +62,6 @@ private val TRIP_CHANNEL = AppChannel.of(NotifyFeature.Trip).id
 private fun ensureTripChannel(context: Context) = ensureChannel(context, AppChannel.of(NotifyFeature.Trip))
 internal const val TRIP_NOTIFICATION = 1
 const val ACTION_OPEN_TRIP = "io.github.jnbp.nextstop.OPEN_TRIP"
-
-// The extras key of Android 16 by which a notification asks to be shown as a Live Update.
-private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
 
 // Walks and waits on the bar of a Live Update, and the dots of steps on foot.
 private const val WALK_ARGB = 0xFF8D96A8.toInt()
@@ -161,7 +157,15 @@ fun tripNotification(context: Context, journey: Journey?, now: OffsetDateTime, a
         place = placeLine(context, step, journey),
         then = thenLine(context, step, journey),
         time = timeLabel(context, step, minutes, about = true),
-        chip = timeLabel(context, step, minutes, about = false),
+        // The number of the step card for the chip of the status bar ("5′", "jetzt", "12:07").
+        chip = statusChipText(
+            arrived = step.kind == StepKind.Arrived,
+            minutes = minutes,
+            now = context.getString(R.string.trip_now),
+            minutesText = { context.getString(R.string.trip_unit_minutes, it) },
+            showsClock = NotificationClock::shows,
+            clock = { stepShownTime(context, step).clock.clock() },
+        ),
         // r65: an automatic check of the way on from the GPS arrival, as a quiet line.
         hint = boardingHint(context, step, journey) ?: gpsReplanHint(context, journey),
         // As the delay setting says (see shownTime): with the coloured time alone no "+2" stands in the
@@ -358,7 +362,7 @@ internal fun stepShownTime(context: Context, step: TripStep): ShownTime = stepSh
  */
 internal fun stepShownTime(display: DelayDisplay, step: TripStep): ShownTime {
     if (step.estimated && step.kind != StepKind.Board) return shownTime(display, step.time, null, step.leg?.realtime == true, 0L, estimated = true)
-    return shownTime(display, step.time, stepPlannedTime(step), step.leg?.realtime == true, stepDelay(step))
+    return shownTime(display, step.time, stepPlannedTime(step), step.leg?.realtime == true, stepDelay(step), old = io.github.jnbp.nextstop.data.liveIsOld(step.leg))
 }
 
 /** The clock time of the next step and, as the delay setting says, its delay ("08:37 +1"); never a delay for an estimate. */
@@ -1053,17 +1057,17 @@ private fun liveUpdate(
         .addAction(
             Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_stat_trip), endLabel, end).build(),
         )
-        .addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        .setRequestPromotedOngoing(true)
     // The badge of the line instead of the logo of the app.
     content.step.leg?.let { builder.setLargeIcon(Icon.createWithBitmap(lineBadgeIcon(context, it))) }
     // The minutes in the chip of the status bar. The short critical text comes first; the time
     // of the next step is the system's fallback for the chip (it counts down to it while that
     // lies ahead), for builds of the system that leave the short text out. Without it the
     // chip has nothing but the icon.
-    val time = content.chip
-    if (time != null) {
-        builder.setShortCriticalText(time)
-            .setWhen(content.step.time.toInstant().toEpochMilli())
+    // A text too long for the chip is left out (see statusChipText); the time of the step stays as its fallback.
+    content.chip?.let { builder.setShortCriticalText(it) }
+    if (statusChipShowsWhen(arrived = content.step.kind == StepKind.Arrived)) {
+        builder.setWhen(content.step.time.toInstant().toEpochMilli())
             .setShowWhen(true)
     } else {
         builder.setShowWhen(false)

@@ -78,6 +78,12 @@ object WatchSettingKeys {
     const val MAP_FADE = "mapFade"
 
     /**
+     * "true"/"false": the classic look of the watch app, as it was up to 0.4 (default off: the
+     * expressive look with the colours of the lines and big shapes, see the watch's Look.kt).
+     */
+    const val CLASSIC_DESIGN = "classicDesign"
+
+    /**
      * Where the watch's accent comes from: a name of AccentChoice ("Phone": as the phone's
      * colour scheme, the default; "NextStop": the Next Stop blue; "Custom": [ACCENT_CUSTOM]).
      */

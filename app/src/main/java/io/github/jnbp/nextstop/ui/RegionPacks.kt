@@ -9,6 +9,8 @@ import io.github.jnbp.nextstop.data.AppUserAgent
 import io.github.jnbp.nextstop.data.BundledRegion
 import io.github.jnbp.nextstop.data.ChangePositions
 import io.github.jnbp.nextstop.data.DiagLog
+import io.github.jnbp.nextstop.data.NetKind
+import io.github.jnbp.nextstop.data.countedInput
 import io.github.jnbp.nextstop.data.GERMAN_REGION_NAMES
 import io.github.jnbp.nextstop.data.HereCard
 import io.github.jnbp.nextstop.data.InstalledRegion
@@ -99,6 +101,7 @@ object RegionPacks {
     private const val KEY_QUEUE = "queue"
     private const val KEY_AUTO_IDS = "autoIds"
     private const val TIMEOUT_MILLIS = 15_000
+    private const val NOT_OFFERED = "not offered"
 
     // A host that did not answer is not asked again by itself before this (the page "Regionen" asks at once).
     private const val MANIFEST_RETRY_MILLIS = 10L * 60 * 1000
@@ -273,27 +276,44 @@ object RegionPacks {
         }
     }
 
+    // Set where the last download found another host than its manifest says (a file gone or not the one promised).
+    @Volatile
+    private var manifestDoubted = false
+
+    // The wait for the next try of a failed download. Off screen the try itself waits (allowedNow); nothing wakes the phone for it.
+    private var retryTimer: kotlinx.coroutines.Job? = null
+
     // The download manager: one region at a time, on the thread of [pump] (see RegionPackQueue).
     private val queue: RegionPackQueue = RegionPackQueue(
         install = { job, onProgress, isCancelled ->
+            // The last try found no file of this manifest: the host may have newer packs by now.
+            if (manifestDoubted) {
+                manifestDoubted = false
+                kotlinx.coroutines.runBlocking { fetchManifest() }
+            }
             val pack = shared.value.manifest?.region(job.id)
             val packs = store
-            if (pack == null || packs == null) {
-                RegionInstallResult.NetworkFailed("not offered")
+            val result = if (pack == null || packs == null) {
+                RegionInstallResult.NetworkFailed(NOT_OFFERED)
             } else {
                 packs.install(pack, baseUrl, fetcher, onProgress, isCancelled)
             }
+            if (result is RegionInstallResult.NetworkFailed) DiagLog.i(LOG_TAG) { "pack ${job.id}: ${result.message}" }
+            manifestDoubted = result is RegionInstallResult.IntegrityFailed ||
+                (result is RegionInstallResult.NetworkFailed && (result.message == NOT_OFFERED || result.message.startsWith("HTTP 4")))
+            result
         },
         conditions = ::conditions,
         onChange = { jobs ->
             shared.update { it.copy(jobs = jobs) }
             // The queue is kept for the next start of the app; written only when it is another queue, not for every block.
-            val line = encodePackJobs(jobs.filter { it.failure == null })
+            val line = encodePackJobs(jobs)
             if (line != queueLine) {
                 queueLine = line
                 prefs()?.edit()?.putString(KEY_QUEUE, line)?.apply()
             }
             watchNetwork(jobs.isNotEmpty())
+            planRetry()
             // A job that is gone (loaded, cancelled) is no longer one "Automatisch laden" queued. Read
             // from the queue as it is now, under the lock reconsider marks and queues with: [jobs] may
             // be older than a job "Automatisch laden" just queued, which must keep its mark.
@@ -331,7 +351,23 @@ object RegionPacks {
                 reconsider()
             }
         },
+        clock = { android.os.SystemClock.elapsedRealtime() },
     )
+
+    @Synchronized
+    private fun planRetry() {
+        retryTimer?.cancel()
+        val wait = queue.millisToRetry()
+        // Due already: the next kick (the app back on screen, the network back) takes it.
+        retryTimer = if (wait == null || wait <= 0L) {
+            null
+        } else {
+            scope.launch {
+                delay(wait)
+                kick()
+            }
+        }
+    }
 
     // What the phone says now; asked of the system at most once a second (a download asks for every block).
     private fun conditions(): PackConditions {
@@ -825,8 +861,8 @@ object RegionPacks {
         if (!url.startsWith("https://")) throw IOException("not https")
         val connection = open(url, offset)
         when (val code = connection.responseCode) {
-            HttpURLConnection.HTTP_OK -> RegionPackResponse(partial = false, stream = connection.inputStream)
-            HttpURLConnection.HTTP_PARTIAL -> RegionPackResponse(partial = true, stream = connection.inputStream)
+            HttpURLConnection.HTTP_OK -> RegionPackResponse(partial = false, stream = connection.countedInput(NetKind.Region))
+            HttpURLConnection.HTTP_PARTIAL -> RegionPackResponse(partial = true, stream = connection.countedInput(NetKind.Region))
             else -> {
                 connection.disconnect()
                 throw IOException("HTTP $code")

@@ -65,4 +65,23 @@ class RealtimeOfferTest {
         assertEquals(RegionGap.NoStationData, regionStationGap(row("x", "LU", Support.No), canLoad = false))
         assertNull(regionStationGap(row("y", "ZZ", null), canLoad = true))
     }
+
+    @Test
+    fun aCountryOfAFewSourcesNamesThemInsteadOfPromisingEverything() {
+        fun few(realtime: Support, vararg names: String) = CountryCoverage(
+            Support.Yes, realtime, Support.No, feeds = names.size, realtimeFeeds = if (realtime == Support.Yes) names.size else 0,
+            operators = names.map { RegionOperator(it, realtime == Support.Yes, false) },
+        )
+        assertEquals(RealtimeOffer.FewSources(listOf("City Ferries"), live = false), realtimeOffer("XA", false, few(Support.No, "City Ferries"), wholeCountry = true))
+        // Also for a region of such a country: there is no other source.
+        assertEquals(RealtimeOffer.FewSources(listOf("City Ferries"), live = false), realtimeOffer("XA", false, few(Support.No, "City Ferries"), wholeCountry = false))
+        assertEquals(RealtimeOffer.FewSources(listOf("A", "B"), live = true), realtimeOffer("XB", false, few(Support.Yes, "A", "B"), wholeCountry = true))
+        // Four sources and more, or sources without names: as before.
+        assertEquals(RealtimeOffer.TimetableOnly, realtimeOffer("XC", false, few(Support.No, "A", "B", "C", "D"), wholeCountry = true))
+        assertNull(fewSources(few(Support.No, "A").copy(operators = emptyList(), datasetsOnly = true)))
+        assertNull(fewSources(CountryCoverage(Support.No, Support.No, Support.No)))
+        assertNull(fewSources(null))
+        // The app's own area stays what it is.
+        assertEquals(RealtimeOffer.Modes(Support.Yes, Support.Yes, Support.Yes), realtimeOffer("XA", ownSource = true, coverage = few(Support.No, "A"), wholeCountry = true))
+    }
 }

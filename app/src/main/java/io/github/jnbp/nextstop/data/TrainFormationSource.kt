@@ -94,11 +94,12 @@ object TrainFormationSource {
             connection.connectTimeout = 8_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             DiagLog.i(LOG_TAG) { "$what: HTTP $code" }
             if (code !in 200..299) throw HttpStatusException(code)
-            return connection.inputStream.bufferedReader().use { it.readText() }
+            return connection.countedInput(NetKind.Other).bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
         }

@@ -52,7 +52,7 @@ class MapImageResult(val image: MapImage?, val status: MapImageStatus)
 object MapImages {
     const val TAG = "WatchMap"
     // rv191: the pictures of this session, the most recently used last (see KeptPictures).
-    private val memory = KeptPictures<MapImage>(MEMORY_SIZE, frameOf = { it.frame }, usable = { !it.quick })
+    private val memory = KeptPictures<MapImage>(MEMORY_SIZE, frameOf = { it.frame }, usable = { !it.quick }, maxPixels = MEMORY_PIXELS, pixelsOf = { it.bitmap.width * it.bitmap.height })
     private val keys = AtomicLong(System.currentTimeMillis())
     private val diskLock = Mutex()
     private var disk: MapImageCache? = null
@@ -125,10 +125,11 @@ object MapImages {
     }
 
     /**
-     * Asks the phone for the picture of [request] and waits for it at most [ANSWER_TIMEOUT_MILLIS].
+     * Asks the phone for the picture of [request] and waits for it at most [ANSWER_TIMEOUT_MILLIS];
+     * without any sign of it after [PHONE_PATIENCE_MILLIS] the watch draws the picture itself beside it.
      * [slot] names the place it is for ("map", "change"): the answers of one slot replace each other.
      * With [onQuick] the phone first draws a small quick picture of the same area, handed to
-     * [onQuick] as soon as it is there (not when the full one came first).
+     * [onQuick] as soon as it is there (not when the full one came first). [extra]: a picture nobody waits for.
      */
     suspend fun fetch(
         context: Context,
@@ -137,21 +138,49 @@ object MapImages {
         onQuick: ((MapImage) -> Unit)? = null,
         onDrawing: (() -> Unit)? = null,
         source: MapPictureSource? = null,
+        extra: Boolean = false,
     ): MapImageResult {
+        // Only ahead of a map that is all there: from the phone or not at all, for a while at most.
+        // Its failure says nothing, so the phone is still asked when a picture is really missing.
+        if (extra && source?.usesPhone == true) {
+            return withTimeoutOrNull(EXTRA_PATIENCE_MILLIS) { fetchFromPhone(context, slot, request, onQuick = null) } ?: MapImageResult(null, MapImageStatus.NoAnswer)
+        }
         // rv186: the phone only while one is there ([source]: checked once when the map opened,
         // not asked again after it failed once), else the watch draws at once.
-        val fromPhone = if (source?.askPhone() != false) {
-            fetchFromPhone(context, slot, request, onQuick).also { source?.phoneAnswered(it.status) }
+        var fromPhone: MapImageResult? = null
+        if (source?.askPhone() != false) {
+            // A phone that is there but gives no sign (asleep, its app stopped, busy with other
+            // pictures) is not waited for alone: after a few seconds the watch draws beside it, and the
+            // first picture counts. Before, the map stood black under "Map from phone…" for 40 s, and
+            // for good on a wrist that is lowered and raised (every look asked anew).
+            val (phone, own) = pictureRace(
+                patienceMillis = PHONE_PATIENCE_MILLIS,
+                phone = { seen ->
+                    val quickSeen: ((MapImage) -> Unit)? = onQuick?.let { show -> { quick -> seen(); show(quick) } }
+                    fetchFromPhone(context, slot, request, quickSeen)
+                },
+                good = { it.image != null },
+                own = { silent ->
+                    val status = if (silent) MapImageStatus.NoAnswer else null
+                    if (source?.drawOwn(status) == false) {
+                        null
+                    } else {
+                        if (silent) Log.i(TAG, "watch: slot=$slot no sign of the phone in $PHONE_PATIENCE_MILLIS ms, the watch draws beside it")
+                        onDrawing?.invoke()
+                        drawOwn(context, request)
+                    }
+                },
+            )
+            source?.phoneAnswered(phone?.status ?: MapImageStatus.NoAnswer)
+            if (phone?.image != null) return phone
+            if (own != null) return MapImageResult(own, MapImageStatus.Ready)
+            fromPhone = phone
         } else {
             Log.i(TAG, "watch: slot=$slot no phone to ask, the watch draws itself")
-            null
+            if (source?.drawOwn(null) != true) return MapImageResult(null, MapImageStatus.NotDrawn)
+            onDrawing?.invoke()
+            drawOwn(context, request)?.let { return MapImageResult(it, MapImageStatus.Ready) }
         }
-        if (fromPhone?.image != null) return fromPhone
-        val draw = source?.drawOwn(fromPhone?.status) ?: (fromPhone != null && watchDrawsMapItself(fromPhone.status))
-        if (!draw) return fromPhone ?: MapImageResult(null, MapImageStatus.NotDrawn)
-        onDrawing?.invoke()
-        val own = drawOwn(context, request)
-        if (own != null) return MapImageResult(own, MapImageStatus.Ready)
         val failed = source?.failedStatus(fromPhone?.status) ?: statusAfterOwnDrawing(fromPhone?.status ?: MapImageStatus.NotDrawn, drawn = false)
         return MapImageResult(null, failed)
     }
@@ -336,6 +365,12 @@ object MapImages {
     // network) and draws one picture after the other (the quick one first).
     private const val ANSWER_TIMEOUT_MILLIS = 40_000L
     private const val MEMORY_SIZE = 6
+
+    /** The pixels kept decoded, 4 bytes each: about 10 MB, or four pictures asked for ahead. */
+    private const val MEMORY_PIXELS = 4 * AHEAD_SIDE * AHEAD_SIDE
+
+    /** How long a picture ahead of the view is waited for. */
+    private const val EXTRA_PATIENCE_MILLIS = 12_000L
 
     // rv186: the quality of the watch's own pictures on disk, as the phone's full ones.
     private const val OWN_WEBP_QUALITY = 90

@@ -70,7 +70,8 @@ object LongDistanceNetwork {
     /**
      * Hands the kept network to [publish] at once (only the ways to draw, see longDistanceShown),
      * then, while it runs, takes a new sample whenever the last is a day old and [sampleAllowed]
-     * (not while the battery saver is on), looking again every SAMPLE_CHECK_MILLIS, and merges in
+     * (not while the battery saver is on; over mobile data, [largeAllowed] false, only the very
+     * first one: the answer holds every long-distance train of the country), looking again every SAMPLE_CHECK_MILLIS, and merges in
      * the tracks noted while the app runs, handing the network over again after each change.
      * Runs until cancelled.
      */
@@ -78,6 +79,7 @@ object LongDistanceNetwork {
         context: Context,
         source: TransitousSource,
         sampleAllowed: () -> Boolean,
+        largeAllowed: () -> Boolean,
         publish: (List<NetworkLine>) -> Unit,
     ) {
         val file = File(context.filesDir, CACHE_FILE)
@@ -91,7 +93,7 @@ object LongDistanceNetwork {
                     val now = System.currentTimeMillis()
                     val last = lock.withLock { cache }
                     // Asked again at every look: the battery saver may have come or gone meanwhile.
-                    if (sampleAllowed() && (last == null || now - last.attempted > SAMPLE_MILLIS)) {
+                    if (sampleAllowed() && (largeAllowed() || last?.lines.isNullOrEmpty()) && (last == null || now - last.attempted > SAMPLE_MILLIS)) {
                         val fresh = sample(source)
                         lock.withLock {
                             val record = mergedCache(cache, fresh, stale = true, now = now)

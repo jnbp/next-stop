@@ -442,7 +442,7 @@ fun StopHeader(
         verticalArrangement = Arrangement.Center,
     ) {
         // What the page shows of the stop ("Departures"), small above its name.
-        if (kicker != null) {
+        if (kicker != null && !Look.expressive) {
             Text(
                 text = kicker,
                 style = MaterialTheme.typography.labelSmall,
@@ -459,6 +459,23 @@ fun StopHeader(
             overflow = TextOverflow.Ellipsis,
             autoSize = TextAutoSize.StepBased(minFontSize = HEADER_MIN_SP.sp, maxFontSize = titleStyle.fontSize),
         )
+        // The expressive look has the dots and the small line beside each other, so one more departure fits.
+        if (Look.expressive) {
+            if (lines.isNotEmpty() || small != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(top = 1.dp)) {
+                    lines.take(STOP_DOTS_MAX).forEach { line ->
+                        Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(Color(lineArgb(line.name, line.product))))
+                    }
+                    if (small != null) {
+                        PrimeText(
+                            text = small, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp),
+                        )
+                    }
+                }
+            }
+            return@Column
+        }
         // The lines of the stop as small dots in their colours (r30wear), at most eight.
         if (lines.isNotEmpty()) {
             Row(modifier = Modifier.padding(vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {

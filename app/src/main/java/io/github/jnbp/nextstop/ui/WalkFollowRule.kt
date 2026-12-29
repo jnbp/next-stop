@@ -63,3 +63,21 @@ fun walkIsCurrent(journey: Journey?, walk: Leg, now: OffsetDateTime): Boolean {
  */
 fun walkFollowsOwn(current: Boolean, metresToWalk: Double?): Boolean =
     current && metresToWalk != null && metresToWalk <= WALK_NEAR_METRES
+
+// The camera starts no further out than this many zoom levels from the frame of a walk ...
+private const val WALK_START_ZOOMS = 2.0
+
+// ... where it was more than this many levels off, or this far (dp) beside the walk.
+private const val WALK_FAR_ZOOMS = 3.0
+private const val WALK_FAR_DP = 1_200.0
+
+/**
+ * The zoom from which the camera eases onto the frame of a walk at [wanted], or null where it
+ * can go from where it is: at [current] zoom, [apartDp] (at that zoom) from the walk. Close to the
+ * frame at once, whatever breaks the move off, the map shows the walk and not half a country.
+ */
+internal fun walkStartZoom(current: Double, wanted: Double, apartDp: Double): Double? {
+    if (wanted.isNaN()) return null
+    val far = current.isNaN() || kotlin.math.abs(wanted - current) > WALK_FAR_ZOOMS || apartDp > WALK_FAR_DP
+    return if (far) (wanted - WALK_START_ZOOMS).coerceAtLeast(0.0) else null
+}

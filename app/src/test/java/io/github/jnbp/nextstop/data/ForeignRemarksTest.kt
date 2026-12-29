@@ -124,4 +124,32 @@ class ForeignRemarksTest {
         assertEquals("Halt fällt aus", shownRemark("Halt fällt aus", "de", note).text)
         assertEquals("Fällt aus", shownRemark("Cancelled", "de", note).text)
     }
+
+    @Test
+    fun aPolishAccidentIsSaidInTheLanguageOfTheApp() {
+        val text = "Wypadek powodujący przerwę w ruchu pociągów"
+        assertEquals("pl", remarkLanguage(text))
+        val shown = inAppLanguage(Warning(text, ""), "de", note)
+        assertEquals("Unfall, Verkehr unterbrochen", shown.summary)
+        assertEquals(text, shown.original)
+        assertEquals("pl", shown.originalLanguage)
+        assertEquals("Accident, service interrupted", inAppLanguage(Warning(text, ""), "en", note).summary)
+    }
+
+    @Test
+    fun theCodesOfAFeedSayWhatAForeignNoticeIsAbout() {
+        assertEquals("Unfall, Verkehr unterbrochen", alertKindLine("ACCIDENT", "NO_SERVICE", "de"))
+        assertEquals("Technical problem", alertKindLine("TECHNICAL_PROBLEM", "UNKNOWN_EFFECT", "en"))
+        assertEquals("Umleitung", alertKindLine(null, "detour", "de"))
+        assertNull(alertKindLine("UNKNOWN_CAUSE", "OTHER_EFFECT", "de"))
+        assertNull(alertKindLine(null, null, "de"))
+        val text = "A vonat Budapest-Keleti állomásig közlekedik, utasaink átszállhatnak."
+        val shown = inAppLanguage(Warning(text, "Utasaink a vonat késése miatt átszállhatnak, az állomáson."), "de", note, "Bauarbeiten, Umleitung")
+        assertEquals("Bauarbeiten, Umleitung", shown.summary)
+        assertEquals("", shown.text)
+        assertTrue(shown.original!!.startsWith(text))
+        // A German notice keeps its own words, whatever its codes.
+        val german = Warning("Bauarbeiten zwischen Kostrzyn und Berlin", "")
+        assertSame(german, inAppLanguage(german, "de", note, "Umleitung"))
+    }
 }

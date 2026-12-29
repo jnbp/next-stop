@@ -51,4 +51,19 @@ class PlatformNamesTest {
         assertNull(shownPlatform("  ", "bus"))
         assertNull(shownPlatform(null, "regional"))
     }
+
+    @Test
+    fun aPlatformAndItsTrackAreBothSaid() {
+        for (text in listOf("2 t. 1", "2 t.1", "2 T 1", "2 tor 1", "Peron 2 tor 1", "per. 2, tor 1", "Peron 2/tor 1", "nást. 2 kol. 1", "Nástupiště 2, kolej 1")) {
+            assertEquals(text, ShownPlatform(PlatformKind.PlatformTrack, "2", "1"), shownPlatform(text, "express"))
+        }
+        assertEquals("IV" to "12", platformAndTrack("iv t. 12"))
+        assertEquals("1A" to "3", platformAndTrack("1a tor 3"))
+        // Without the word of the track nothing is guessed, and what was known stays as it is.
+        assertNull(platformAndTrack("2/1"))
+        assertNull(platformAndTrack("Pos. 11"))
+        assertNull(platformAndTrack("11 A-C"))
+        assertNull(platformAndTrack(null))
+        assertEquals(ShownPlatform(PlatformKind.Track, "4a"), shownPlatform("4a", "regional"))
+    }
 }

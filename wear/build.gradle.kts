@@ -17,8 +17,8 @@ android {
         minSdk = 30
         // Wear OS 6 is API 36; the watch images of the emulator go no higher yet.
         targetSdk = 36
-        versionCode = 1_000_008
-        versionName = "0.4.1"
+        versionCode = 1_000_009
+        versionName = "0.4.2"
 
         // rv117: the UI walkthrough of the watch (src/androidTest, docs/ui-walkthrough.md).
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -99,6 +99,8 @@ val watchWalkthroughAsked = gradle.startParameter.taskNames.any { it.trimStart('
 // "-Pnextstop.wear.paired=on": the paired part instead (phone emulator and paired watch emulator):
 // the phone starts its simulated trip (see PairedContract in src/walkFixtures), the watch has to show it.
 val watchPaired = providers.gradleProperty("nextstop.wear.paired").orNull == "on"
+// "-Pnextstop.wear.looks=on": every page in both looks of the app instead (WatchWalkthroughTest.looks).
+val watchLooks = providers.gradleProperty("nextstop.wear.looks").orNull == "on"
 if (watchWalkthroughAsked) {
     // The run removes the app and its data from the device afterwards, and without a serial it
     // would go to every connected device (the phone too): the watch has to be named.
@@ -106,7 +108,8 @@ if (watchWalkthroughAsked) {
         "wear:uiWalkthrough: set ANDROID_SERIAL to the Wear OS emulator, or start it with tools/watch-walkthrough.command, which picks the running watch emulator."
     }
     val runnerArguments = android.defaultConfig.testInstrumentationRunnerArguments
-    runnerArguments["class"] = "io.github.jnbp.nextstop.wear.walkthrough.WatchWalkthroughTest#" + if (watchPaired) "paired" else "walkthrough"
+    runnerArguments["class"] = "io.github.jnbp.nextstop.wear.walkthrough.WatchWalkthroughTest#" + if (watchPaired) "paired" else if (watchLooks) "looks" else "walkthrough"
+    if (watchLooks) runnerArguments["nextstopMode"] = "looks"
     if (watchPaired) {
         runnerArguments["nextstopMode"] = "paired"
         // How long the watch may take to show the phone's trip, in seconds (default 60).
@@ -127,7 +130,7 @@ val collectWatchWalkthrough = tasks.register<Copy>("collectUiWalkthrough") {
     }
     // The device log of the run: where the app's process crashed, the cause is in it.
     from(layout.buildDirectory.dir("outputs/androidTest-results/connected")) {
-        include("**/logcat-*-walkthrough.txt", "**/logcat-*-paired.txt")
+        include("**/logcat-*-walkthrough.txt", "**/logcat-*-paired.txt", "**/logcat-*-looks.txt")
         eachFile { path = "logcat.txt" }
         includeEmptyDirs = false
     }

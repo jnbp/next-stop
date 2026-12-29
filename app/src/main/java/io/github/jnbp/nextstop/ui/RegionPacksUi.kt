@@ -131,6 +131,10 @@ internal fun verdictText(verdict: RegionVerdict): String = stringResource(
 @Composable
 internal fun verdictLine(row: RegionRow, canLoad: Boolean): String {
     val verdict = verdictText(row.quality.verdict)
+    // A timetable of one or a few operators only is said so, before anything it lacks (see fewSources).
+    if (row.quality.verdict == RegionVerdict.TimetableOnly) {
+        io.github.jnbp.nextstop.data.fewSources(row.coverage)?.let { return stringResource(R.string.region_few_timetable, it.joinToString(", ")) }
+    }
     val gap = gapText(regionGap(row, canLoad)) ?: return verdict
     return stringResource(R.string.rv77_verdict_gap, verdict, gap)
 }
@@ -177,6 +181,8 @@ internal fun realtimeOfferText(offer: io.github.jnbp.nextstop.data.RealtimeOffer
     is io.github.jnbp.nextstop.data.RealtimeOffer.Datasets -> stringResource(R.string.rv104_rt_datasets, offer.live, offer.of)
     io.github.jnbp.nextstop.data.RealtimeOffer.Everywhere -> stringResource(R.string.rv104_rt_everywhere)
     io.github.jnbp.nextstop.data.RealtimeOffer.Some -> stringResource(R.string.rv104_rt_some)
+    is io.github.jnbp.nextstop.data.RealtimeOffer.FewSources ->
+        stringResource(if (offer.live) R.string.region_few_live else R.string.region_few_timetable, offer.names.joinToString(", "))
     io.github.jnbp.nextstop.data.RealtimeOffer.TimetableOnly -> stringResource(R.string.rv104_rt_timetable)
     io.github.jnbp.nextstop.data.RealtimeOffer.Unknown -> null
 }
@@ -209,29 +215,31 @@ internal fun QualityMarks(quality: RegionQuality, modifier: Modifier = Modifier)
     }
 }
 
-/** What the pack of [row] is doing or how it stands, in one line: the words and whether they report a failure. */
+/**
+ * What the pack of [row] is doing or how it stands, in one line. A download that broke off goes
+ * on by itself (see RegionPackQueue), so it says just that; only a phone without room says why.
+ */
 @Composable
-internal fun packStatus(row: RegionRow, job: PackJob?): Pair<String, Boolean> {
+internal fun packStatus(row: RegionRow, job: PackJob?): String {
     val day = row.dataDate.takeIf { it.isNotEmpty() }?.let { shownDay(it) }
     if (job != null) {
         val loaded = packMb(job.loaded)
         val total = packMb(job.total)
         return when (job.state) {
-            PackJobState.Queued -> stringResource(R.string.r61_job_queued) to false
-            PackJobState.Downloading -> stringResource(R.string.r53_pack_progress, loaded, total) to false
+            PackJobState.Queued -> stringResource(R.string.r61_job_queued)
+            PackJobState.Downloading -> stringResource(R.string.r53_pack_progress, loaded, total)
             PackJobState.Paused -> when (job.pause) {
                 PackPause.Offline -> stringResource(R.string.r61_job_wait_offline)
                 PackPause.Background -> stringResource(R.string.r61_job_wait_background)
                 PackPause.ByUser, null -> stringResource(R.string.r61_job_paused, loaded, total)
-            } to false
+            }
             PackJobState.Failed -> stringResource(
                 when (job.failure) {
                     PackFailure.NoSpace -> R.string.r53_pack_failed_space
-                    PackFailure.Integrity -> R.string.r53_pack_failed_integrity
                     PackFailure.Storage -> R.string.r61_job_failed_storage
-                    PackFailure.Network, null -> R.string.r53_pack_failed_network
+                    PackFailure.Network, PackFailure.Integrity, null -> R.string.r61_job_wait_later
                 },
-            ) to true
+            )
         }
     }
     return when (row.pack) {
@@ -241,7 +249,7 @@ internal fun packStatus(row: RegionRow, job: PackJob?): Pair<String, Boolean> {
         RegionPackState.UpdateAvailable -> stringResource(R.string.r53_state_update, packMb(row.bytes), day ?: "–")
         RegionPackState.Available -> stringResource(R.string.r53_state_available, packMb(row.bytes))
         RegionPackState.None -> stringResource(R.string.r53_state_none)
-    } to false
+    }
 }
 
 /**
@@ -254,9 +262,9 @@ internal fun packStatus(row: RegionRow, job: PackJob?): Pair<String, Boolean> {
 @Composable
 internal fun PackControls(row: RegionRow, job: PackJob?, canLoad: Boolean, modifier: Modifier = Modifier, quiet: Boolean = false, leading: (@Composable () -> Unit)? = null) {
     var askDelete by remember(row.id) { mutableStateOf(false) }
-    val (status, failed) = packStatus(row, job)
+    val status = packStatus(row, job)
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = status, color = if (failed) AppColors.DelayRed else AppColors.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        Text(text = status, color = AppColors.Muted, fontSize = 12.sp, lineHeight = 16.sp)
         // rv130: from the start of the download on, indeterminate until its size is known (see PackProgressBar).
         if (job != null && job.state != PackJobState.Failed && (job.loaded > 0 || job.state == PackJobState.Downloading)) {
             PackProgressBar(job, Modifier.fillMaxWidth())

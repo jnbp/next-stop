@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Meine Wege: die eingeklappte Liste geplanter Fahrten, und die groß geöffnete Karte der Seite. -->
+<resources>
+    <plurals name="myways_more_planned">
+        <item quantity="one">%d weitere geplant</item>
+        <item quantity="other">%d weitere geplant</item>
+    </plurals>
+    <string name="myways_planned_less">Weniger anzeigen</string>
+    <string name="myways_map_close">Karte schließen</string>
+    <string name="myways_map_big">Im Karten-Tab öffnen</string>
+    <string name="myways_planned_expanded">Ausgeklappt</string>
+    <string name="myways_planned_collapsed">Eingeklappt</string>
+</resources>

@@ -52,7 +52,7 @@ class LiveTripTileService : CapsuleTileService() {
         val title = getString(R.string.r34_live_tile_label)
         val trip = WatchStore.trip.value
         if (!TileData.tripRunning(trip, now)) return Drawn(emptyList(), TILE_IDLE_FRESHNESS_MILLIS) { noTripFace(context, title) }
-        return Drawn(listOf(trip.time), tripFreshness(trip.time - now)) { at -> tripFace(context, title, trip, at) }
+        return Drawn(listOf(trip.time), tripFreshness(trip.time - now)) { at -> tripFace(context, title, trip, at, screenDp) }
     }
 }
 
@@ -136,6 +136,12 @@ object TileUpdates {
 
     /** The destination of the tile "Nach Hause" was chosen anew. */
     fun onHomeTargetChanged(context: Context) = request(context, HomeTileService::class.java)
+
+    /** The look of the app was switched (WatchSettingKeys.CLASSIC_DESIGN): every tile is drawn again. */
+    fun onDesignChanged(context: Context) {
+        onTripOrPlacesChanged(context)
+        request(context, NearbyTileService::class.java, FavoriteTileService::class.java)
+    }
 
     private fun request(context: Context, vararg services: Class<out TileService>) {
         for (service in services) {

@@ -225,8 +225,9 @@ object SunWeather {
             connection.connectTimeout = 8_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             if (connection.responseCode !in 200..299) return null
-            return parseOpenMeteoCloudCover(connection.inputStream.bufferedReader().use { it.readText() })
+            return parseOpenMeteoCloudCover(connection.countedInput(NetKind.Other).bufferedReader().use { it.readText() })
         } finally {
             connection.disconnect()
         }

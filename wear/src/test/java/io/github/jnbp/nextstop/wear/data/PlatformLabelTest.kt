@@ -28,4 +28,13 @@ class PlatformLabelTest {
         assertNull(platformWithoutLine(null, "U7"))
         assertNull(platformWithoutLine(" ", "U7"))
     }
+
+    @Test
+    fun aPlatformAndItsTrackAreReadApart() {
+        assertEquals("2" to "1", watchPlatformAndTrack("2 t. 1"))
+        assertEquals("2" to "1", watchPlatformAndTrack("Peron 2 tor 1"))
+        assertEquals(null, watchPlatformAndTrack("2/1"))
+        assertEquals(null, watchPlatformAndTrack("Pos. 11"))
+        assertEquals(null, watchPlatformAndTrack(null))
+    }
 }

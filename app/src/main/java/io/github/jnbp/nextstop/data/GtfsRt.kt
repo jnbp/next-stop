@@ -271,7 +271,7 @@ private fun informedOf(message: PbMessage): RtInformed {
     return RtInformed(agency, route, routeType, trip, stop)
 }
 
-/** The German text of a TranslatedString, else the one without a language, else the first. */
+/** The German text of a TranslatedString, else the one without a language, else the English one, else the first. */
 private fun translated(message: PbMessage): String? {
     val texts = ArrayList<Pair<String?, String>>()
     message.forEach { field, _, _, bytes ->
@@ -281,7 +281,7 @@ private fun translated(message: PbMessage): String? {
             texts.add(t.firstBytes(2)?.utf8()?.lowercase() to text)
         }
     }
-    return (texts.firstOrNull { it.first?.startsWith("de") == true } ?: texts.firstOrNull { it.first.isNullOrEmpty() } ?: texts.firstOrNull())
+    return (texts.firstOrNull { it.first?.startsWith("de") == true } ?: texts.firstOrNull { it.first.isNullOrEmpty() } ?: texts.firstOrNull { it.first?.startsWith("en") == true } ?: texts.firstOrNull())
         ?.second?.trim()?.ifEmpty { null }
 }
 

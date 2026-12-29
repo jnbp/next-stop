@@ -239,6 +239,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -374,6 +376,7 @@ import io.github.jnbp.nextstop.data.mergeSearchPages
 import io.github.jnbp.nextstop.data.searchOrder
 import io.github.jnbp.nextstop.data.journeyChangesOf
 import io.github.jnbp.nextstop.data.loosestLevel
+import io.github.jnbp.nextstop.data.NetCount
 import io.github.jnbp.nextstop.data.loadRapidNetwork
 import io.github.jnbp.nextstop.data.drivesOnRoads
 import io.github.jnbp.nextstop.data.loadTramNetwork
@@ -2454,6 +2457,11 @@ fun AppRoot() {
         searchHistory = prefs.updateSearchHistory { history -> history.filter { it.id != place.id } }
     }
     var journeys by remember { mutableStateOf<List<Journey>?>(null) }
+    // Another followed trip (from any start: the app, the watch, a planned trip): the age of the
+    // live data of the one before is no age of this one (the service does the same while it runs).
+    LaunchedEffect(Unit) {
+        TripState.journey.map { it?.id }.distinctUntilChanged().collect { id -> TripFreshness.follows(id) }
+    }
     // A long-distance train found at HAFAS under another name (#271), or with its live times
     // there (#274, see RideKindCheck): the connections, the board and the followed trip take
     // it in place, without a new request.
@@ -2463,7 +2471,10 @@ fun AppRoot() {
             departures = withKnownBoardRuns(departures)
             val followed = TripState.journey.value
             val renamed = followed?.let { withKnownRuns(it) }
-            if (followed != null && renamed !== followed) TripState.journey.compareAndSet(followed, renamed)
+            if (followed != null && renamed !== followed && TripState.journey.compareAndSet(followed, renamed)) {
+                // Its live times may have come only now: "Live" again without a new age.
+                LiveFreshness.carries(LiveSource.Trip, io.github.jnbp.nextstop.data.rideAtHandLive(renamed ?: followed, OffsetDateTime.now()))
+            }
         }
     }
     SettledKindsEffect(journeys) { journeys = it }
@@ -4000,8 +4011,10 @@ fun AppRoot() {
     fun startRetarget(target: Stop, append: Boolean) {
         val followed = companion ?: return
         val moment = OffsetDateTime.now()
-        val riding = followed.legs.firstOrNull { !it.walking && !moment.isBefore(it.departure) && moment.isBefore(it.arrival) }
-        var points = retargetPoints(followed, moment, riding?.tripId?.let { tripCourseCache.tripCourses[it] })
+        // By the times the trip shows: the arrival on board may be the position's, not the provider's.
+        val shown = shownRideJourney(followed, moment)
+        val riding = shown.legs.firstOrNull { !it.walking && !moment.isBefore(it.departure) && moment.isBefore(it.arrival) }
+        var points = retargetPoints(followed, moment, riding?.tripId?.let { tripCourseCache.tripCourses[it] }, timed = shown)
         val position = ownLocation ?: devicePosition
         val single = points.singleOrNull()
         if (position != null && single != null && single.stage.startsWith("walk")) {
@@ -4043,7 +4056,7 @@ fun AppRoot() {
         val moment = OffsetDateTime.now()
         val point = (state as? RetargetState.Found)?.choice?.point
             ?: followed?.let { journey ->
-                retargetPoints(journey, moment, null).firstOrNull()
+                retargetPoints(journey, moment, null, timed = shownRideJourney(journey, moment)).firstOrNull()
             }
         val position = ownLocation ?: devicePosition
         origin = point?.place ?: position?.let { currentPlace(it) } ?: return
@@ -4098,6 +4111,9 @@ fun AppRoot() {
         }.also { offerState.offersJob = it }
     }
 
+    // The followed and the picked (or open) journey as they are now: the shown one of its twins (see withTighterJourneys).
+    fun pinnedJourneys(): Set<String> = setOfNotNull(companion?.id, connectionsState.selectedId)
+
     // The journeys of the chosen level that no search of the provider returns: the provider
     // keeps its own minimum change time at a station whatever change time is asked for, so a
     // change the app rates risky is often one it never offers (see TightJourneys.kt). For every
@@ -4111,7 +4127,7 @@ fun AppRoot() {
         offerState.tightJob = scope.launch {
             while (true) {
                 val list = journeys ?: break
-                val requests = tightRequests(list.filter { it.split == null }, offerState.tightAsked)
+                val requests = tightRequests(tightSources(list), offerState.tightAsked)
                 if (requests.isEmpty()) break
                 for (request in requests) {
                     offerState.tightAsked += request.key
@@ -4129,7 +4145,7 @@ fun AppRoot() {
                         val added = request.journeys.flatMap { (journey, legs) -> tighterAlternatives(journey, legs, page.journeys) }
                         val current = journeys
                         if (current != null && added.isNotEmpty()) {
-                            val merged = withTighterJourneys(current, added)
+                            val merged = withTighterJourneys(current, added, pinnedJourneys())
                             if (merged !== current) {
                                 journeys = merged
                                 journeyLevels = levelsOf(merged)
@@ -4185,7 +4201,7 @@ fun AppRoot() {
                         val added = longFeederVariants(request, page.journeys, level)
                         val current = journeys
                         if (current != null && added.isNotEmpty()) {
-                            val merged = withTighterJourneys(current, added)
+                            val merged = withTighterJourneys(current, added, pinnedJourneys())
                             if (merged !== current) {
                                 journeys = merged
                                 journeyLevels = levelsOf(merged)
@@ -4390,7 +4406,7 @@ fun AppRoot() {
         val readyMap = map ?: return
         // The way as its small map drew it (see focusWay): all of it in view, the platforms at both ends.
         val points = (focusWay(focus).points.ifEmpty { walkWay(focus.walk) } + listOfNotNull(own)).distinct()
-        if (points.isEmpty()) return
+        if (points.isEmpty() || !MapAlive.alive(readyMap)) return
         try {
             val update = if (points.size == 1) {
                 CameraUpdateFactory.newLatLngZoom(LatLng(points[0].first, points[0].second), WALK_ZOOM)
@@ -4401,6 +4417,15 @@ fun AppRoot() {
                 val top = (statusTop + WALK_FRAME_TOP_DP * density).roundToInt()
                 val bottom = (WALK_FRAME_BOTTOM_DP * density).roundToInt()
                 CameraUpdateFactory.newLatLngBounds(bounds.build(), side, top, side, bottom)
+            }
+            // From far away (a whole journey framed before) the camera first goes to the walk itself:
+            // the long flight stood still far out where a touch or another move broke it off.
+            update.getCameraPosition(readyMap)?.let { wanted ->
+                val goal = wanted.target ?: return@let
+                val here = readyMap.cameraPosition
+                val apart = here.target?.let { distanceDp(it.latitude, it.longitude, goal.latitude, goal.longitude, here.zoom) } ?: Double.MAX_VALUE
+                val start = walkStartZoom(here.zoom, wanted.zoom, apart) ?: return@let
+                readyMap.moveCameraSafely(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(wanted).zoom(start).build()))
             }
             readyMap.animateCameraScaled(update, WALK_FRAME_MILLIS)
         } catch (e: Exception) {
@@ -4440,6 +4465,10 @@ fun AppRoot() {
         } else if (followed != null && tripView) {
             index = activeWalkIndex(followed, now) ?: return endWalkWatch()
             leg = followed.legs[index]
+        } else if (followed != null && walkDetour?.legIndex != null && activeWalkIndex(followed, now) == walkDetour?.legIndex) {
+            // The page of the trip is closed for a moment: the new way still counts for the time to
+            // set off (the companion's positions move it on, see LiveWalkDetour), and the page finds it again.
+            return
         } else {
             return endWalkWatch()
         }
@@ -5286,14 +5315,18 @@ fun AppRoot() {
                     vehicles = atOnce
                 }
             }
-            // Wait until the map rests, so a series of moves costs one request, not many.
-            delay(600)
+            // Wait until the map rests, so a series of moves costs one request, not many; over mobile
+            // data a small step (the map that follows a train) waits for the round of the vehicles.
+            delay(seenVehicles.loads.wait(tier, vehicleViewOf(readyMap), NetCount.meteredNow(), SystemClock.uptimeMillis()))
             while (true) {
                 try {
+                    val askedView = vehicleViewOf(readyMap)
+                    val askedAt = SystemClock.uptimeMillis()
                     val loaded = loadMapVehicles(source, readyMap, tier, vehicles, seenVehicles)
                     // Zoomed out beyond the dots nothing is asked for: the last vehicles stay, so
                     // zooming back in finds them at once instead of a map that fills up again.
                     if (loaded != null) {
+                        seenVehicles.loads.note(tier, askedView, askedAt)
                         vehicles = loaded
                         vehiclesSince = SystemClock.uptimeMillis()
                         keepMapVehicles(mapCenter, tier, loaded, vehiclesSince)
@@ -5304,7 +5337,7 @@ fun AppRoot() {
                 } catch (e: Exception) {
                     // Vehicles are an extra: keep the last ones and try again.
                 }
-                delay(BatterySaver.pace(15_000))
+                delay(vehicleRoundMillis(BatterySaver.pace(VEHICLE_ROUND_MILLIS), NetCount.meteredNow()))
             }
         }
 
@@ -5332,8 +5365,13 @@ fun AppRoot() {
                     val fresh = source.followedFresh(known, probe)
                     // A trip that ended or changed in the meantime stays as it is now.
                     // The same planned times as the service keeps (see withKnownPlannedTimes): a stable id.
-                    if (fresh != null && TripState.journey.compareAndSet(known, followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()))) {
-                        LiveFreshness.mark(LiveSource.Trip, io.github.jnbp.nextstop.data.journeysCarryRealtime(listOf(fresh)))
+                    if (fresh != null) {
+                        val refined = followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now())
+                        // The overlays (names, tracks) may have replaced the journey meanwhile: see applyFresh.
+                        val applied = applyFresh(TripState.journey, known, refined, sameTrip = { a, b -> a.id == b.id }, overlay = ::withFollowedOverlays)
+                        if (freshCounts(applied)) {
+                            TripFreshness.marked(TripState.journey.value?.id, io.github.jnbp.nextstop.data.rideAtHandLive(TripState.journey.value ?: fresh, OffsetDateTime.now()))
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -5353,12 +5391,18 @@ fun AppRoot() {
         LaunchedEffect(tripRideIds.joinToString("|")) {
             // What is known of the vehicles stays while the app or the page is away.
             if (tripRides.isEmpty()) return@LaunchedEffect
+            val tripRideLoads = HashMap<String, Long>()
             while (true) {
                 for (ride in tripRides) {
                     val tripId = ride.tripId ?: continue
                     // A ride joined from two runs (see mergeThroughRuns) follows the later run once
                     // past the junction; it is kept under the handle of the ride all the same.
                     val runId = ride.tripIdAt(OffsetDateTime.now()) ?: tripId
+                    // A ride hours ahead: its vehicle is not on the map yet, its times come with the journey.
+                    val keep = io.github.jnbp.nextstop.data.tripKeepMillis(ride.departure, null, OffsetDateTime.now())
+                    val lastRide = tripRideLoads[tripId]
+                    if (lastRide != null && keep > APPROACH_REFRESH_MILLIS && SystemClock.elapsedRealtime() - lastRide < keep) continue
+                    tripRideLoads[tripId] = SystemClock.elapsedRealtime()
                     try {
                         val known = tripCourseCache.tripCourses[tripId]?.takeIf { it.tripId == runId }
                         val fresh = if (known == null) {
@@ -5512,6 +5556,13 @@ fun AppRoot() {
         LaunchedEffect(walkFocus, walkFrameHeld, walkFollowed, map != null) {
             val focus = walkFocus ?: return@LaunchedEffect
             if (walkFrameHeld) return@LaunchedEffect
+            // A map just made (from the calm companion) has no size yet: a walk framed for no room
+            // kept the zoom of the whole country (as the frame of the trip above, #122).
+            map?.let { readyMap ->
+                kotlinx.coroutines.withTimeoutOrNull(MAP_SIZE_WAIT_MILLIS) {
+                    while (MapAlive.alive(readyMap) && (readyMap.width <= 0f || readyMap.height <= 0f)) withFrameNanos { }
+                }
+            }
             frameWalk(focus, walkFollowed)
         }
         LaunchedEffect(screen) {
@@ -5582,7 +5633,9 @@ fun AppRoot() {
                     // What was offered before stays; a first request that failed says so.
                     if (!fits) alternatives = alternatives?.copy(loading = false, failed = true)
                 }
-                LiveOfferReload.settleAndAwait(BatterySaver.pace(OFFER_REFRESH_MILLIS))
+                // Hours before the change less often (see offerRefreshMillis).
+                val changeAt = ahead.arriving.arrival.toInstant().toEpochMilli()
+                LiveOfferReload.settleAndAwait(offerRefreshMillis(BatterySaver.pace(OFFER_REFRESH_MILLIS), changeAt, System.currentTimeMillis()))
             }
         }
     }
@@ -6198,6 +6251,22 @@ fun AppRoot() {
                 recordWidgetPosition(context, location)
                 // On a walk the traveller may leave its way: then a new one is asked for.
                 if (often) watchWalk(location)
+                // The marker of the vehicle ridden goes with the traveller also without the companion's own positions.
+                val riddenTrip = companion
+                if (following && riddenTrip != null && prefs.companionLocation && !io.github.jnbp.nextstop.data.simulatedJourney(riddenTrip)) {
+                    MapRide.take(
+                        scope,
+                        riddenTrip,
+                        io.github.jnbp.nextstop.data.PositionSample(
+                            latitude = location.latitude,
+                            longitude = location.longitude,
+                            accuracy = if (location.hasAccuracy()) location.accuracy else 0f,
+                            speed = if (location.hasSpeed()) location.speed else null,
+                            atMillis = System.currentTimeMillis(),
+                            ageMillis = ((SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L),
+                        ),
+                    )
+                }
                 if (following && prefs.sourceChoice.covers(place.first, place.second)) ownLocation = place
                 val moved = usePosition(place)
                 // A start that waits for the position gets it from here as well.
@@ -6275,7 +6344,7 @@ fun AppRoot() {
                 val moment = OffsetDateTime.now()
                 val nowMillis = System.currentTimeMillis()
                 val round = loaded
-                    .filter { it.refreshable && it.arrival.isAfter(moment) }
+                    .filter { it.refreshable && io.github.jnbp.nextstop.data.worthRefreshing(it, moment) }
                     // Not again so soon after its stops were loaded (see loadStops).
                     .filter { refreshDue(refreshedAt[it.id], nowMillis, JOURNEY_MIN_REFRESH_MILLIS) }
                     .filter { it.departure.isBefore(moment.plusHours(LIVE_HORIZON_HOURS)) }
@@ -8311,6 +8380,7 @@ fun AppRoot() {
                     WalkDetour(
                         index, minutes, arrival, late = walkMissesRide(shownCompanion, index, arrival),
                         nextProduct = shownCompanion.legs.drop(index + 1).firstOrNull { !it.walking }?.product,
+                        way = state.path.orEmpty(),
                     )
                 },
             )
@@ -10087,7 +10157,7 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
     val nameAt = remember(labels) { FloatArray(labels.size * 2) }
     // The boxes taken on the screen (left, top, right, bottom in turn): the dots, the flag of the
     // destination (its cloth and its pole), the pills, the names placed.
-    val taken = remember(labels, marks) { FloatArray((labels.size * 2 + 2 + marks.size * 2) * 4) }
+    val taken = remember(labels, marks) { FloatArray((labels.size * 2 + 3 + marks.size * 2) * 4) }
     // The important names first.
     val order = remember(labels) { labels.indices.sortedBy { if (labels[it].kind != null) 0 else 1 }.toIntArray() }
     // While names and pills still glide or fade, the canvas is drawn again in every frame; at
@@ -10174,6 +10244,7 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
         // A stop position on the destination's badge is not drawn (#181c): the badge marks the end.
         fun onBadge(index: Int): Boolean =
             endIndex >= 0 && coversBadge(markXs[index] - xs[endIndex], markYs[index] - ys[endIndex], badgeReach, badgeMargin)
+        // The boxes of the dots come first, by index (see below).
         for (index in labels.indices) {
             val radius = spotReach(labels[index], keyRadius, stopRadius, badgeReach)
             takenCount = putBox(taken, takenCount, xs[index] - radius, ys[index] - radius, xs[index] + radius, ys[index] + radius)
@@ -10194,6 +10265,8 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
                 takenCount = putBox(taken, takenCount, px - halfWidth, py - markHalfHeight, px + halfWidth, py + markHalfHeight)
             }
         }
+        // The logo and the "i" of the map in its lower left corner: no name goes over them.
+        takenCount = putBox(taken, takenCount, 0f, size.height - MAP_LOGO_ROOM_HEIGHT.toPx(), MAP_LOGO_ROOM_WIDTH.toPx(), size.height)
         // Stops on the way below, start, changes and destination on top.
         for (index in labels.indices) {
             if (labels[index].kind != null) continue
@@ -10338,15 +10411,25 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
                 }
                 // Start and destination keep their names even where the map is crowded: on a side
                 // where the name is whole on the map (rv137: left of its badge near the right edge).
-                if (placed < 0 && (label.kind == SpotKind.Start || label.kind == SpotKind.End)) {
-                    placed = forcedLabelSide(x, y, radius, gap, width, height, size.width, size.height, labelEdge)
+                // Only while their mark is on the map: on the map of one change the ends of the
+                // journey, hundreds of kilometres off, held their names in its corners.
+                if (placed < 0 && markInView(x, y, radius, size.width, size.height) && (label.kind == SpotKind.Start || label.kind == SpotKind.End)) {
+                    placed = forcedLabelSide(
+                        x, y, radius, gap, width, height, size.width, size.height, labelEdge,
+                        MAP_LOGO_ROOM_WIDTH.toPx(), MAP_LOGO_ROOM_HEIGHT.toPx(),
+                    )
                 }
             }
             if (placed >= 0) {
                 // rv137: start and destination never cut at the edge of the map, even where no side fits whole.
-                val kept = label.kind == SpotKind.Start || label.kind == SpotKind.End
+                val kept = (label.kind == SpotKind.Start || label.kind == SpotKind.End) && markInView(x, y, radius, size.width, size.height)
                 val left = labelSideX(placed, x, radius, gap, width).let { if (kept) keepInView(it, width, size.width, labelEdge) else it }
-                val top = labelSideY(placed, y, radius, gap, height).let { if (kept) keepInView(it, height, size.height, labelEdge) else it }
+                val top = labelSideY(placed, y, radius, gap, height).let {
+                    if (!kept) return@let it
+                    // Never over the logo either: above its room where the name reaches into it.
+                    val area = if (left < MAP_LOGO_ROOM_WIDTH.toPx()) size.height - MAP_LOGO_ROOM_HEIGHT.toPx() else size.height
+                    keepInView(it, height, area, labelEdge)
+                }
                 takenCount = putBox(taken, takenCount, left, top, left + width, top + height)
                 val relX = left - x
                 val relY = top - y
@@ -10384,6 +10467,10 @@ private fun JourneyLabels(map: MapLibreMap?, cameraTick: () -> Int, journey: Jou
         }
     }
 }
+
+// The room of MapLibre's logo and its "i" in the lower left corner of the map.
+private val MAP_LOGO_ROOM_WIDTH = 124.dp
+private val MAP_LOGO_ROOM_HEIGHT = 34.dp
 
 // How quickly names and pills of a journey glide to a new side and fade: the time constant, in ms.
 private const val LABEL_EASE_MILLIS = 90.0
@@ -10587,21 +10674,19 @@ private fun RouteLayer(
     // moved for each; its paint takes the ink of each line.
     val chevron = remember(density) { routeChevron(density.density) }
     val chevronPaint = remember(density) { strokePaint().apply { strokeWidth = 1.7f * density.density } }
-    // Where the points lie on the screen (x and y in turn), and the camera move they were worked out for.
-    val screen = remember(routes) { routes.map { FloatArray(it.points.size * 2) } }
+    // The ways as drawn at the zoom of the camera (see CoarseWay.kt: far out without what is too small to see),
+    // where their points lie on the screen (x and y in turn), and the camera move they were worked out for.
+    val drawn = remember(routes) { DrawnWays(routes) }
     val stopScreen = remember(routes) { routes.map { FloatArray(it.stops.size * 2) } }
     // The places of the points and stops as latitude and longitude in turn, and room for their
     // places on the screen: projected all at once per route and camera move, no LatLng or
     // PointF per point and frame.
-    val geo = remember(routes) { routes.map { route -> flatPlaces(route.points) } }
     val stopGeo = remember(routes) { routes.map { route -> flatPlaces(route.stops) } }
-    val geoScreen = remember(routes) { routes.map { DoubleArray(it.points.size * 2) } }
     val stopGeoScreen = remember(routes) { routes.map { DoubleArray(it.stops.size * 2) } }
     val projected = remember(routes) { intArrayOf(-1) }
     // Ways of the journey on the same course (a way in and back on one line, a walk along the
     // tracks): each drawn a little to its right, so they stand side by side (see RouteOverlap.kt).
     val shifted = remember(routes) { overlappingWays(routes.map { it.points }) }
-    val shiftScratch = remember(routes) { routes.map { route -> FloatArray(route.points.size * 2) } }
     // The casing under a way only where its colour melts into the map (see LineCasing.kt),
     // worked out once per colour and map: 0 for none.
     val ground = currentMapGround()
@@ -10638,7 +10723,7 @@ private fun RouteLayer(
         val left = covers?.getOrNull(2)?.takeIf { !it.isNaN() && it > 0f } ?: 0f
         for (index in routes.indices) {
             if (!routes[index].arrows) continue
-            if (wayInRoom(screen[index], screen[index].size / 2, left, top, width, bottom)) return true
+            if (wayInRoom(drawn.screen[index], drawn.screen[index].size / 2, left, top, width, bottom)) return true
         }
         return false
     }
@@ -10682,13 +10767,14 @@ private fun RouteLayer(
         if (!MapAlive.alive(map)) return@Canvas
         if (tick != projected[0]) {
             projected[0] = tick
+            drawn.at(map.cameraPosition.zoom)
             for (index in routes.indices) {
-                projectInto(map, geo[index], geoScreen[index], screen[index])
+                projectInto(map, drawn.geo[index], drawn.geoScreen[index], drawn.screen[index])
                 projectInto(map, stopGeo[index], stopGeoScreen[index], stopScreen[index])
                 if (shifted[index]) {
-                    val places = screen[index]
-                    shiftRight(places, places.size / 2, OVERLAP_SHIFT_DP.dp.toPx(), shiftScratch[index])
-                    shiftScratch[index].copyInto(places)
+                    val places = drawn.screen[index]
+                    shiftRight(places, places.size / 2, OVERLAP_SHIFT_DP.dp.toPx(), drawn.scratch[index])
+                    drawn.scratch[index].copyInto(places)
                 }
             }
         }
@@ -10701,7 +10787,7 @@ private fun RouteLayer(
         drawIntoCanvas { canvas ->
             for (index in routes.indices) {
                 val route = routes[index]
-                val places = screen[index]
+                val places = drawn.screen[index]
                 val count = places.size / 2
                 // How far this leg has drawn itself, and taken its colours, in the draw-in of the journey.
                 val legShown = if (snakeAt != null) snakeShare(snakeAt, index, shown) else shown
@@ -10774,7 +10860,7 @@ private fun RouteLayer(
             for (index in routes.indices) {
                 val route = routes[index]
                 if (!route.arrows) continue
-                val places = screen[index]
+                val places = drawn.screen[index]
                 val count = places.size / 2
                 if (count < 2) continue
                 // Chevrons in the direction of travel, as far as the line has drawn itself; they
@@ -10788,6 +10874,7 @@ private fun RouteLayer(
                 walkArrows(
                     places, count, legShown * (count - 1), ARROW_SPACING_DP.dp.toPx(),
                     size.width, size.height, margin = 8.dp.toPx(), phase = phase,
+                    look = ARROW_LOOK_DP.dp.toPx() * drawn.share,
                 ) { x, y, dx, dy ->
                     canvas.save()
                     canvas.translate(x, y)
@@ -10798,6 +10885,47 @@ private fun RouteLayer(
             }
         }
     }
+    }
+}
+
+/**
+ * The ways of [routes] as a layer draws them at a zoom (see CoarseWay.kt), made anew only when
+ * the zoom comes into another step: their points ([geo], latitude and longitude in turn) and
+ * room for them on the screen ([screen], through [geoScreen]; [scratch] for a way moved aside).
+ */
+private class DrawnWays(private val routes: List<MapRoute>) {
+    private var step = Int.MAX_VALUE
+    var geo: List<DoubleArray> = routes.map { flatPlaces(it.points) }
+        private set
+    var geoScreen: List<DoubleArray> = emptyList()
+        private set
+    var screen: List<FloatArray> = emptyList()
+        private set
+    var scratch: List<FloatArray> = emptyList()
+        private set
+
+    /** How far the ways are simplified now, 0 (exact) to 1. */
+    var share = 0f
+        private set
+
+    init {
+        makeRoom()
+    }
+
+    private fun makeRoom() {
+        geoScreen = geo.map { DoubleArray(it.size) }
+        screen = geo.map { FloatArray(it.size) }
+        scratch = geo.map { FloatArray(it.size) }
+    }
+
+    /** The ways for a camera at [zoom]; walks and dashed ways always exact. */
+    fun at(zoom: Double) {
+        val wanted = coarseStep(zoom)
+        if (wanted == step) return
+        step = wanted
+        share = coarseShare(wanted)
+        geo = routes.map { route -> flatPlaces(if (route.dotted || route.dashed) route.points else coarseWay(route.points, wanted)) }
+        makeRoom()
     }
 }
 

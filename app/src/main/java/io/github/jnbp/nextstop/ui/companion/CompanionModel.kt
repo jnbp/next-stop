@@ -105,7 +105,7 @@ fun companionModel(
 ): CompanionModel {
     // rv81: a fix off every way still counts where it says which ride the traveller is not on.
     val usable = fix?.takeIf { it.journeyId == journey.id && (it.kind != FixKind.Off || it.notOnLeg >= 0) }
-    val step = tripStep(journey, now, usable)
+    val step = tripStep(journey, now, usable, detour)
     val legs = journey.legs
     val onBoardByFix = usable?.takeIf {
         it.kind == FixKind.OnRide || it.kind == FixKind.AtEnd || it.kind == FixKind.OnBoardEarly

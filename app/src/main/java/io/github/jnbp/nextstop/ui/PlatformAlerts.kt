@@ -77,8 +77,8 @@ object PlatformAlerts {
             if (shift.departure) R.string.platform_changed_dep else R.string.platform_changed_arr,
             line,
             stop,
-            shift.now,
-            shift.planned,
+            trackInSentence(context, shift.now),
+            trackInSentence(context, shift.planned),
         )
     }
 
@@ -102,7 +102,7 @@ object PlatformAlerts {
         val notification = NotificationCompat.Builder(context, AppChannel.of(NotifyFeature.Platform).id)
             .setSmallIcon(R.drawable.ic_stat_trip)
             .setColor(storedPalette(context).blue.toArgb())
-            .setContentTitle(context.getString(R.string.platform_changed_title, shift.now))
+            .setContentTitle(context.getString(R.string.platform_changed_title, trackInSentence(context, shift.now)))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

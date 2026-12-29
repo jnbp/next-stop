@@ -18,7 +18,7 @@
     <string name="r34_head_walk">Zu Fuß zu</string>
     <string name="r34_head_cycle">Mit dem Rad zu</string>
     <string name="r34_head_arrived">Angekommen</string>
-    <string name="r34_minutes">%d min</string>
+    <string name="r34_minutes">%d′</string>
     <string name="r34_no_trip">Keine Fahrt aktiv</string>
     <string name="r34_go_home">Nach Hause</string>
     <string name="r34_route">Route</string>

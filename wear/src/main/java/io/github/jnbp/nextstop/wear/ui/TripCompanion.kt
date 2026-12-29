@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -32,6 +33,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -208,7 +210,7 @@ private enum class TripPage { Action, Overview }
  * walk to the first stop), else a look ahead at the change after this ride. [atChange] for a
  * change between two rides, not the walk to the start or to the destination.
  */
-private data class TransferView(
+internal data class TransferView(
     val ride: NextRide?,
     val walkMinutes: Int,
     val rating: ChangeRating?,
@@ -224,7 +226,7 @@ private data class TransferView(
     val cycling: Boolean = false,
 )
 
-private fun WalkSketch.toMap(): ChangeMap = ChangeMap(fromLatitude, fromLongitude, toLatitude, toLongitude)
+internal fun WalkSketch.toMap(): ChangeMap = ChangeMap(fromLatitude, fromLongitude, toLatitude, toLongitude)
 
 private fun transferOf(trip: TripSnapshot): TransferView? = when (trip.kind) {
     StepKind.GetOff -> trip.next?.let { next ->
@@ -269,7 +271,7 @@ private fun transferOf(trip: TripSnapshot): TransferView? = when (trip.kind) {
  * it is that one (with the live state of the phone), the change after the ride of now, else
  * as the plan says. Null where there is no way, or nothing is known of it.
  */
-private fun walkViewOf(trip: TripSnapshot, ride: Int): TransferView? {
+internal fun walkViewOf(trip: TripSnapshot, ride: Int): TransferView? {
     val rides = ridesOf(trip)
     val here = trip.planIndex.coerceAtLeast(0)
     when {
@@ -306,7 +308,7 @@ private fun walkViewOf(trip: TripSnapshot, ride: Int): TransferView? {
 }
 
 /** A ride for the page on board (r37wlive): of the step of now on board or about to board, else as the plan says. */
-private data class RideView(
+internal data class RideView(
     val line: String?,
     val product: String,
     val color: Long?,
@@ -321,7 +323,7 @@ private data class RideView(
     val change: Boolean,
 )
 
-private fun rideViewOf(trip: TripSnapshot, ride: Int): RideView {
+internal fun rideViewOf(trip: TripSnapshot, ride: Int): RideView {
     val here = trip.planIndex.coerceAtLeast(0)
     val planned = trip.plan.getOrNull(ride)
     val changeAfter = ride + 1 < ridesOf(trip)
@@ -356,7 +358,7 @@ private fun rememberAmbient(): Boolean {
  * only where it is needed (a text, a draw scope), so only that part changes.
  */
 @Composable
-private fun rememberNow(periodMillis: Long, active: Boolean): State<Long> {
+internal fun rememberNow(periodMillis: Long, active: Boolean): State<Long> {
     val state = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(periodMillis, active) {
         state.longValue = System.currentTimeMillis()
@@ -375,7 +377,7 @@ private fun rememberNow(periodMillis: Long, active: Boolean): State<Long> {
  * steps of 5 s; the clock behind it runs only while the page is [active] (on screen, not ambient).
  */
 @Composable
-private fun LiveLine(liveAt: Long, active: Boolean) {
+internal fun LiveLine(liveAt: Long, active: Boolean) {
     val now = rememberNow(LiveAge.STEP_SECONDS * 1000, active)
     val age = LiveAge.of(liveAt, now.value) ?: return
     val text = when (age) {
@@ -397,7 +399,7 @@ private fun LiveLine(liveAt: Long, active: Boolean) {
  * than LiveAge's limit; read out as the line "Live · 25 s ago".
  */
 @Composable
-private fun LiveDot(liveAt: Long, active: Boolean) {
+internal fun LiveDot(liveAt: Long, active: Boolean) {
     val now = rememberNow(LiveAge.STEP_SECONDS * 1000, active)
     val age = LiveAge.of(liveAt, now.value) ?: return
     val spoken = when (age) {
@@ -764,55 +766,55 @@ fun TripScreen(onEnded: () -> Unit, onReplan: (Place) -> Unit, onRoute: () -> Un
  * the top (the content padding of the scaffold, at least [TOP_CLEARANCE]) and above the page
  * indicator (at least [BOTTOM_CLEARANCE]). The pages never scroll; the crown is free for the pager.
  */
-private fun pageTop(contentPadding: PaddingValues): Dp = maxOf(contentPadding.calculateTopPadding(), TOP_CLEARANCE)
+internal fun pageTop(contentPadding: PaddingValues): Dp = maxOf(contentPadding.calculateTopPadding(), TOP_CLEARANCE)
 
-private fun pageBottom(contentPadding: PaddingValues): Dp = maxOf(contentPadding.calculateBottomPadding(), BOTTOM_CLEARANCE)
+internal fun pageBottom(contentPadding: PaddingValues): Dp = maxOf(contentPadding.calculateBottomPadding(), BOTTOM_CLEARANCE)
 
 // How far the lines keep from the round edge: inside the ring of the depart and ride pages, and on the others.
-private val RING_PAGE_EDGE = 14.dp
+internal val RING_PAGE_EDGE = 14.dp
 
 // How far a line with a stop's name shrinks before it ends in an ellipsis (r37wear).
-private const val STOP_LINE_MIN_SCALE = 0.85f
+internal const val STOP_LINE_MIN_SCALE = 0.85f
 
 // How far "Nächster: …" shrinks before it ends in an ellipsis (r38wlive: 0.85 still cut long names).
-private const val NEXT_STOP_MIN_SCALE = 0.72f
-private val PAGE_EDGE = 8.dp
+internal const val NEXT_STOP_MIN_SCALE = 0.72f
+internal val PAGE_EDGE = 8.dp
 
 // The priorities of the lines of the trip pages where the screen is too small for all (#180):
 // the big number, platform or countdown always stays (FIT_MUST); then the label, the line,
 // the station, the arrival, the next stop; the extras go first.
 // r37wlive: the phase button at the top stays before everything but the big value.
-private const val PRIORITY_CHIP = 92
-private const val PRIORITY_LABEL = 90
-private const val PRIORITY_LINE = 85
-private const val PRIORITY_TARGET = 80
+internal const val PRIORITY_CHIP = 92
+internal const val PRIORITY_LABEL = 90
+internal const val PRIORITY_LINE = 85
+internal const val PRIORITY_TARGET = 80
 // r58watch: where the ride to board goes, on the way to it: line and platform alone do not tell the
 // two ways of one platform apart, so it stays longer than where to board, the walk and where the change comes from.
-private const val PRIORITY_DIRECTION = PRIORITY_LINE - 1
-private const val PRIORITY_ARRIVAL = 70
-private const val PRIORITY_WALK = 64
-private const val PRIORITY_BOARD_HINT = 63
+internal const val PRIORITY_DIRECTION = PRIORITY_LINE - 1
+internal const val PRIORITY_ARRIVAL = 70
+internal const val PRIORITY_WALK = 64
+internal const val PRIORITY_BOARD_HINT = 63
 // r39whint: the car strip with "Eher Mitte" (one line) outranks the direction, the walk and the
 // time to set off: the overview always shows it, so the live page must not drop it first.
-private const val PRIORITY_BOARD_ROW = PRIORITY_TARGET + 1
+internal const val PRIORITY_BOARD_ROW = PRIORITY_TARGET + 1
 
 // r45fb: where to board on the departure page, under the direction: it goes before the direction does.
-private const val PRIORITY_DEPART_BOARD = PRIORITY_TARGET - 1
-private const val PRIORITY_LEAVE = 62
-private const val PRIORITY_NEXT_STOP = 60
+internal const val PRIORITY_DEPART_BOARD = PRIORITY_TARGET - 1
+internal const val PRIORITY_LEAVE = 62
+internal const val PRIORITY_NEXT_STOP = 60
 // r38wlive: how tight a change is, on its own line under the label; what the number of the ride page counts.
-private const val PRIORITY_RATING = 91
-private const val PRIORITY_RIDE_CAPTION = 58
+internal const val PRIORITY_RATING = 91
+internal const val PRIORITY_RIDE_CAPTION = 58
 
 // How far a phase label shrinks before it would end in an ellipsis (r38wlive: the words are short, so it hardly ever does).
-private const val PHASE_LABEL_MIN_SCALE = 0.8f
-private const val PRIORITY_LIVE = 50
-private const val PRIORITY_FROM = 45
-private const val PRIORITY_STOP_LINE = 40
-private const val PRIORITY_SUN = 10
+internal const val PHASE_LABEL_MIN_SCALE = 0.8f
+internal const val PRIORITY_LIVE = 50
+internal const val PRIORITY_FROM = 45
+internal const val PRIORITY_STOP_LINE = 40
+internal const val PRIORITY_SUN = 10
 
 /** The metres of the way of [map]: as the phone measured the way drawn, else the straight line, to 10 m. */
-private fun walkMeters(map: ChangeMap): Int {
+internal fun walkMeters(map: ChangeMap): Int {
     map.meters?.let { return it }
     val east = (map.toLongitude - map.fromLongitude) * METRES_PER_DEGREE * cos(Math.toRadians((map.fromLatitude + map.toLatitude) / 2))
     val north = (map.toLatitude - map.fromLatitude) * METRES_PER_DEGREE
@@ -821,7 +823,7 @@ private fun walkMeters(map: ChangeMap): Int {
 
 /** "4 min", "now" (or the clock time when far) until [time], at [now]. */
 @Composable
-private fun untilText(time: Long, now: Long): String {
+internal fun untilText(time: Long, now: Long): String {
     val left = time - now
     return when {
         left < 60_000 -> stringResource(R.string.now)
@@ -941,7 +943,7 @@ private fun DepartPage(trip: TripSnapshot, ride: Int, active: Boolean, ambient: 
  * "towards ...". Nothing (and no room) where the phone sent no direction.
  */
 @Composable
-private fun TowardsLine(direction: String?, color: Color) {
+internal fun TowardsLine(direction: String?, color: Color) {
     val wordings = towardsWordings(direction)
     if (wordings.isEmpty()) return
     val spoken = stringResource(R.string.towards, wordings.first())
@@ -961,7 +963,7 @@ private fun TowardsLine(direction: String?, color: Color) {
  * there in ambient.
  */
 @Composable
-private fun DepartCountdown(trip: TripSnapshot, show: DepartShow, left: Long, late: Long, ink: Color, soft: Color, ambient: Boolean, labelled: Boolean = true) {
+internal fun DepartCountdown(trip: TripSnapshot, show: DepartShow, left: Long, late: Long, ink: Color, soft: Color, ambient: Boolean, labelled: Boolean = true) {
     val line = trip.line.orEmpty()
     val label = when (show) {
         DepartShow.Minutes, DepartShow.Seconds -> stringResource(R.string.r30wear_departs_in_label)
@@ -1291,7 +1293,7 @@ private fun RidePage(trip: TripSnapshot, ride: RideView, active: Boolean, ambien
 }
 
 /** The stop the train was at last (its time passed), 0 before it left the first. */
-private fun currentStop(stops: List<RideStop>, now: Long): Int =
+internal fun currentStop(stops: List<RideStop>, now: Long): Int =
     stops.indexOfLast { it.time in 1..now }.coerceAtLeast(0)
 
 /**
@@ -1407,7 +1409,14 @@ private fun ActionPage(
                 }
             }
         }
-        when (shown.phase) {
+        // The same state, drawn in the look chosen (see Look.kt; the expressive pages are in ExpressiveTrip.kt).
+        if (Look.expressive) when (shown.phase) {
+            LivePhase.ToStart, LivePhase.Change -> ExpressiveApproachPage(trip, shown, active, ambient, platformFrom, chip, onMap)
+            LivePhase.Boarding -> ExpressiveDepartPage(trip, shown.ride, active, ambient, platformFrom, chip)
+            LivePhase.OnBoard -> ExpressiveRidePage(trip, rideViewOf(trip, shown.ride), active, ambient, chip)
+            LivePhase.WalkToEnd -> ExpressiveWalkToEndPage(trip, shown, active, ambient, chip, onMap)
+            LivePhase.Arrived -> ExpressiveArrivedPage(trip, active, ambient, chip, onEnd)
+        } else when (shown.phase) {
             LivePhase.ToStart, LivePhase.Change -> ApproachPage(trip, shown, active, ambient, platformFrom, chip, onMap)
             LivePhase.Boarding -> DepartPage(trip, shown.ride, active, ambient, platformFrom, chip)
             LivePhase.OnBoard -> RidePage(trip, rideViewOf(trip, shown.ride), active, ambient, chip)
@@ -1432,7 +1441,7 @@ private fun phaseName(stage: LiveStage): String = stringResource(
 
 /** The time left of a long last hop at [now] ("4 min", from an hour on "10:34"), as minutesLabel but by the ticking clock (r38rwatch). */
 @Composable
-private fun hopText(time: Long, now: Long): String {
+internal fun hopText(time: Long, now: Long): String {
     val nowText = stringResource(R.string.now)
     val pattern = stringResource(R.string.in_min)
     return watchCountdownText(time, now, nowText, ::clock) { pattern.format(it.toInt()) }
@@ -1440,7 +1449,7 @@ private fun hopText(time: Long, now: Long): String {
 
 /** The short word of a phase on its label (r38wlive, see phaseWordOf). */
 @Composable
-private fun phaseWordText(word: PhaseWord): String = stringResource(
+internal fun phaseWordText(word: PhaseWord): String = stringResource(
     when (word) {
         PhaseWord.ToTrack -> R.string.r38wlive_to_track
         PhaseWord.ToBus -> R.string.r38wlive_to_bus
@@ -1463,7 +1472,8 @@ private fun phaseWordText(word: PhaseWord): String = stringResource(
  */
 @Composable
 private fun PhaseChip(label: String, nextName: String?, ambient: Boolean, onClick: () -> Unit) {
-    val ink = if (ambient) Color.White else MaterialTheme.colorScheme.primary
+    val tones = LocalPhaseTones.current
+    val ink = if (ambient) Color.White else tones?.second ?: MaterialTheme.colorScheme.primary
     if (nextName == null) {
         FittingText(listOf(label), style = MaterialTheme.typography.labelMedium, color = ink, minScale = PHASE_LABEL_MIN_SCALE)
         return
@@ -1480,7 +1490,7 @@ private fun PhaseChip(label: String, nextName: String?, ambient: Boolean, onClic
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .clip(shape)
-                .then(if (ambient) Modifier.border(1.dp, AMBIENT_OUTLINE, shape) else Modifier.background(MaterialTheme.colorScheme.surfaceContainer))
+                .then(if (ambient) Modifier.border(1.dp, AMBIENT_OUTLINE, shape) else Modifier.background(tones?.first ?: MaterialTheme.colorScheme.surfaceContainer))
                 .padding(start = 8.dp, end = 5.dp, top = 1.dp, bottom = 1.dp),
         ) {
             // r38wlive: a short word, sized to its text; on the smallest screen a little smaller, never "Zum Eins…".
@@ -1489,13 +1499,16 @@ private fun PhaseChip(label: String, nextName: String?, ambient: Boolean, onClic
                 " ›",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = if (ambient) Color.White else tones?.second ?: MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 modifier = Modifier.clearAndSetSemantics { },
             )
         }
     }
 }
+
+/** Ground and ink of the phase label on the coloured pages of the expressive look; null: as always. */
+internal val LocalPhaseTones = compositionLocalOf<Pair<Color, Color>?> { null }
 
 /**
  * "‹ Zurück" in place of the phase label after a manual step (r38wlive; before, a toast at the
@@ -1537,10 +1550,12 @@ private fun UndoChip(onUndo: () -> Unit) {
  * tap in ambient. "Same platform" where the phone says so; nothing where nothing is known.
  */
 @Composable
-private fun WalkPill(view: TransferView, ambient: Boolean, onMap: (() -> Unit)?) {
+internal fun WalkPill(view: TransferView, ambient: Boolean, onMap: (() -> Unit)?, compact: Boolean = false) {
     val minutes = maxOf(view.walkMinutes, view.map?.minutes ?: 0)
     val meters = view.map?.let { walkMeters(it) }?.takeIf { it >= MIN_WALK_METRES }
     val wordings = when {
+        // Beside something else on one line ([compact]): the minutes alone, read out in full.
+        compact && minutes > 0 -> listOf(stringResource(R.string.in_min, minutes))
         minutes > 0 && meters != null -> listOf(stringResource(R.string.r37wlive_walk_short, meters, minutes), stringResource(R.string.in_min, minutes))
         minutes > 0 -> listOf(stringResource(if (view.cycling) R.string.cycle_minutes else R.string.walk_on_foot, minutes), stringResource(R.string.in_min, minutes))
         meters != null -> listOf(stringResource(R.string.distance_m, meters))
@@ -1586,7 +1601,7 @@ private fun WalkPill(view: TransferView, ambient: Boolean, onMap: (() -> Unit)?)
  * Read out as one line.
  */
 @Composable
-private fun BoardRow(mark: BoardMark, product: String, lineColor: Color, ambient: Boolean, small: Boolean = false, ink: Color? = null) {
+internal fun BoardRow(mark: BoardMark, product: String, lineColor: Color, ambient: Boolean, small: Boolean = false, ink: Color? = null) {
     val part = mark.part.takeIf { it in 0..2 }
     val spoken = listOfNotNull(
         part?.let { stringResource(boardLabel(it, mark.estimated)) },
@@ -1616,7 +1631,7 @@ private fun BoardRow(mark: BoardMark, product: String, lineColor: Color, ambient
 
 /** "Sonne links": the sunny side in words, under the boarding hint (r37wlive). */
 @Composable
-private fun SunWords(sunLeft: Boolean, ink: Color) {
+internal fun SunWords(sunLeft: Boolean, ink: Color) {
     Text(
         stringResource(if (sunLeft) R.string.r37wlive_sun_left else R.string.r37wlive_sun_right),
         style = MaterialTheme.typography.labelSmall,
@@ -1900,7 +1915,7 @@ private const val ARRIVED_RING_DP = 12f
  * line of the ride counts down ("ab 15:55 · jetzt").
  */
 @Composable
-private fun changeRatingWordings(rating: ChangeRating, spare: Int?, gap: Int?): List<String> {
+internal fun changeRatingWordings(rating: ChangeRating, spare: Int?, gap: Int?): List<String> {
     val wordings = ratingWordings(rating, spare, gap)
     if (gap == GAP_LATE) return wordings
     val short = wordings.drop(1).ifEmpty { wordings }
@@ -1964,13 +1979,14 @@ private fun ChangeMapView(
     large: Boolean = false,
     zoom: MapZoomState? = null,
     toEnd: Boolean = false,
+    panel: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val pad = with(density) { (if (large) 36.dp else 12.dp).toPx() }
     // The full screen map keeps its foot free for the caption (#149): the way is fitted above it.
-    val band = if (large) with(density) { CAPTION_BAND.toPx() } else 0f
+    val band = if (large) with(density) { (if (Look.expressive) MAP_PANEL else CAPTION_BAND).toPx() } else 0f
     val framing = changeMapFit(map, own?.let { it.latitude to it.longitude }, canvasSize.width, canvasSize.height, pad, band)
     // The crown zoom of the opened map (#144): the framing scaled by the zoom on screen, moved by the pan.
     val fit = framing?.let { zoomedFit(it, zoom?.shown?.toDouble() ?: 1.0, zoom?.panX ?: 0.0, zoom?.panY ?: 0.0) }
@@ -2124,6 +2140,8 @@ private fun ChangeMapView(
                 onRetry = mapImage.retry,
             )
         }
+        // Over the panel at the foot (the expressive look), so the credit is never covered.
+        panel?.invoke(this)
         if (large) MapCreditEdge(credit, visible = onMap && !ambient)
     }
 }
@@ -2189,7 +2207,15 @@ private fun FullMap(view: TransferView, own: Position?, lineColor: Color, ambien
             .mapCrownZoom(zoom, active = !ambient, refocus = ambient, onTap = onClose),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        ChangeMapView(map, own, lineColor, ambient, modifier = Modifier.fillMaxSize(), large = true, zoom = zoom, toEnd = view.ride == null)
+        ChangeMapView(map, own, lineColor, ambient, modifier = Modifier.fillMaxSize(), large = true, zoom = zoom, toEnd = view.ride == null, panel = if (!Look.expressive) null else ({
+            // The ride to catch, its platform and the walk on a panel in the tone of the line.
+            val tones = view.ride?.let { rememberLineTones(it.line, it.product, it.color) } ?: rememberAccentTones()
+            MapPanel(tones, ambient) {
+                val walk = if (minutes > 0) stringResource(if (view.cycling) R.string.cycle_distance else R.string.walk_distance, distance, minutes) else stringResource(R.string.distance_m, distance)
+                WalkMapFacts(view.ride, view.toName, walk, view.cycling, view.rating, tones, ambient)
+            }
+        }))
+        if (Look.expressive) return@Box
         // The caption on a scrim of its own: the station signs drawn into the picture never run through it (#149).
         Box(
             modifier = Modifier
@@ -2539,11 +2565,11 @@ private const val HOLD_MILLIS = 60_000L
 private const val PHASE_CLOCK_MILLIS = 5_000L
 
 // The tap area of the phase button (and of "‹ Zurück") beyond its pill, and the outlines in ambient.
-private val CHIP_TAP_PAD = 8.dp
-private val AMBIENT_OUTLINE = Color(0xFF666666)
+internal val CHIP_TAP_PAD = 8.dp
+internal val AMBIENT_OUTLINE = Color(0xFF666666)
 
 // The ring before departure shows the last minutes up to this many; before that it is full.
-private const val RING_WINDOW_MILLIS = 10 * 60_000L
+internal const val RING_WINDOW_MILLIS = 10 * 60_000L
 
 // From this far ahead, a clock time instead of minutes.
 
@@ -2569,16 +2595,16 @@ private const val MIN_WALK_METRES = 40
 
 // The room the time of the watch takes at the top, and the page indicator at the foot.
 private val TOP_CLEARANCE = 34.dp
-private val BOTTOM_CLEARANCE = 22.dp
+internal val BOTTOM_CLEARANCE = 22.dp
 
-private val GREEN = Color(0xFF4CAF50)
-private val AMBER = Color(0xFFFFB300)
+internal val GREEN = Color(0xFF4CAF50)
+internal val AMBER = Color(0xFFFFB300)
 
 // The most line colours in the confetti of the arrival (with lime, blue and white).
 private const val CONFETTI_LINES = 4
 
 // The red of a changed platform (as the chip of the departure board, Redesign.kt).
-private val CHANGED_PLATFORM_RED = Color(0xFFD7352D)
+internal val CHANGED_PLATFORM_RED = Color(0xFFD7352D)
 
 // The time travel pill on the overview: below the time of the watch, this wide, fading this fast.
 private val TIME_TRAVEL_TOP = 30.dp

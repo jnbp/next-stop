@@ -57,6 +57,17 @@ real charts (`.../data/R44RealFixtures.kt`, generated from recorded searches).
 Feeder walks, seated times, `distinctBy(journeyKey)`, `withoutSameRunTwins`, `withAltChanges`,
 `shareLiveTimes`, `withoutReplacedJourneys`, `withSeatingInBounds`; sorted by `searchOrder`.
 
+**The same vehicles, another change stop** (`withAltChanges`, `sameRidesOtherChange`): the same runs in
+the same order from the same boarding to the same arrival, changed at another stop, are one journey; it
+offers the other change stop in its details. Each pair of rides must be one run (the same handle, or the
+same line at the same stop in the same planned minute at one end); any other vehicle is another journey.
+The journeys the app puts together count too (`withTighterJourneys` runs the same step: before, "186 >
+U9" stood there twice, once from the search and once made here): the easier change stays (worst rating,
+then spare, then walk), except that a picked, open or followed journey stays the shown one. Where one of
+the two is the app's own and the shown one would be of a tighter level than the one folded, both stay
+(the level filter would hide the pair). Plan B folds one run from two feeds the same way as the chart
+(`sameRidesAcrossSources` in `planBOptions`). Tests: `AltChangesTest`, `PlanBTest`.
+
 ## 2. Selection (`journeySelection`)
 
 Inputs: the merged list, the chosen level, `keep` (followed, open, picked ids),
@@ -689,6 +700,13 @@ is never cut.
   lines ("Relaxed:" over "14:26 los", rv104): one line of 18 characters does not fit a column of
   64 dp at 9 sp and would shrink until it is hard to read. While a column has it, and from then on for this search and level, every column keeps
   two such lines (`JourneyMissView.hintLines`). Read out as one phrase.
+- **Chart, the glide to the left** (`ui/ChartEarlierGlide.kt`, `ChartEarlierGlideTest`): columns to be
+  quick for come in left of the first one shown, out of view. Once per search from now, when the chart
+  stood still and untouched for 2.5 s (within 15 s after it came up), the row glides two columns to the
+  left at most, to the furthest one that can still be caught, and stays there. Never at a picked time,
+  after any touch on the page, with TalkBack, with animations off or while the battery saver is on.
+- **Chart, low blocks**: a line's name on a block too low for it (`columnLineChips`) is left out where it
+  would lie on the minutes of the next change or on the arrival time; minutes move up instead.
 - **Level bar** (r51): "+N" beside the next tighter level, nothing else (section 2, step 8);
   rv98: as a small blue badge after the level's name, so the number reads as one.
 - **List**: every row with a tail (see Chart) says "sonst hh:mm" small under the end of its times;

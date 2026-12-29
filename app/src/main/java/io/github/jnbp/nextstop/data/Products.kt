@@ -189,8 +189,8 @@ fun isBareTrainNumber(line: String?, product: String): Boolean {
 }
 
 // A name of FlixBus or FlixTrain, with the code of its line or the number of its train behind it
-// or none: "FLX 040", "FLX30", "Flix 260", "FlixBus N1334", "Flixbus", "FlixTrain 1234".
-private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?([A-Za-z]?[0-9]+[A-Za-z]?))?$", RegexOption.IGNORE_CASE)
+// or none: "FLX 040", "FLX30", "Flix 260", "FlixBus N1334", "Flixbus", "FlixTrain 1234", "FlixTrain FLX30".
+private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?(FLX(?= ?[0-9]))? ?([A-Za-z]?[0-9]+[A-Za-z]?))?$", RegexOption.IGNORE_CASE)
 
 /**
  * [name] of a FlixBus or FlixTrain ride in the one form the app uses everywhere: a FlixBus
@@ -202,9 +202,11 @@ private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?([A-Za-z]?[0-9]
 fun flixLineName(name: String, product: String): String {
     val match = FLIX_NAME.matchEntire(name.trim()) ?: return name
     val word = match.groupValues[1].lowercase()
-    val code = match.groupValues[2].uppercase().ifEmpty { null }
+    val code = match.groupValues[3].uppercase().ifEmpty { null }
     val bus = product == "coach" || product == "bus"
     return when {
+        // Said twice ("FlixTrain FLX30"): the code of the train says it all.
+        match.groupValues[2].isNotEmpty() && (word == "flixtrain" || !bus) -> "FLX $code"
         bus -> if (code != null) "FlixBus $code" else "FlixBus"
         product in TRAIN_NAME_PRODUCTS && (word == "flx" || word == "flixtrain") ->
             if (code != null && code.all { it.isDigit() }) "FLX $code" else if (code == null) "FlixTrain" else name

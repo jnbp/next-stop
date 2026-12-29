@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
@@ -76,12 +77,12 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.jnbp.nextstop.wear.R
@@ -89,12 +90,16 @@ import io.github.jnbp.nextstop.wear.data.BvgClient
 import io.github.jnbp.nextstop.wear.data.LOG_TAG
 import io.github.jnbp.nextstop.wear.data.MapImageRequest
 import io.github.jnbp.nextstop.wear.data.Place
+import io.github.jnbp.nextstop.wear.data.PhoneLink
 import io.github.jnbp.nextstop.wear.data.Position
 import io.github.jnbp.nextstop.wear.data.RoundScreen
+import io.github.jnbp.nextstop.wear.data.StopArea
 import io.github.jnbp.nextstop.wear.data.WatchStore
 import io.github.jnbp.nextstop.wear.data.WebMercator
 import io.github.jnbp.nextstop.wear.data.currentPosition
+import io.github.jnbp.nextstop.wear.data.mapPlaceWithoutPosition
 import io.github.jnbp.nextstop.wear.data.hasLocationPermission
+import io.github.jnbp.nextstop.wear.data.isOld
 import io.github.jnbp.nextstop.wear.data.locationGrants
 import io.github.jnbp.nextstop.wear.data.listedStopName
 import io.github.jnbp.nextstop.wear.data.nearbyStopsWithFallback
@@ -160,6 +165,8 @@ fun MapScreen(onStop: (Place) -> Unit) {
     // Where the stops were loaded around (the origin of the map), the latest position, the stops.
     var centre by remember { mutableStateOf<Position?>(null) }
     var own by remember { mutableStateOf<Position?>(null) }
+    // The position is one from before (none newer found yet): the point is drawn grey.
+    var ownOld by remember { mutableStateOf(false) }
     var stops by remember { mutableStateOf<List<MapStop>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var phase by remember { mutableStateOf(MapPhase.Position) }
@@ -170,7 +177,7 @@ fun MapScreen(onStop: (Place) -> Unit) {
     val scope = rememberCoroutineScope()
     val request = rememberLocationRequest()
     // Where stops were loaded (as the map is moved too), so the same ground is not asked again.
-    val areas = remember { mutableListOf<LoadedArea>() }
+    val areas = remember { mutableListOf<StopArea>() }
     // Two clear steps, each with a time limit: the position ("Suche Standort…", the watch's
     // own fix, else the phone's last location through the Data Layer), then the stops
     // ("Lade Haltestellen…", BVG, else Transitous). Each ends in a result or an error with retry.
@@ -179,21 +186,28 @@ fun MapScreen(onStop: (Place) -> Unit) {
         phase = MapPhase.Position
         problem = null
         try {
-            val position = withTimeoutOrNull(POSITION_TIMEOUT_MILLIS) { currentPosition(context) }
-                ?: phonePosition(context)
+            // With a place of the user to open at, the map does not wait long for a fix: it opens
+            // there without the user's point, which comes as soon as it is found.
+            val known = mapPlaceWithoutPosition(WatchStore.places.value)
+            val found = withTimeoutOrNull(if (known != null) SHORT_POSITION_MILLIS else POSITION_TIMEOUT_MILLIS) { currentPosition(context) }
+                ?: currentPosition(context, waitForFix = false)
+                ?: if (known == null || phone == PhoneLink.Connected) phonePosition(context) else null
+            val position = found ?: known?.let { place -> Position(place.latitude ?: return@let null, place.longitude ?: return@let null, fromPhone = false) }
             if (position == null) {
                 Log.d(LOG_TAG, "map: no position from the watch or the phone")
                 problem = Problem.NoPosition
                 return@LaunchedEffect
             }
-            own = position
+            own = found
+            ownOld = found?.isOld(System.currentTimeMillis()) == true
+            if (found == null) Log.d(LOG_TAG, "map: no position, opened at a place of the user")
             phase = MapPhase.Stops
-            val found = mapStopsOf(position, nearbyStopsWithFallback(mapClient, position.latitude, position.longitude, MAP_RESULTS))
-            Log.d(LOG_TAG, "map: ${found.size} stops")
+            val around = mapStopsOf(position, nearbyStopsWithFallback(mapClient, position.latitude, position.longitude, MAP_RESULTS))
+            Log.d(LOG_TAG, "map: ${around.size} stops")
             centre = position
-            stops = found
-            areas += LoadedArea.of(position.latitude, position.longitude, found, 0.0)
-            if (found.isEmpty()) problem = Problem.NoStops
+            stops = around
+            areas += stopAreaOf(position.latitude, position.longitude, around, 0.0)
+            if (around.isEmpty()) problem = Problem.NoStops
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -205,10 +219,19 @@ fun MapScreen(onStop: (Place) -> Unit) {
     }
     // The user's position while the map is open; the stops again once far from the centre.
     val shown = centre != null && stops.isNotEmpty()
-    LaunchedEffect(shown) {
-        if (!shown) return@LaunchedEffect
+    // Only while the map is in front: the search asks the GPS, also with the screen off.
+    val resumed by AppForeground.resumed.collectAsState()
+    // Not beside the loading above, which would write its older answer over this one.
+    LaunchedEffect(shown, resumed, loading) {
+        if (!shown || !resumed || loading) return@LaunchedEffect
+        // Opened without a position, or with one from before: on with the search for it at once.
+        var first = own.let { it == null || it.isOld(System.currentTimeMillis()) }
+        // Searches in a row without a new position: each makes the next pause longer (indoors there may be none).
+        var misses = 0
         while (true) {
-            delay(OWN_REFRESH_MILLIS)
+            if (!first) delay(OWN_REFRESH_MILLIS shl (misses - 1).coerceIn(0, MAX_REFRESH_SHIFT))
+            first = false
+            misses++
             val fresh = try {
                 currentPosition(context)
             } catch (e: CancellationException) {
@@ -217,6 +240,8 @@ fun MapScreen(onStop: (Place) -> Unit) {
                 null
             } ?: continue
             own = fresh
+            ownOld = fresh.isOld(System.currentTimeMillis())
+            if (!ownOld) misses = 0
             val from = centre ?: continue
             val east = eastOf(from.latitude, from.longitude, fresh.longitude)
             val north = northOf(from.latitude, fresh.latitude)
@@ -226,7 +251,7 @@ fun MapScreen(onStop: (Place) -> Unit) {
                     if (places.isNotEmpty()) {
                         // Around the new position, the stops known so far kept.
                         val found = mapStopsOf(fresh, places)
-                        areas += LoadedArea.of(fresh.latitude, fresh.longitude, found, 0.0)
+                        areas += stopAreaOf(fresh.latitude, fresh.longitude, found, 0.0)
                         centre = fresh
                         stops = mergeStops(found, mapStopsOf(fresh, stops.map { it.place }))
                     }
@@ -239,16 +264,15 @@ fun MapScreen(onStop: (Place) -> Unit) {
         }
     }
     val origin = centre
+    if (loading && (origin == null || stops.isEmpty())) {
+        LoadingPage(stringResource(R.string.map), stringResource(if (phase == MapPhase.Position) R.string.map_finding_position else R.string.map_loading_stops))
+        return
+    }
     if (origin == null || stops.isEmpty()) {
         val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
         ScreenScaffold(scrollInfoProvider = rememberTimeStays(listState), scrollIndicator = { ScrollIndicator(listState) }) { contentPadding ->
             ScalingLazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().fadeUnderTimeText(contentPadding.calculateTopPadding()).crownFocus()) {
                 item { ListHeader { Text(stringResource(R.string.map)) } }
-                if (loading) {
-                    item {
-                        LoadingNote(stringResource(if (phase == MapPhase.Position) R.string.map_finding_position else R.string.map_loading_stops))
-                    }
-                }
                 problem?.let { current ->
                     if (current == Problem.NoPosition) {
                         noPositionItems(
@@ -271,64 +295,51 @@ fun MapScreen(onStop: (Place) -> Unit) {
         }
         return
     }
-    // The map moved or zoomed out to ground without known stops: the stops there too (BVG,
-    // else Transitous), added to those known. One load at a time; the newest view wins.
-    var areaLoad by remember { mutableStateOf<Job?>(null) }
+    // The map moved or zoomed out towards ground without known stops: the stops there too (BVG,
+    // else Transitous), added to those known, already while it moves and a little further than
+    // the view. One load at a time, then the newest view.
     StopsMap(
         origin = origin,
         own = own,
+        ownOld = ownOld,
         stops = stops,
         onStop = onStop,
-        onViewRested = { latitude, longitude, span ->
-            if (areas.none { it.covers(latitude, longitude, span) }) {
-                areaLoad?.cancel()
-                areaLoad = scope.launch {
-                    val results = (span / METRES_PER_RESULT).roundToInt().coerceIn(MAP_RESULTS, MAX_MAP_RESULTS)
-                    try {
-                        val places = nearbyStopsWithFallback(mapClient, latitude, longitude, results)
-                        val from = centre ?: return@launch
+        // Without the permission no search helps: the map offers to allow it.
+        permission = if (own == null && !hasLocationPermission(context)) request else null,
+        onViewMoved = { latitude, longitude, span ->
+            val reach = span * STOPS_AHEAD
+            if (areas.none { it.does(latitude, longitude, reach) }) {
+                val results = (reach / METRES_PER_RESULT).roundToInt().coerceIn(MAP_RESULTS, MAX_MAP_RESULTS)
+                try {
+                    val places = nearbyStopsWithFallback(mapClient, latitude, longitude, results)
+                    val from = centre
+                    if (from != null) {
                         val found = mapStopsOf(from, places)
-                        areas += LoadedArea.of(latitude, longitude, found, span)
+                        areas += stopAreaOf(latitude, longitude, found, reach)
                         val merged = mergeStops(stops, found)
                         Log.d(LOG_TAG, "map: ${found.size} stops around the moved view, ${merged.size - stops.size} new")
                         if (merged.size != stops.size) stops = merged
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.d(LOG_TAG, "map: stops around the moved view failed: $e")
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.d(LOG_TAG, "map: stops around the moved view failed: $e")
+                    // Offline: not again with every step of the finger.
+                    delay(STOPS_RETRY_MILLIS)
                 }
             }
         },
     )
 }
 
-/**
- * Where stops were loaded: around ([latitude], [longitude]) up to [reach] metres (the farthest
- * stop found, at least the view's radius then), so a view inside it needs no load.
- */
-private class LoadedArea(val latitude: Double, val longitude: Double, val reach: Double) {
-    /** True when a view around ([latitude], [longitude]) reaching [span] metres lies within this area. */
-    fun covers(latitude: Double, longitude: Double, span: Double): Boolean {
-        val east = eastOf(this.latitude, this.longitude, longitude)
-        val north = northOf(this.latitude, latitude)
-        return sqrt(east * east + north * north) + span * VIEW_SHARE <= reach
-    }
-
-    companion object {
-        fun of(latitude: Double, longitude: Double, found: List<MapStop>, span: Double): LoadedArea {
-            val farthest = found.maxOfOrNull { stop ->
-                val east = eastOf(latitude, longitude, stop.place.longitude ?: longitude)
-                val north = northOf(latitude, stop.place.latitude ?: latitude)
-                sqrt(east * east + north * north)
-            } ?: 0.0
-            return LoadedArea(latitude, longitude, maxOf(farthest, span * VIEW_SHARE + 1, MIN_AREA_METRES))
-        }
-
-        // The part of the view's radius that must lie inside: the corners may show ground without stops.
-        private const val VIEW_SHARE = 0.6
-        private const val MIN_AREA_METRES = 150.0
-    }
+/** The [StopArea] of a load around ([latitude], [longitude]) that gave [found], for a view reaching [asked] metres. */
+private fun stopAreaOf(latitude: Double, longitude: Double, found: List<MapStop>, asked: Double): StopArea {
+    val known = found.maxOfOrNull { stop ->
+        val east = eastOf(latitude, longitude, stop.place.longitude ?: longitude)
+        val north = northOf(latitude, stop.place.latitude ?: latitude)
+        sqrt(east * east + north * north)
+    } ?: 0.0
+    return StopArea(latitude, longitude, known, asked)
 }
 
 /** [known] and the new ones of [found] (by id), at most [MAX_MAP_STOPS]. */
@@ -345,9 +356,11 @@ private enum class MapPhase { Position, Stops }
 private fun StopsMap(
     origin: Position,
     own: Position?,
+    ownOld: Boolean,
     stops: List<MapStop>,
     onStop: (Place) -> Unit,
-    onViewRested: (latitude: Double, longitude: Double, span: Double) -> Unit,
+    permission: LocationRequest?,
+    onViewMoved: suspend (latitude: Double, longitude: Double, span: Double) -> Unit,
 ) {
     // The metres from the middle of the screen to its edge, and the point in the middle (Web Mercator units).
     var span by remember(origin) { mutableDoubleStateOf(fitSpan(origin, own, stops)) }
@@ -363,12 +376,12 @@ private fun StopsMap(
     val stopsState = rememberUpdatedState(stops)
     val ownState = rememberUpdatedState(own)
     val onStopState = rememberUpdatedState(onStop)
-    val onViewRestedState = rememberUpdatedState(onViewRested)
+    val onViewMovedState = rememberUpdatedState(onViewMoved)
     // Once the view rests after a drag or a zoom: the stops of the new ground (see MapScreen).
     LaunchedEffect(origin) {
-        snapshotFlow { Triple(viewX, viewY, span) }.collectLatest { (x, y, metres) ->
-            delay(STOPS_DEBOUNCE_MILLIS)
-            onViewRestedState.value(WebMercator.latitude(y), WebMercator.longitude(x), metres)
+        snapshotFlow { Triple(viewX, viewY, span) }.conflate().collect { (x, y, metres) ->
+            onViewMovedState.value(WebMercator.latitude(y), WebMercator.longitude(x), metres)
+            delay(STOPS_PAUSE_MILLIS)
         }
     }
     val density = LocalDensity.current
@@ -379,9 +392,10 @@ private fun StopsMap(
     val chosen = stops.firstOrNull { it.place.id == selected }
     // The hint at the foot: shown for a few seconds while no stop is chosen.
     var hintShown by remember { mutableStateOf(true) }
-    LaunchedEffect(chosen == null) {
+    LaunchedEffect(chosen == null, own == null) {
         hintShown = true
-        if (chosen == null) {
+        // Without the user's point the map says so as long as it is missing.
+        if (chosen == null && own != null) {
             delay(HINT_MILLIS)
             hintShown = false
         }
@@ -402,10 +416,21 @@ private fun StopsMap(
     } else {
         null
     }
-    val mapImage = rememberMapImage(MAP_IMAGE_SLOT, view)
+    val mapImage = rememberMapImage(MAP_IMAGE_SLOT, view, ahead = true)
     val image = mapImage.image
-    // rv191: a new picture fades in over the one before (setting "Karte weich einblenden").
-    val fade = rememberMapFade(image, mapImage.fresh)
+    // The pictures of the moved map: what is in sight stays, new ones fade in where there was none (rv191: setting "Karte weich einblenden").
+    val layers = rememberMapLayers(MAP_IMAGE_SLOT, image, mapImage.fresh, view)
+    // The signs of the stops come in as they come into sight.
+    val roundScreen = LocalConfiguration.current.isScreenRound
+    val entrances = rememberStopEntrances {
+        val wide = canvasSize.width
+        val high = canvasSize.height
+        if (wide == 0 || high == 0) return@rememberStopEntrances emptyList()
+        val perUnit = pixelsPerUnit(span, viewY, wide, high)
+        fun off(stop: MapStop): Double = hypot((stop.x - viewX) * perUnit, (stop.y - viewY) * perUnit)
+        val reach = if (roundScreen) min(wide, high) / 2.0 else hypot(wide / 2.0, high / 2.0)
+        stopsState.value.map { it to off(it) }.filter { it.second <= reach }.sortedBy { it.second }.map { it.first.place.id }
+    }
     // r39wui: the credit of the map data (see MapCredit.kt), its five seconds from when the
     // map picture (the OpenStreetMap data) is there; at the bottom edge under the foot (rv142, MapCreditEdge).
     val credit = rememberMapCredit(pictured = image != null)
@@ -413,7 +438,7 @@ private fun StopsMap(
     val lightMap = image != null && !image.frame.dark
     val ink = if (lightMap) MAP_INK else MaterialTheme.colorScheme.onSurface
     // The hint at the foot, whole inside the round screen: raised a little where needed, else smaller.
-    val hint = stringResource(R.string.map_hint)
+    val hint = stringResource(if (own == null) R.string.map_no_position else R.string.map_hint)
     val hintStyle = MaterialTheme.typography.labelSmall
     val round = LocalConfiguration.current.isScreenRound
     val hintFit = remember(hint, hintStyle, canvasSize, round) {
@@ -504,8 +529,7 @@ private fun StopsMap(
                     (size.height / 2.0 + (y - viewY) * perUnit).toFloat(),
                 )
                 // The map of the phone below everything, in the same projection.
-                fade.previous?.takeIf { it.frame.dark == image?.frame?.dark }?.let { drawMapImage(it, viewX, viewY, perUnit) }
-                image?.let { drawMapImage(it, viewX, viewY, perUnit, alpha = fade.alpha) }
+                if (image != null && view != null) layers.draw(this, view, viewX, viewY, perUnit)
                 // A faint ring around the user at a round length (about a third of the radius), for a feel of distance.
                 val bar = scaleBarMetres(span)
                 val ownAt = own?.let { project(WebMercator.x(it.longitude), WebMercator.y(it.latitude)) }
@@ -518,28 +542,32 @@ private fun StopsMap(
                 stops.forEach { stop ->
                     val at = project(stop.x, stop.y)
                     if (at.x < -20f || at.y < -20f || at.x > size.width + 20f || at.y > size.height + 20f) return@forEach
+                    val come = entrances.size(stop.place.id)
+                    if (come <= 0f) return@forEach
                     val on = stop.place.id == selected
                     val radius = (if (on) 10.dp else 8.dp).toPx()
-                    if (on) drawCircle(Color.White, radius = radius + 2.dp.toPx(), center = at)
-                    drawCircle(signYellow, radius = radius, center = at)
-                    drawText(sign, topLeft = Offset(at.x - sign.size.width / 2f, at.y - sign.size.height / 2f))
-                    // Its lines as small strokes in their colours under the sign (r30wear), at most five.
-                    val lines = stop.place.lines.take(MAP_LINE_STROKES)
-                    if (lines.isNotEmpty()) {
-                        val stroke = 5.dp.toPx()
-                        val gap = 1.5.dp.toPx()
-                        val width = lines.size * stroke + (lines.size - 1) * gap
-                        val y = at.y + radius + 3.dp.toPx()
-                        lines.forEachIndexed { index, line ->
-                            val x = at.x - width / 2 + index * (stroke + gap)
-                            drawLine(Color(lineArgb(line.name, line.product)), Offset(x, y), Offset(x + stroke, y), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                    withTransform({ if (come != 1f) scale(come, come, pivot = at) }) {
+                        if (on) drawCircle(Color.White, radius = radius + 2.dp.toPx(), center = at)
+                        drawCircle(signYellow, radius = radius, center = at)
+                        drawText(sign, topLeft = Offset(at.x - sign.size.width / 2f, at.y - sign.size.height / 2f))
+                        // Its lines as small strokes in their colours under the sign (r30wear), at most five.
+                        val lines = stop.place.lines.take(MAP_LINE_STROKES)
+                        if (lines.isNotEmpty()) {
+                            val stroke = 5.dp.toPx()
+                            val gap = 1.5.dp.toPx()
+                            val width = lines.size * stroke + (lines.size - 1) * gap
+                            val y = at.y + radius + 3.dp.toPx()
+                            lines.forEachIndexed { index, line ->
+                                val x = at.x - width / 2 + index * (stroke + gap)
+                                drawLine(Color(lineArgb(line.name, line.product)), Offset(x, y), Offset(x + stroke, y), strokeWidth = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                            }
                         }
                     }
                 }
                 // The user.
                 ownAt?.let {
                     drawCircle(Color.White, radius = 7.dp.toPx(), center = it)
-                    drawCircle(if (lightMap) OWN_BLUE_ON_MAP else OWN_BLUE, radius = 5.dp.toPx(), center = it)
+                    drawCircle(if (ownOld) OWN_OLD else if (lightMap) OWN_BLUE_ON_MAP else OWN_BLUE, radius = 5.dp.toPx(), center = it)
                 }
                 // r39wui: no north arrow and no scale bar any more. The map is always north up
                 // (it does not turn), so the arrow said nothing, and the bar ("200 m") under it
@@ -572,6 +600,14 @@ private fun StopsMap(
                     )
                     // Its lines under the pill (r30wear), as many as fit, the rest "+N".
                     if (chosen.place.lines.isNotEmpty()) BadgeRow(chosen.place.lines, modifier = Modifier.padding(top = 3.dp))
+                } else if (permission != null) {
+                    SmallAction(
+                        text = stringResource(if (permission.refused) R.string.open_settings else R.string.allow_location),
+                        onClick = permission.ask,
+                        icon = R.drawable.ic_place,
+                        primary = true,
+                        compact = true,
+                    )
                 } else {
                     // A short hint, narrow enough for the bottom of a round screen, that fades
                     // out after a few seconds; it shows again when a chosen stop is let go.
@@ -661,10 +697,16 @@ private fun distanceLabel(metres: Double): String = when {
 // The longest wait for the watch's own position before the phone is asked.
 private const val POSITION_TIMEOUT_MILLIS = 12_000L
 
+// The same where the map can open at a place of the user meanwhile.
+private const val SHORT_POSITION_MILLIS = 5_000L
+
 // The stops asked for around the position; loaded again once the user is this far from where they were.
 private const val MAP_RESULTS = 20
 private const val RELOAD_METRES = 400.0
 private const val OWN_REFRESH_MILLIS = 20_000L
+
+// Without a new position the pause doubles up to this many times (20 s to 160 s).
+private const val MAX_REFRESH_SHIFT = 3
 
 // The metres from the middle to the edge of the screen: the range of the zoom, the start without stops.
 private const val MIN_SPAN = 60.0
@@ -683,6 +725,7 @@ private const val EDGE_FRACTION = 0.15f
 private val SCALE_STEPS = listOf(10.0, 20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0)
 private const val METRES_PER_DEGREE = 111_320.0
 private val OWN_BLUE = Color(0xFF4FC3F7)
+private val OWN_OLD = Color(0xFF7C878E)
 
 // On the light map of the phone: a deeper blue for the user, dark grey for the distance ring.
 private val OWN_BLUE_ON_MAP = Color(0xFF1E88E5)
@@ -700,7 +743,11 @@ private val HINT_MARGIN = 4.dp
 private val MIN_HINT_SIZE = 9.sp
 
 // Stops are loaded for a moved view once it rested this long; more of them for a wide view.
-private const val STOPS_DEBOUNCE_MILLIS = 700L
+private const val STOPS_PAUSE_MILLIS = 300L
+private const val STOPS_RETRY_MILLIS = 5_000L
+
+// How much further than the view its stops are loaded.
+private const val STOPS_AHEAD = 1.5
 private const val METRES_PER_RESULT = 40.0
 private const val MAX_MAP_RESULTS = 50
 private const val MAX_MAP_STOPS = 300

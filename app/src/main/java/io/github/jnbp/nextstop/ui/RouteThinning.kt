@@ -61,6 +61,10 @@ private fun thinnedNow(path: List<Pair<Double, Double>>): List<Pair<Double, Doub
     return kept
 }
 
+/** [path] with every point left out that lies closer than [metres] to the line through those kept (Douglas-Peucker). */
+internal fun simplifiedRoute(path: List<Pair<Double, Double>>, metres: Double): List<Pair<Double, Double>> =
+    if (path.size <= 2) path else simplified(path, metres)
+
 /** The points of [path] Douglas-Peucker keeps with [tolerance] in metres; both ends stay. */
 private fun simplified(path: List<Pair<Double, Double>>, tolerance: Double): List<Pair<Double, Double>> {
     val scale = cos(Math.toRadians(path[0].first))

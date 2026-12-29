@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +95,8 @@ import io.github.jnbp.nextstop.data.planBHeadLayout
 import io.github.jnbp.nextstop.data.planBHeadDetail
 import io.github.jnbp.nextstop.data.planBPlanLevel
 import io.github.jnbp.nextstop.data.planBPlanRoute
+import io.github.jnbp.nextstop.data.planBPlanBroken
+import io.github.jnbp.nextstop.data.planBSheetWays
 import io.github.jnbp.nextstop.data.planBShown
 import io.github.jnbp.nextstop.data.planBOptions
 import io.github.jnbp.nextstop.data.planBShownJourney
@@ -119,6 +122,9 @@ import io.github.jnbp.nextstop.ui.OfferReload
 import io.github.jnbp.nextstop.ui.LiveOfferReload
 import io.github.jnbp.nextstop.ui.offerKey
 import io.github.jnbp.nextstop.data.planBStandAt
+import io.github.jnbp.nextstop.data.planBAutoReloadDelayMillis
+import io.github.jnbp.nextstop.data.planBAutoReloadRuns
+import io.github.jnbp.nextstop.data.PLAN_B_AUTO_RELOAD_MILLIS
 import android.os.SystemClock
 import io.github.jnbp.nextstop.ui.badgeLine
 import io.github.jnbp.nextstop.ui.connectionChoiceOn
@@ -177,7 +183,10 @@ internal fun PlanBBlock(
     val chosenLevel = remember(expanded) { planBStartLevel(prefs.transferChoice, prefs.searchOptions.comfort) }
     val appInFront by AppVisibility.visible.collectAsState()
     val pageInFront = LocalPageInFront.current
-    var inView by remember(journey.id, change.keepLegs) { mutableStateOf(false) }
+    // Not keyed by the journey: a refresh that gives it another id (or another change) recomposes
+    // the block in place without a new layout, so a fresh false would never be set back by
+    // onGloballyPositioned and the age and searches would stand still on screen.
+    var inView by remember { mutableStateOf(false) }
     // rv103: once unfolded, the searches made only then (other ways in the detail, getting off
     // earlier, staying on) are known: folded again the row counts them too, as the open block did.
     var opened by remember(journey.id, change.keepLegs) { mutableStateOf(false) }
@@ -261,8 +270,9 @@ internal fun PlanBBlock(
         val level = levelView.level
         val atLevel = levelView.options
         // rv95: the ways that matter (sooner, then later ones only while they add something); the sheet has all.
+        val planBroken = remember(journey, change.keepLegs) { planBPlanBroken(journey, change.keepLegs) }
         val inline = remember(atLevel, journey, change.keepLegs) {
-            planBShown(atLevel, planBPlanRoute(journey, change.keepLegs), planBPlanLevel(journey, change.keepLegs))
+            planBShown(atLevel, planBPlanRoute(journey, change.keepLegs), planBPlanLevel(journey, change.keepLegs), planBroken)
         }
         val searching = view.search == WaysSearch.Loading || offer?.loading == true || PlanBExitSearch.searching(points) || PlanBLaterSearch.searching(laterPoints)
         var pickedKey by remember(journey.id, change.keepLegs) { mutableStateOf<String?>(null) }
@@ -308,6 +318,35 @@ internal fun PlanBBlock(
                     PlanBExitSearch.askNow(context, points, to, tap.bypassCap)
                     PlanBLaterSearch.askNow(context, laterPoints, to, tap.bypassCap)
                 }
+            }
+        }
+        // Plan B of the followed trip searches again by itself each minute while it is on screen
+        // (the app and the trip page in front, the block in view; nothing in the background): the
+        // other ways where searched and the stops of the ride, the same path as the long press but
+        // without its guard. The connecting departures reload by their own loop (see LiveOfferReload).
+        val autoReload: () -> Unit = {
+            // The other ways only where they are a minute old themselves (unfolded they search again each minute anyway).
+            val waysOld = waysAt == null || System.currentTimeMillis() - waysAt >= PLAN_B_AUTO_RELOAD_MILLIS
+            if (view.search == WaysSearch.Failed || (view.search == WaysSearch.Done && waysOld)) view.onRefresh()
+            if (to != null) {
+                PlanBExitSearch.askNow(context, points, to, bypassCap = false)
+                PlanBLaterSearch.askNow(context, laterPoints, to, bypassCap = false)
+            }
+        }
+        val autoRuns = planBAutoReloadRuns(followed = detail == null, appInFront = appInFront, pageInFront = pageInFront, inView = inView)
+        val latestStandAt by rememberUpdatedState(standAt)
+        val latestAutoReload by rememberUpdatedState(autoReload)
+        val lastAuto = remember(journey.id, change.keepLegs) { arrayOf<Long?>(null) }
+        LaunchedEffect(autoRuns, journey.id, change.keepLegs) {
+            if (!autoRuns) return@LaunchedEffect
+            while (true) {
+                val wait = planBAutoReloadDelayMillis(System.currentTimeMillis(), latestStandAt, lastAuto[0])
+                if (wait > 0L) {
+                    delay(wait)
+                    continue
+                }
+                lastAuto[0] = System.currentTimeMillis()
+                latestAutoReload()
             }
         }
         // rv112 review: the age shows any search of Plan B as one (rv132: it dims), the ones by a reload too
@@ -393,7 +432,8 @@ internal fun PlanBBlock(
             }
         }
         if (sheetOpen) {
-            PlanBSheet(journey, change, options, now, listView, take, from, level) { sheetOpen = false }
+            // The ways of the block and the rest from the change stop, not every way that was ever found (see planBSheetWays).
+            PlanBSheet(journey, change, remember(options, inline, planBroken) { planBSheetWays(options, inline, planBroken) }, now, listView, take, from, level) { sheetOpen = false }
         }
     }
 }

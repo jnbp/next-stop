@@ -43,13 +43,13 @@ fun packAutoPlaces(position: Pair<Double, Double>?, searched: List<Pair<Double, 
 
 /**
  * The downloads "Automatisch laden" queued by itself ([autoIds]) that are no longer wanted: still
- * waiting in the queue (never started, so nothing loaded is lost) for a region that is not among
+ * waiting in the queue, or failed and waiting for their next try, for a region that is not among
  * [wanted] (the regions of packAutoPlaces now; empty with the switch off). Searching one place
  * after another quickly then loads the last one, not a queue of every place on the way.
  * Started, paused and the user's own downloads stay.
  */
 fun packAutoStale(jobs: List<PackJob>, autoIds: Set<String>, wanted: Set<String>): List<String> =
-    jobs.filter { it.id in autoIds && it.state == PackJobState.Queued && it.id !in wanted }.map { it.id }
+    jobs.filter { it.id in autoIds && (it.state == PackJobState.Queued || it.state == PackJobState.Failed) && it.id !in wanted }.map { it.id }
 
 /** The manifest is asked for again at most this often. */
 const val MANIFEST_MAX_AGE_MILLIS = 24L * 60 * 60 * 1000

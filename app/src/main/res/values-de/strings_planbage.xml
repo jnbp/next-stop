@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="planb_age_short_now">jetzt</string>
+    <string name="planb_age_head_now">Stand gerade eben</string>
+</resources>

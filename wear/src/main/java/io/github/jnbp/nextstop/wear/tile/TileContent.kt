@@ -34,7 +34,7 @@ import io.github.jnbp.nextstop.wear.ui.clock
 private const val WHITE = 0xFFFFFFFFL
 
 /** A: the next step of [trip], big, with the ring of the time left to it; the edge opens the trip. */
-internal fun tripFace(context: Context, title: String, trip: TripSnapshot, at: Long): Face {
+internal fun tripFace(context: Context, title: String, trip: TripSnapshot, at: Long, screenDp: Float = DEFAULT_SCREEN_DP): Face {
     val state = tripState(trip)
     val walkToEnd = trip.kind == StepKind.WalkToEnd
     val cycling = trip.walk?.cycling == true
@@ -74,10 +74,18 @@ internal fun tripFace(context: Context, title: String, trip: TripSnapshot, at: L
         null
     } else {
         TileRing(ringFraction(trip.time - at), line?.let { lineArgb(it, trip.product, trip.color) } ?: WatchStore.accent.value)
+            .let { if (tileExpressive) TileRing(it.fraction, expressiveRingArgb(it.argb)) else it }
     }
     // rv116: the phone's simulated trip (developer options) is named so in place of the tile's title.
     val named = if (trip.simulated) context.getString(R.string.rv116_sim_label) else title
-    return Face(named, stack(parts, gap = 2f), context.getString(R.string.open), open, ring = ring)
+    // On the card the place comes first where it is what counts (where to get off, where to walk).
+    val expressiveDetail = if (trip.kind == StepKind.Board) detail else listOfNotNull(tileStopName(trip.place, TILE_TITLE_MAX_CHARS), detail).joinToString(" · ")
+    val main = if (tileExpressive && headline != TripHeadline.Arrived) {
+        expressiveTrip(context, trip, expressiveDetail, at, screenDp)
+    } else {
+        stack(parts, gap = 2f)
+    }
+    return Face(named, main, context.getString(R.string.open), open, ring = ring)
 }
 
 private fun headlineText(headline: TripHeadline): Int = when (headline) {
@@ -137,6 +145,10 @@ internal fun wayFace(context: Context, title: String, target: Place, way: Way, c
         lineBand(context, journey),
         levelLine(context, context.getString(R.string.r34_arrive, clock(journey.arrival)), comfort),
     )
+    if (tileExpressive) {
+        val main = expressiveWay(context, leaveWords(context, journey.departure, at), context.getString(R.string.r34_arrive, clock(journey.arrival)), journey, comfort)
+        return Face(title, main, context.getString(R.string.r34_start), start, contentClick = results)
+    }
     return Face(title, stack(parts, gap = 5f), context.getString(R.string.r34_start), start, contentClick = results)
 }
 
@@ -162,6 +174,11 @@ internal fun favoriteFace(context: Context, title: String, target: Place, way: W
             after?.let { context.getString(R.string.r34_then, clock(it.departure)) },
         ),
     )
+    if (tileExpressive) {
+        val facts = context.getString(R.string.r34_minutes, minutes)
+        val main = expressiveWay(context, "${clock(journey.departure)} → ${clock(journey.arrival)}", facts, journey, comfort, after?.let { context.getString(R.string.r34_then, clock(it.departure)) })
+        return Face(title, main, context.getString(R.string.r34_start), start, contentClick = results)
+    }
     return Face(title, stack(parts, gap = 5f), context.getString(R.string.r34_start), start, contentClick = results)
 }
 
@@ -191,12 +208,14 @@ internal fun boardFace(
         return Face(title, message(context.getString(R.string.no_position_fix)), context.getString(R.string.r34_more), more, contentClick = rows)
     }
     val parts = ArrayList<androidx.wear.protolayout.LayoutElementBuilders.LayoutElement>()
-    if (showStop) {
+    // In the expressive look the stop is the title of the tile "In der Nähe", so one more departure fits.
+    val stopInTitle = showStop && tileExpressive && title == context.getString(R.string.r34_nearby_tile_label)
+    if (showStop && !stopInTitle) {
         val name = tileStopName(stop.name, TILE_TITLE_MAX_CHARS - STOP_METRES_CHARS)
         parts += tileText(listOfNotNull(name, board.metres?.let { "$it m" }).joinToString(" · "), WHITE, 13f, bold = true)
     }
     // Only capsules that fit wholly above the edge button (r36wear): two on a small round screen.
-    val lines = (if (showStop) 1 else 0) + (if (board.pale && board.keptAt > 0L) 1 else 0)
+    val lines = (if (showStop && !stopInTitle) 1 else 0) + (if (board.pale && board.keptAt > 0L) 1 else 0)
     val fitting = capsulesThatFit(screenDp, lines, max = BOARD_CAPSULES)
     val shown = board.departures?.let { timelineDepartures(it, at, max = fitting) }
     when {
@@ -208,7 +227,13 @@ internal fun boardFace(
     if (board.pale && board.keptAt > 0L && !shown.isNullOrEmpty()) parts += small(ageText(context, board.keptAt, at))
     val edge = context.getString(if (shown == null) R.string.retry else R.string.r34_more)
     val more = click(boardEdgeTap(moreToStartPage, hasStop = true, retry = shown == null))
-    return Face(title, stack(parts, gap = 3f), edge, more, contentClick = rows)
+    val shownTitle = if (stopInTitle) {
+        // The metres first: a long name ends in an ellipsis, the distance never does.
+        listOfNotNull(board.metres?.let { "$it m" }, tileStopName(stop.name, TILE_TITLE_MAX_CHARS - STOP_METRES_CHARS)).joinToString(" · ")
+    } else {
+        title
+    }
+    return Face(shownTitle, stack(parts, gap = 3f), edge, more, contentClick = rows)
 }
 
 // Departures drawn as capsules on a tile at most (the compact ones; see capsulesThatFit).
@@ -235,6 +260,20 @@ internal fun appointmentFace(context: Context, title: String, way: AppointmentWa
         parts += big(words, if (leave.kind == LeaveKind.Exact) 26f else 20f)
         parts += lineBand(context, journey)
     }
+    if (tileExpressive) {
+        val words = if (leave != null && journey != null) {
+            val time = clock(leave.time)
+            when (leave.kind) {
+                LeaveKind.Exact -> context.getString(R.string.r34_leave_exact, time)
+                LeaveKind.Estimate -> context.getString(R.string.r34_leave_about, time)
+                LeaveKind.Late -> context.getString(R.string.r34_leave_late, time)
+            }
+        } else {
+            null
+        }
+        val place = "${appointmentTime(way.appointment.begin)} · ${way.appointment.location}"
+        return Face(title, expressiveAppointment(context, way.appointment.title, place, words, leave?.kind, journey), route, click)
+    }
     return Face(title, stack(parts, gap = 3f), route, click)
 }
 
@@ -249,7 +288,7 @@ private val DAY_TIME = DateTimeFormatter.ofPattern("EE HH:mm")
 
 /** The automatic tile: the face of what [shown] is, titled with the reason. */
 internal fun autoFace(context: Context, shown: AutoShown, at: Long, screenDp: Float = DEFAULT_SCREEN_DP): Face = when (shown) {
-    is AutoShown.Trip -> tripFace(context, context.getString(R.string.r34_live_tile_label), shown.trip, at)
+    is AutoShown.Trip -> tripFace(context, context.getString(R.string.r34_live_tile_label), shown.trip, at, screenDp)
     is AutoShown.Appointment -> appointmentFace(
         context,
         context.getString(R.string.r34_reason_appointment, clock(shown.way.appointment.begin)),

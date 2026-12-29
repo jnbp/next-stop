@@ -328,6 +328,8 @@ data class WalkDetour(
     val late: Boolean,
     /** The product of the ride after the walk, so the late note names it (#212). */
     val nextProduct: String? = null,
+    /** The new way itself, so its minutes go on with the position while the page is closed (see [walkedOn]). */
+    val way: List<Pair<Double, Double>> = emptyList(),
 )
 
 /**
@@ -670,7 +672,7 @@ private fun approachOf(leg: Leg, course: TripCourse?, feeder: TripCourse?): Appr
  * A live time as the delay setting says: green when on time or early, red when late, grey
  * without live data; with "+2" beside it unless the coloured time stands alone (see DelayDisplay).
  */
-private class LiveTime(val planned: OffsetDateTime?, val realtime: Boolean, val delayMinutes: Long)
+private class LiveTime(val planned: OffsetDateTime?, val realtime: Boolean, val delayMinutes: Long, val old: Boolean = false)
 
 /**
  * The vehicle of a ride on the rail: a dot in the [color] of its line with a ring, that
@@ -813,7 +815,7 @@ private fun StopRow(
                         estimated -> buildAnnotatedString { appendEstimatedTime(time, AppColors.Muted) }
                         state == NodeState.Passed -> AnnotatedString(display.clockOf(time, live.planned).clock())
                         else -> buildAnnotatedString {
-                            appendDelayedTime(display, time, live.planned, live.delayMinutes, live.realtime, AppColors.Muted)
+                            appendDelayedTime(display, time, live.planned, live.delayMinutes, live.realtime, AppColors.Muted, live.old)
                         }
                     }
                 Text(
@@ -1111,7 +1113,7 @@ private fun RideSection(
                         name = shownNames.firstOrNull() ?: rideStopName(leg, leg.from, leg.rideTown),
                         platform = platformLabel(leg.departurePlatform, leg.product),
                         time = leg.departure,
-                        live = LiveTime(leg.plannedDeparture, leg.realtime, leg.departureDelayMinutes),
+                        live = LiveTime(leg.plannedDeparture, leg.realtime, leg.departureDelayMinutes, io.github.jnbp.nextstop.data.liveIsOld(leg)),
                         state = state(0),
                         strong = true,
                         color = color,
@@ -1149,12 +1151,12 @@ private fun RideSection(
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 middle.forEachIndexed { place, stop ->
                                     // Its departure with the delay of that same time, as everywhere (#226).
-                                    val between = stopTimeBetween(stop)
+                                    val between = stopTimeBetween(stop, io.github.jnbp.nextstop.data.liveIsOld(leg))
                                     StopRow(
                                         name = shownNames.getOrNull(place + 1) ?: rideStopName(leg, stop.name, leg.rideTown),
                                         platform = null,
                                         time = between?.actual,
-                                        live = LiveTime(between?.planned, between?.realtime == true, between?.delayMinutes ?: 0L),
+                                        live = LiveTime(between?.planned, between?.realtime == true, between?.delayMinutes ?: 0L, between?.old == true),
                                         state = state(place + 1),
                                         strong = false,
                                         color = color,
@@ -1170,7 +1172,7 @@ private fun RideSection(
                         name = shownNames.lastOrNull() ?: rideStopName(leg, leg.to, leg.rideTown),
                         platform = platformLabel(leg.arrivalPlatform, leg.product),
                         time = leg.arrival,
-                        live = LiveTime(leg.plannedArrival, leg.realtime, leg.arrivalDelayMinutes),
+                        live = LiveTime(leg.plannedArrival, leg.realtime, leg.arrivalDelayMinutes, io.github.jnbp.nextstop.data.liveIsOld(leg)),
                         state = state(stops.lastIndex),
                         strong = true,
                         color = color,
@@ -3448,7 +3450,8 @@ fun CompanionScreen(
     // "Automatisch" follows where the traveller stands: the map on foot, calm on board.
     SideEffect { io.github.jnbp.nextstop.ui.companion.CompanionLayout.follow(rideNow.journeyId, rideNow.stage, rideNow.legIndex) }
     // rv78: the re-routed walk for the watch, so its change card reads the phone's verdict (see LiveWalkDetour).
-    SideEffect { LiveWalkDetour.publish(provided.id, walkDetour) }
+    // Only when it changes: with the page closed the position goes on with it (see LiveWalkDetour.moved).
+    LaunchedEffect(provided.id, walkDetour) { LiveWalkDetour.publish(provided.id, walkDetour) }
     // Shown: the provider's arrival on board unless there is a reason for the own estimate
     // (variant A, see RideState.shown); the reminders and the alarm keep the own one (rideJourney).
     val journey = remember(plain, rideNow) { plain.byRide(rideNow.shown(), now) }
@@ -3456,7 +3459,7 @@ fun CompanionScreen(
     val feeders = remember(feeders) { feeders.mapValues { it.value.plausible() } }
     val legs = journey.legs
     val rides = journey.rides
-    val step = tripStep(journey, now)
+    val step = tripStep(journey, now, io.github.jnbp.nextstop.data.CompanionPosition.fixFor(journey, now.toInstant().toEpochMilli()), walkDetour)
     val arrived = step.kind == StepKind.Arrived
     val riding = rides.firstOrNull { !now.isBefore(it.departure) && now.isBefore(it.arrival) }
     val upcoming = rides.firstOrNull { it.departure.isAfter(now) }

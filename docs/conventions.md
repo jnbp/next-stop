@@ -35,6 +35,7 @@ other in the same commit and run both tests:
 | Which stops keep their own sign, station grouping, stop names | `P data/OsmStations.kt`, `P ui/MapStops.kt`, `P ui/StationSigns.kt`, `P data/StopTowns.kt` | `tools/audit_sign_merges.py` (replicates them) |
 | Stop names as shown (the town the device is used in left out, the part in square brackets apart) | `P data/StopTowns.kt` (`stopNameParts`, `sameTown`, `dominantTown`, `LocalTown`) | `W data/StopNames.kt` (`WatchTown`) |
 | Departures board rules, line names | `P data/DepartureBoard.kt`, `P data/Models.kt` | `W data/DepartureBoard.kt` |
+| Platform and track of one text ("2 t. 1"), the operator in front of a stop's name | `P data/PlatformNames.kt` (`platformAndTrack`), `P data/OperatorStopNames.kt` | `W data/PlatformLabel.kt`, `W data/StopNameTerms.kt` |
 | Line colours | `P ui/Components.kt` (`lineColor`), `P data/LineColors.kt` | `W data/LineColors.kt` |
 | Data Layer paths and keys | `P wear/PhoneBridge.kt` | `W data/Protocol.kt` |
 | Settings of the watch app edited on both sides (keys, merge by time) | `P wear/WatchSettingsSync.kt` | `W data/WatchSettingsSync.kt` |

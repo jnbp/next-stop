@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings: what Android's backup takes of the app (see BackupSettings). -->
+    <string name="backup_group">Backup</string>
+    <string name="backup_title">Google backup</string>
+    <string name="backup_text">Your settings, favourites, saved places, My ways, planned trips and statistics go into your phone\'s Google backup, encrypted. On a new phone they come back by themselves. Not included: access keys, and station data, which loads again.</string>
+    <string name="backup_last">Last backup run: %1$s</string>
+    <string name="backup_none_yet">No backup seen yet. Android usually makes one a day, on Wi-Fi, while you are not using the phone.</string>
+    <string name="backup_no_lock">Your phone has no screen lock. Without one, Next Stop is not backed up.</string>
+    <string name="backup_open">Open backup settings</string>
+</resources>

@@ -132,9 +132,17 @@ fun planBPlanLevel(followed: Journey, keepLegs: Int): TransferComfort {
 /**
  * The ways the block under a change shows of [options] (sorted by arrival, see [planBOptions]):
  * see above. [planRoute] and [planLevel]: the plan's own (a later way on the plan's route with
- * no easier change adds nothing); null where not known. At most [PLAN_B_INLINE].
+ * no easier change adds nothing); null where not known. At most [PLAN_B_INLINE]. Staying on
+ * beyond the change ([PlanBOption.staysOn]) for a way more than [PLAN_B_LATER_MINUTES] later (the
+ * long-distance train to the next city and back) is only shown where the plan itself no longer
+ * works ([planBroken]), never because nothing else was found yet.
  */
-fun planBShown(options: List<PlanBOption>, planRoute: String? = null, planLevel: TransferComfort? = null): List<PlanBOption> {
+fun planBShown(
+    options: List<PlanBOption>,
+    planRoute: String? = null,
+    planLevel: TransferComfort? = null,
+    planBroken: Boolean = false,
+): List<PlanBOption> {
     val shown = options.filter { it.deltaMinutes <= 0 }.toMutableList()
     val routes = HashSet<String>()
     planRoute?.let { routes += it }
@@ -145,6 +153,7 @@ fun planBShown(options: List<PlanBOption>, planRoute: String? = null, planLevel:
         if (option.deltaMinutes <= 0) continue
         if (later >= PLAN_B_LATER_MAX) break
         val nothingElse = shown.isEmpty()
+        if (option.staysOn && option.deltaMinutes > PLAN_B_LATER_MINUTES && !planBroken) continue
         if (option.deltaMinutes > PLAN_B_LATER_MINUTES && !nothingElse) break
         val route = planBRoute(option.rest)
         if (!nothingElse && route in routes && option.level.ordinal >= easiest) continue
@@ -155,6 +164,24 @@ fun planBShown(options: List<PlanBOption>, planRoute: String? = null, planLevel:
     }
     return shown.sortedWith(compareBy<PlanBOption>({ it.arrival.toInstant() }, { it.whole.rides.size }, { it.source.ordinal })).take(PLAN_B_INLINE)
 }
+
+/**
+ * The ways of the sheet "Alle in der Verbindungsübersicht" of [options] (sorted by arrival, see
+ * [planBOptions]): those the block shows ([inline], see [planBShown]) and every other one from the
+ * change stop or an earlier exit, by arrival; after them staying on beyond the change, and that
+ * only where it arrives sooner than the plan, the block shows it as well, or the plan no longer
+ * works and nothing else is left ([planBroken]). The sheet took all options as they came: on a
+ * long-distance train they were mostly the way to the next city and back, hours later, while
+ * the block of the same change offered ways some minutes sooner.
+ */
+fun planBSheetWays(options: List<PlanBOption>, inline: List<PlanBOption>, planBroken: Boolean = false): List<PlanBOption> {
+    val block = inline.mapTo(HashSet()) { it.key }
+    val (on, here) = options.partition { it.staysOn }
+    return here + on.filter { it.deltaMinutes < 0 || it.key in block || (planBroken && here.isEmpty()) }
+}
+
+/** True where the change keeping [keepLegs] legs of [followed] no longer works by the live times: the plan's own arrival is out of reach. */
+fun planBPlanBroken(followed: Journey, keepLegs: Int): Boolean = brokenChange(followed)?.keepLegs == keepLegs
 
 /** How the folded row fits its words: the count of ways and the gain, or the gain alone where both do not fit. */
 enum class PlanBHeadFit { Both, GainOnly }
@@ -408,8 +435,15 @@ fun planBOptions(
         // rv96: compared on one basis, as every suggestion (see SuggestionRule.kt, onPlanBasis).
         val arrival = onPlanBasis(followed.legs.drop(joinedFrom.coerceAtLeast(0)), whole).arrival
         val option = PlanBOption(key, whole, rest, if (exit == null) keepLegs else exit.kept.size, exit, shown, planBDeltaMinutes(arrival, current), journeyComfort(joined), arrival)
-        val before = found[key]
-        if (before == null || option.source.ordinal < before.source.ordinal) found[key] = option
+        // The very same vehicles under other names of another feed (one RJ came twice, 18:11 and
+        // 18:21, each with its own live times): one way, as in the chart (see sameRidesAcrossSources).
+        val before = found[key] ?: found.values.firstOrNull { sameRidesAcrossSources(it.whole, whole) }
+        if (before == null) {
+            if (!sameRidesAcrossSources(followed, whole)) found[key] = option
+        } else if (option.source.ordinal < before.source.ordinal || (before.key != key && option.source == before.source && liveRides(whole) > liveRides(before.whole))) {
+            found.remove(before.key)
+            found[key] = option
+        }
     }
     for ((list, source) in listOf(connections to PlanBSource.Connection, ways to PlanBSource.OtherWay)) {
         for (option in list) {
@@ -452,6 +486,8 @@ fun planBOptions(
     }
     return found.values.sortedWith(compareBy<PlanBOption>({ it.arrival.toInstant() }, { it.whole.rides.size }, { it.source.ordinal }))
 }
+
+private fun liveRides(journey: Journey): Int = journey.rides.count { it.realtime }
 
 /** The followed journey [latest] (as the trip holds it now) switched over to [option]. */
 fun planBTaken(latest: Journey, option: PlanBOption): Journey {

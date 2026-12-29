@@ -27,7 +27,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * says so (the app in front, or a Live-Fahrt running) - never on a timer of its own. Each feed
  * is downloaded at most every [OverlaySource.minIntervalMillis] by one request for the whole
  * app (VBB allows 7 a minute), read as a stream off the main thread, and only the trips shown
- * are kept. What arrives is shown in place through [RideKindFixes.version] (see AppRoot).
+ * are kept. Over mobile data a feed comes far less often and only up to a daily limit, and never
+ * for a ride that is over or hours ahead (see FeedPace.kt): Transitous reads the same feeds. What arrives is shown in place through [RideKindFixes.version] (see AppRoot).
  */
 object RealtimeOverlays {
     /** Names the app towards the feeds (VBB asks for an identifying User-Agent). */
@@ -78,6 +79,10 @@ object RealtimeOverlays {
     val version: StateFlow<Int> get() = counter
 
     fun enabled(source: OverlaySource): Boolean = source.key !in disabled
+
+    /** What the whole feeds cost over mobile data today, for the limit of [feedDue] (a test sets its own). */
+    @Volatile
+    internal var meteredFeedBytes: () -> Long = { NetCount.tally.sum(NetCount.today(), NetKind.LiveFeed.key).meteredBytes }
 
     /** What one feed answered last: kept trips, alerts or journeys, as of [feedMillis], and how the download went. */
     class FeedState {
@@ -153,7 +158,7 @@ object RealtimeOverlays {
         if (source.large && !unmetered()) return
         val state = state(source)
         synchronized(state) {
-            if (state.running || now - state.fetchedAt < source.minIntervalMillis) return
+            if (state.running || !feedDue(now - state.fetchedAt, source.minIntervalMillis, !unmetered(), meteredFeedBytes())) return
             state.running = true
         }
         scope.launch {
@@ -172,18 +177,21 @@ object RealtimeOverlays {
             connection.connectTimeout = 10_000
             connection.readTimeout = 30_000
             connection.setRequestProperty("User-Agent", userAgent)
+            // VBB counts unpacked requests against a lower limit; a feed is some MB even packed.
+            connection.askPacked()
             state.etag?.let { connection.setRequestProperty("If-None-Match", it) }
             state.lastModified?.let { connection.setRequestProperty("If-Modified-Since", it) }
             val code = connection.responseCode
             state.fetchedAt = System.currentTimeMillis()
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
                 state.notModified++
+                NetCount.add(NetKind.LiveFeed, 0)
                 state.error = null
                 return
             }
             if (code !in 200..299) throw HttpStatusException(code)
             // A SIRI document is read as text as a whole: a smaller cap for it.
-            val counted = CountingStream(connection.inputStream, if (source.kind == OverlayKind.Siri) MAX_SIRI_BYTES else MAX_FEED_BYTES)
+            val counted = CountingStream(connection.countedInput(NetKind.LiveFeed), if (source.kind == OverlayKind.Siri) MAX_SIRI_BYTES else MAX_FEED_BYTES)
             counted.use { input -> read(source, state, input) }
             state.etag = connection.getHeaderField("ETag")
             state.lastModified = connection.getHeaderField("Last-Modified")
@@ -487,7 +495,7 @@ object RealtimeOverlays {
         var changed = false
         val legs = journey.legs.map { leg -> leg(leg, fetched, now, lookups).also { if (it !== leg) changed = true } }
         // A ride's new live departure moves the walk before it (see withLeadWalkOnTime).
-        return if (changed) journey.copy(legs = legs).withLeadWalkOnTime() else journey
+        return if (changed) withWalksMoved(journey, journey.copy(legs = legs)).withLeadWalkOnTime() else journey
     }
 
     private fun leg(leg: Leg, fetched: Boolean, now: Long, lookups: IntArray): Leg {
@@ -495,13 +503,18 @@ object RealtimeOverlays {
         if (leg.walking) return leg
         val sources = overlaySourcesFor(tripId, leg.fromPlace?.position, ::enabled)
         if (fetched && tripId.startsWith(DataSource.Transitous.prefix)) seen(tripId, now)
-        val gtfsDe = if (fetched || feeds[OverlaySource.GtfsDeAlerts]?.alerts?.isNotEmpty() == true) legAlerts(leg, fetched, now) else emptyList()
+        val gtfsDe = if ((fetched && overlayAskWorth(leg, now)) || feeds[OverlaySource.GtfsDeAlerts]?.alerts?.isNotEmpty() == true) legAlerts(leg, fetched && overlayAskWorth(leg, now), now) else emptyList()
         // The notices of the ride at its EFA server, where known (see requestRideNotices).
         val alerts = if (sources.isEmpty()) gtfsDe else gtfsDe + knownRideNotices(leg, now)
         if (sources.isEmpty() && alerts.isEmpty()) return leg
         val ask = fetched && allowed()
         val stops = overlayStopsOf(leg)
-        val candidates = sources.mapNotNull { liveOf(it, tripId, leg.line, leg.direction, stops, ask, lookups, now) }
+        val candidates = sources.mapNotNull {
+            // A whole feed only for a ride that is on or soon: a ride over long ago (the S-Bahn to the
+            // long-distance train) kept it coming every minute for the rest of a day's journey.
+            val worth = it.kind == OverlayKind.Efa || overlayAskWorth(leg, now)
+            liveOf(it, tripId, leg.line, leg.direction, stops, ask && worth, lookups, now)
+        }
         val baseMillis = if (leg.hafasLive) {
             RideKindFixes.live(tripId, now)?.atMillis ?: 0L
         } else {
@@ -559,7 +572,10 @@ object RealtimeOverlays {
                 overlayStopKey(departure.stop?.id ?: boardStops[tripId]), departure.stop?.name.orEmpty(), place,
                 null, departure.plannedTime ?: departure.time,
             )
-            val candidates = sources.mapNotNull { liveOf(it, tripId, departure.line, departure.direction, listOf(stop), ask, lookups, now) }
+            val candidates = sources.mapNotNull {
+                val worth = it.kind == OverlayKind.Efa || boardAskWorth(departure.time ?: departure.plannedTime, now)
+                liveOf(it, tripId, departure.line, departure.direction, listOf(stop), ask && worth, lookups, now)
+            }
             val baseMillis = providerSeen[tripId]?.minus(PROVIDER_LAG_MILLIS) ?: 0L
             val (shownDeparture, value) = departure.withFreshest(candidates, baseMillis, shown[tripId], now)
             rememberShown(tripId, value)

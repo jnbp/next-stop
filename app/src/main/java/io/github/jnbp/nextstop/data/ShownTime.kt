@@ -27,7 +27,12 @@ data class ShownTime(
     val tone: TimeTone,
     val struck: OffsetDateTime?,
     val delay: Long?,
-)
+    /** The live time is one from a while ago: grey, with the mark "~" (see [marked] and liveIsOld). */
+    val old: Boolean = false,
+) {
+    /** The clock time as text ([text]: as the view writes it), with the mark where it is an old live time and not the timetable's. */
+    fun marked(text: String): String = if (old && tone != TimeTone.Scheduled) estimatedClockText(text) else text
+}
 
 /**
  * How [display] shows the time [actual] (delay included) planned for [planned], [realtime]
@@ -36,6 +41,7 @@ data class ShownTime(
  * [estimated] (#277): the time is the app's own estimate from the position ("ca."), not the
  * provider's: that time alone, blue, nothing struck and no delay. The flag is only set where
  * the estimate stands in place of the live time, so a live time without it stays green or red.
+ * [old]: the live time is from a while ago (see liveIsOld), nothing newer is known.
  */
 fun shownTime(
     display: DelayDisplay,
@@ -44,6 +50,7 @@ fun shownTime(
     realtime: Boolean,
     delayMinutes: Long,
     estimated: Boolean = false,
+    old: Boolean = false,
 ): ShownTime {
     if (estimated) return ShownTime(actual, TimeTone.Estimated, null, null)
     val showsPlanned = display == DelayDisplay.PlannedAndDelay
@@ -53,6 +60,7 @@ fun shownTime(
         tone = shownTone(display, realtime, delayMinutes),
         struck = planned?.takeIf { display == DelayDisplay.StruckPlanned && changed },
         delay = delayMinutes.takeIf { shownDelayStyle(display) && delayTone(realtime, delayMinutes) != null },
+        old = old && realtime,
     )
 }
 
@@ -75,4 +83,4 @@ fun shownDelayStyle(display: DelayDisplay): Boolean =
  * Live Update): the clock time and, as the setting says, the delay ("08:37 +1") written by [delayText].
  */
 fun shownTimeText(shown: ShownTime, clockText: (OffsetDateTime) -> String, delayText: (Long) -> String): String =
-    clockText(shown.clock) + (shown.delay?.let { " " + delayText(it) } ?: "")
+    shown.marked(clockText(shown.clock)) + (shown.delay?.let { " " + delayText(it) } ?: "")

@@ -14,4 +14,6 @@
     <exclude domain="sharedpref" path="next-stop-widgets.xml" />
     <!-- rv145: when the update check last asked and what it found (UpdatePrefs.CACHE_NAME): this install's own. -->
     <exclude domain="sharedpref" path="update-check.xml" />
+    <!-- A snoozed wake-up alarm: of minutes, on this device only. -->
+    <exclude domain="sharedpref" path="wake_snooze.xml" />
 </full-backup-content>

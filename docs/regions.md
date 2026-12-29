@@ -196,8 +196,9 @@ The rules are in `data/RegionPackPolicy.kt` and `data/RegionPackQueue.kt` (tests
 A quiet notification follows the downloads (`ui/PackNotifications.kt`, rule `nextPackNotice` in
 `data/PackNotice.kt`, `PackNoticeTest`): "Stationsdaten für Berlin werden geladen" with a bar (in
 steps of ten percent, so it changes at most ten times), then "Stationsdaten für Berlin geladen"
-("Umstiege dort werden jetzt genauer bewertet.") or "... nicht geladen" (with where to try again).
-A download that waits (for a network, for the app) or is cancelled takes it away; the next download
+("Umstiege dort werden jetzt genauer bewertet."). A failure is never announced, and a further try
+the app makes by itself shows no progress.
+A download that waits (for a network, for the app, for its next try) or is cancelled takes it away; the next download
 replaces the end of the one before. Its own channel "Stationsdaten" (`station_packs`, low
 importance: no sound, no vibration, no pop-up, no badge), apart from the channels of the live trip
 (`AppChannel`), whose routing it does not touch. Without the permission to post notifications
@@ -209,8 +210,12 @@ downloads are the same. The transfer job of Android 14 shows the same notificati
 Per region one of: not loaded ("Stationspaket verfügbar · 1,2 MB", Laden), queued, loading
 (bytes and a bar; Anhalten, Abbrechen), paused by the user (Fortsetzen), waiting (for
 a network, for the app to be on screen), loaded ("Geladen · 0,7 MB · Stand 01.12.2026",
-Löschen), newer data available (Aktualisieren), failed with a plain reason ("Erneut
-versuchen"). The page shows it in three places with the same controls (`PackControls` in
+Löschen), newer data available (Aktualisieren), failed: calmly "Lädt später weiter" (only a phone
+without room or that cannot write says why; "Erneut versuchen" tries at once). A failed download is
+tried again by itself after 15 s, 1, 5, 30 minutes and then every 2 hours (`packRetryWaitMillis`),
+under the same rules as every download (on screen or during a trip, with a network), an automatic
+one only while its region is still wanted; what was loaded is continued. Where the host no longer has
+the file of the manifest (HTTP 4xx, another checksum), the manifest is fetched anew before the next try. The page shows it in three places with the same controls (`PackControls` in
 `ui/RegionPacksUi.kt`): under "Hier", in the list "Geladene Stationsdaten" (header "3 Regionen ·
 5,1 MB auf dem Handy", "Alle aktualisieren", "Alles löschen" with a second question) and in the
 region's own row under its country. Cancel drops the part files; pause keeps them.

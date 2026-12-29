@@ -6,7 +6,7 @@
 #   AUSSERHALB des Repositorys (Standard: ~/NextStop-Schluessel), falls es ihn dort noch nicht gibt.
 # - Setzt die Secrets nur mit "gh secret set", nur wenn gh installiert und angemeldet ist, und
 #   fragt vor jedem einzelnen. Ohne gh zeigt es, was wo einzutragen ist.
-# - Bietet an, die Repository-Variable PLAY_TRACK=internal zu setzen (fragt vorher).
+# - Bietet an, die Repository-Variable PLAY_TRACK=alpha zu setzen (fragt vorher).
 # - Passwörter werden verdeckt eingegeben, nie angezeigt, nie in eine Datei geschrieben und nur
 #   über die Standardeingabe an gh gegeben (nicht als Argument, also nicht in der Prozessliste).
 set -u
@@ -156,14 +156,14 @@ if ask_yes "Die Play-Secrets jetzt einrichten? (Upload-Keystore aus Android Stud
 fi
 
 say "== Teil 3: Play-Track (Repository-Variable PLAY_TRACK, kein Secret) =="
-echo "Ohne die Variable lädt der Workflow die Entwürfe in den internen Test (Handy: internal,"
-echo "Uhr: wear:internal). Später, wenn Play die Produktion freigegeben hat: PLAY_TRACK=production"
+echo "Ohne die Variable lädt der Workflow die Entwürfe in den geschlossenen Test (Handy: alpha,"
+echo "Uhr: wear:alpha). Später, wenn Play die Produktion freigegeben hat: PLAY_TRACK=production"
 echo "(docs/play-upload.md, \"Switch the track\")."
 if [ "$GH_OK" = 1 ]; then
     CURRENT_TRACK="$(gh variable list --repo "$REPO" 2>/dev/null | awk '$1 == "PLAY_TRACK" { print $2 }')"
-    echo "Jetzt gesetzt: ${CURRENT_TRACK:-nichts (also internal)}"
-    if [ "$CURRENT_TRACK" != "internal" ] && ask_yes "PLAY_TRACK=internal in $REPO setzen?"; then
-        if gh variable set PLAY_TRACK --body internal --repo "$REPO" > /dev/null; then echo "  PLAY_TRACK=internal gesetzt."; else echo "  PLAY_TRACK: gh meldet einen Fehler."; fi
+    echo "Jetzt gesetzt: ${CURRENT_TRACK:-nichts (also alpha)}"
+    if [ "$CURRENT_TRACK" != "alpha" ] && ask_yes "PLAY_TRACK=alpha in $REPO setzen?"; then
+        if gh variable set PLAY_TRACK --body alpha --repo "$REPO" > /dev/null; then echo "  PLAY_TRACK=alpha gesetzt."; else echo "  PLAY_TRACK: gh meldet einen Fehler."; fi
     fi
 else
     echo "Von Hand: GitHub › $REPO › Settings › Secrets and variables › Actions › Variables."

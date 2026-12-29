@@ -1,6 +1,9 @@
 package io.github.jnbp.nextstop.data
 
+import io.github.jnbp.nextstop.ui.FreshApplied
+import io.github.jnbp.nextstop.ui.applyFresh
 import java.time.OffsetDateTime
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -140,6 +143,24 @@ class ReplacementRideTest {
         val other = Journey(listOf(bus))
         assertEquals(other, withHeldReplacement(other, held))
         assertEquals(fresh, withHeldReplacement(fresh, null))
+    }
+
+    @Test
+    fun aFreshAnswerUnderWayKeepsAStandInFoundMeanwhile() {
+        val ride = replacementRide(ring, extra, extraCalls)!!
+        val held = HeldReplacement(journey.id, 0, replacedRideKey(ring), ride)
+        // The refresh asked with the journey as it was (nothing held yet), so its answer still has the ride cancelled.
+        val known = journey
+        val refined = Journey(listOf(ring, bus.copy(departure = at("22:47"))), refreshToken = "token")
+        // Meanwhile the stand-in was found and put in (same trip id).
+        val state = MutableStateFlow<Journey?>(withReplacementRide(known, 0, ride))
+        assertEquals(known.id, state.value!!.id)
+        val applied = applyFresh(state, known, refined, sameTrip = { a, b -> a.id == b.id }, overlay = { withHeldReplacement(it, held) })
+        assertEquals(FreshApplied.Applied, applied)
+        // The fresh times are in, and the trip still goes on with the stand-in, not "cancelled" again.
+        assertEquals("extra-2216", state.value!!.legs[0].tripId)
+        assertEquals(at("22:47"), state.value!!.legs[1].departure)
+        assertEquals(known.id, state.value!!.id)
     }
 
     @Test

@@ -8,7 +8,10 @@ import android.location.LocationManager
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlin.coroutines.resume
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -48,7 +51,7 @@ suspend fun currentPosition(context: Context, waitForFix: Boolean = true): Posit
                 return Position(known.latitude, known.longitude, fromPhone = false, timeMillis = known.time)
             }
             // A tile has no time to wait for a fix: it takes what is known.
-            val fresh = if (waitForFix) withTimeoutOrNull(FIX_TIMEOUT_MILLIS) { freshFix(context, manager) } else null
+            val fresh = if (waitForFix) freshFix(context, manager) else null
             if (fresh != null) {
                 Log.d(LOG_TAG, "position: fresh fix of ${fresh.provider}")
                 return Position(fresh.latitude, fresh.longitude, fromPhone = false, timeMillis = fresh.time.takeIf { it > 0 } ?: now)
@@ -77,15 +80,51 @@ suspend fun currentPosition(context: Context, waitForFix: Boolean = true): Posit
     return chosen
 }
 
-@Suppress("MissingPermission")
+/**
+ * A fresh fix of whichever source answers first with a good one (see [bestAnswer]). All that are switched on are asked at once: a
+ * watch without its phone often has a "fused" source that is on and gives nothing, while its
+ * own GPS would.
+ */
 private suspend fun freshFix(context: Context, manager: LocationManager): Location? {
     val providers = listOf("fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-    val provider = providers.firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
-    if (provider == null) {
+    val enabled = providers.filter { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+    if (enabled.isEmpty()) {
         Log.d(LOG_TAG, "position: none of $providers is enabled")
         return null
     }
-    return suspendCancellableCoroutine { continuation ->
+    return bestAnswer(enabled.map { provider -> suspend { fixOf(context, manager, provider) } }, GOOD_METRES, BETTER_FIX_MILLIS, FIX_TIMEOUT_MILLIS) { if (it.hasAccuracy()) it.accuracy else Float.MAX_VALUE }
+}
+
+/**
+ * The first answer of [asks] within [good] ([error] of it, the smaller the better), the others
+ * cancelled. A worse one waits [graceMillis] for a better; then the best so far counts, also when
+ * [limitMillis] are over. Null when none came until then.
+ */
+internal suspend fun <T : Any> bestAnswer(asks: List<suspend () -> T?>, good: Float, graceMillis: Long, limitMillis: Long, error: (T) -> Float): T? = coroutineScope {
+    val answers = Channel<T?>(Channel.UNLIMITED)
+    val jobs = asks.map { ask -> launch { answers.send(ask()) } }
+    var best: T? = null
+    var left = asks.size
+    suspend fun next() {
+        val answer = answers.receive()
+        left--
+        val before = best
+        if (answer != null && (before == null || error(answer) < error(before))) best = answer
+    }
+    withTimeoutOrNull(limitMillis) {
+        while (left > 0 && best == null) next()
+        withTimeoutOrNull(graceMillis) { while (left > 0 && best?.let { error(it) > good } == true) next() }
+    }
+    jobs.forEach { it.cancel() }
+    best
+}
+
+/** Whether this position is from a while ago, not where the user is now for sure. */
+fun Position.isOld(now: Long): Boolean = now - timeMillis > RECENT_MILLIS
+
+@Suppress("MissingPermission")
+private suspend fun fixOf(context: Context, manager: LocationManager, provider: String): Location? =
+    suspendCancellableCoroutine { continuation ->
         val cancel = android.os.CancellationSignal()
         continuation.invokeOnCancellation { cancel.cancel() }
         try {
@@ -98,6 +137,15 @@ private suspend fun freshFix(context: Context, manager: LocationManager): Locati
             if (continuation.isActive) continuation.resume(null)
         }
     }
+
+/**
+ * Where a map can open while nobody knows where the user is: home, else work, else the first
+ * favourite, saved or recent place with coordinates. Null without any.
+ */
+fun mapPlaceWithoutPosition(places: SyncedPlaces): Place? {
+    val own = places.favorites + places.saved
+    val ranked = own.filter { it.icon == "Home" } + own.filter { it.icon == "Work" } + own + places.recent
+    return ranked.map { it.place }.firstOrNull { it.latitude != null && it.longitude != null }
 }
 
 @Suppress("MissingPermission")
@@ -107,6 +155,10 @@ private fun lastKnown(manager: LocationManager): Location? =
 
 // The emulator and a watch indoors often get no fix at all; the fallbacks follow after this.
 private const val FIX_TIMEOUT_MILLIS = 10_000L
+
+// A fix this exact is taken at once; a rougher one (radio cells) waits a moment for a better.
+private const val GOOD_METRES = 100f
+private const val BETTER_FIX_MILLIS = 2_500L
 
 // A last known fix younger than this is good enough to skip waiting for a fresh one.
 private const val RECENT_MILLIS = 2 * 60_000L

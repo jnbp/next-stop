@@ -50,7 +50,8 @@ class RidePlaceTest {
         for (focus in listOf(berlin, bohemia, null, berlin)) {
             LineColors.focus = focus
             assertEquals(green, LineColors.rideStyle("585", "bus", bohemia, provided = green)?.color)
-            assertEquals(green, LineColors.rideStyle("585", "bus", berlin, provided = green)?.color)
+            // In Berlin the house colours of the VBB win over a colour sent: the bus colour.
+            assertNull(LineColors.rideStyle("585", "bus", berlin, provided = green))
         }
     }
 

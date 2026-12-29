@@ -900,7 +900,7 @@ private fun SheetRow(row: RegionRow, state: RegionPacks.State, here: Boolean, on
     val running = job != null && job.state != PackJobState.Failed
     val side = when {
         loaded -> stringResource(R.string.rv77_tile_loaded)
-        job?.state == PackJobState.Failed -> packStatus(row, job).first
+        job?.state == PackJobState.Failed -> packStatus(row, job)
         running -> stringResource(R.string.rv77_tile_loading)
         row.bytes > 0 -> stringResource(R.string.rv70_mb, packMb(row.bytes))
         else -> ""
@@ -931,7 +931,7 @@ private fun SheetRow(row: RegionRow, state: RegionPacks.State, here: Boolean, on
                 }
                 Text(text = verdictLine(row, state.canLoad(row.id)), color = AppColors.Muted, fontSize = 12.sp, lineHeight = 16.sp)
             }
-            if (side.isNotEmpty()) Text(text = side, color = if (job?.state == PackJobState.Failed) AppColors.DelayRed else AppColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp).widthIn(max = 110.dp), maxLines = 2)
+            if (side.isNotEmpty()) Text(text = side, color = AppColors.Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp).widthIn(max = 110.dp), maxLines = 2)
         }
         job?.takeIf { running }?.let { loading -> PackProgressBar(loading, Modifier.fillMaxWidth().padding(start = 12.dp)) }
     }

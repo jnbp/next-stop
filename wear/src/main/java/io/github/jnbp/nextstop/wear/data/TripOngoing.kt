@@ -83,7 +83,7 @@ object TripOngoing {
             leave = context.getString(R.string.leave_short),
             platform = plausibleWatchPlatform(trip.platform, trip.product)?.takeIf { trip.kind == StepKind.Board && !trip.leave }?.let { (shown, numbered) ->
                 when {
-                    !numbered -> shown
+                    !numbered -> watchPlatformAndTrack(shown)?.let { (name, track) -> context.getString(R.string.platform_and_track, name, track) } ?: shown
                     isBayProduct(trip.product) -> context.getString(R.string.platform_bay, shown)
                     else -> context.getString(R.string.platform, shown)
                 }

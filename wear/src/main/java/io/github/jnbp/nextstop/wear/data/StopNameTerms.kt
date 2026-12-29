@@ -134,7 +134,29 @@ fun localStopTerms(
     latitude: Double? = null,
     longitude: Double? = null,
 ): String {
-    if (language != "de") return name
+    val plain = withoutOperatorPrefix(name)
+    return if (language != "de") plain else germanStopTerms(plain, latitude, longitude)
+}
+
+// The brand of an operator in front of its stops ("FlixTrain Berlin Südkreuz"): twin of P data/OperatorStopNames.kt.
+private val OPERATOR_PREFIX = Regex(
+    "^(?:flix ?(?:train|bus)|blabla ?(?:car(?: bus)?|bus)|regiojet|leo ?express|eurolines|european sleeper|nightjet)\\s*[:,–-]?\\s+",
+    RegexOption.IGNORE_CASE,
+)
+private val ONLY_A_KIND = Regex(
+    "^(?:haltestelle|halt|stop|bus ?stop|terminal|bahnhof|hbf|hauptbahnhof|zob|bus ?bahnhof|(?:central |main )?(?:bus |coach |train )?station)$",
+    RegexOption.IGNORE_CASE,
+)
+
+/** [name] without the brand of an operator in front; as it is where nothing but a kind of stop would be left. */
+fun withoutOperatorPrefix(name: String): String {
+    val trimmed = name.trim()
+    val match = OPERATOR_PREFIX.find(trimmed) ?: return name
+    val rest = trimmed.substring(match.range.last + 1).trim()
+    return if (rest.isEmpty() || !rest.first().isUpperCase() || ONLY_A_KIND.matches(rest)) name else rest
+}
+
+private fun germanStopTerms(name: String, latitude: Double?, longitude: Double?): String {
     val german = if (latitude != null && longitude != null) insideGermany(latitude, longitude) else null
     // A stop known to lie elsewhere keeps its name.
     if (german == false) return name

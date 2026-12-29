@@ -344,7 +344,7 @@ private fun PackManager(state: RegionPacks.State, rows: List<RegionRow>) {
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(vertical = 6.dp)) {
                             Text(text = row.name(AppLanguage.code), color = AppColors.Ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            Text(text = packStatus(row, null).first, color = AppColors.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                            Text(text = packStatus(row, null), color = AppColors.Muted, fontSize = 12.sp, lineHeight = 16.sp)
                         }
                         if (row.pack == RegionPackState.UpdateAvailable && state.canLoad(row.id)) {
                             QuietLink(stringResource(R.string.r53_pack_update), AppColors.Blue) { RegionPacks.download(row.id) }

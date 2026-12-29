@@ -265,6 +265,8 @@ object DiagCapture {
             add("Station details" to prefs.stationDetails.toString())
             add("Map notices" to prefs.mapNotices.toString())
             add("Simulate faster" to prefs.simulateFaster.toString())
+            // What the app downloaded by day and kind (see NetCount).
+            add("Data used" to netCountText(days = 14))
         }
         val log = synchronized(persistLock) { allLines(context) }
         return DiagReportInput(

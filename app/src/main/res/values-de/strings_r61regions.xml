@@ -21,6 +21,7 @@
     <string name="r61_job_paused">Angehalten · %1$s von %2$s MB</string>
     <string name="r61_job_wait_background">Geht weiter, sobald die App offen ist</string>
     <string name="r61_job_wait_offline">Wartet auf Netz</string>
+    <string name="r61_job_wait_later">Lädt später weiter</string>
     <string name="r61_job_failed_storage">Die Datei konnte nicht gespeichert werden.</string>
     <string name="r61_pause">Anhalten</string>
     <string name="r61_resume">Fortsetzen</string>

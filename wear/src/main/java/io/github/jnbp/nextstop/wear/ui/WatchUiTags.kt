@@ -44,8 +44,14 @@ object WatchUiTags {
 
     /** rv142: the button "Karte" of the start page, and the switch "Karte heller anzeigen" in the settings. */
     const val START_MAP = "nsw_start_map"
+    const val START_HOME = "nsw_start_home"
+    const val START_FAVORITES = "nsw_start_favorites"
     const val SETTINGS_MAP_BRIGHTEN = "nsw_settings_map_brighten"
     const val SETTINGS_MAP_FADE = "nsw_settings_map_fade"
+
+    /** The two looks of the app at the top of the settings (see Look.kt). */
+    const val SETTINGS_LOOK_NEW = "nsw_settings_look_new"
+    const val SETTINGS_LOOK_CLASSIC = "nsw_settings_look_classic"
 
     /** rv188: the chosen stop's name on the map (a tap opens its departures), and the placeholder rows while departures load. */
     const val MAP_STOP_CHOSEN = "nsw_map_stop_chosen"

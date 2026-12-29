@@ -4,8 +4,8 @@ The workflow **Release** (`.github/workflows/release.yml`) runs when a version t
 pushed. Its job **Google Play (draft)** builds the phone bundle (flavour `play`) and the watch
 bundle, signs both with the **upload key**, and uploads them to Google Play as a **draft**:
 
-- phone bundle → track `internal` (internal test, status *draft*),
-- watch bundle → the Wear OS internal test `wear:internal` of the same app (status *draft*),
+- phone bundle → track `alpha` (closed test, status *draft*),
+- watch bundle → the Wear OS closed test `wear:alpha` of the same app (status *draft*),
 - a version code already on Play is this release's own bundle from an earlier run (the phone went
   up, the watch failed): that upload is skipped with a warning and the other one runs, so pushing
   the tag again finishes a half-done release; both codes on Play already stop the job,
@@ -71,8 +71,8 @@ ones in brackets; Google renames them now and then, so look for the closest matc
    - the app exists in the Play Console and its **first bundle was uploaded by hand** (the API
      cannot create the app); Play App Signing is on;
    - Wear OS is added as a form factor (**„Erweiterte Einstellungen“ › „Formfaktoren“**,
-     *Advanced settings › Form factors*), else the upload to `wear:internal` fails;
-   - the default track is the **internal test** (`internal` / `wear:internal`), because the app is not
+     *Advanced settings › Form factors*), else the upload of the watch fails;
+   - the default track is the **closed test** (`alpha` / `wear:alpha`; the internal test until 0.4.1), because the app is not
      in production yet: a personal account needs the closed test of 12 testers over 14 days
      before production is unlocked, and a draft on `production` is refused until then.
 
@@ -81,14 +81,14 @@ ones in brackets; Google renames them now and then, so look for the closest matc
 The track is the repository **variable** `PLAY_TRACK` (not a secret): GitHub › repository ›
 **Settings › Secrets and variables › Actions › tab Variables › New repository variable**, name
 `PLAY_TRACK`, value `internal` (internal test), `alpha` (closed test), `beta` (open test),
-`production` or the name of another closed test. Without it: `internal`. The watch goes to
+`production` or the name of another closed test. Without it: `alpha`. The watch goes to
 the matching Wear OS track; Play names these tracks `wear:` plus the track (the internal test is
 `wear:internal`; Play rejected `wear:qa` when 0.4.0 went up):
 
 | value of `PLAY_TRACK` | phone | watch |
 |---|---|---|
-| `internal` (or not set) | `internal` | `wear:internal` |
-| `alpha` (the closed test for the 12 testers) | `alpha` | `wear:alpha` |
+| `internal` | `internal` | `wear:internal` |
+| `alpha` (or not set: the closed test for the 12 testers) | `alpha` | `wear:alpha` |
 | `beta` | `beta` | `wear:beta` |
 | `production` | `production` | `wear:production` |
 | another closed test | its name | `wear:<its name>` |
@@ -102,7 +102,7 @@ The status is always *draft*; there is no switch for an automatic rollout on pur
 *Release to production* for the service account (step 5), then set the variable to `production`,
 in the browser as above or in Terminal: `gh variable set PLAY_TRACK --body production --repo
 jnbp/next-stop`. The next tag then puts its drafts on `production` and `wear:production`.
-`tools/setup-release-secrets.command` offers to set `PLAY_TRACK=internal` (it asks first).
+`tools/setup-release-secrets.command` offers to set `PLAY_TRACK=alpha` (it asks first).
 
 ## B. The GitHub release key (APKs on GitHub)
 
@@ -136,7 +136,7 @@ GitHub › repository › **Settings › Secrets and variables › Actions › N
 | `PLAY_UPLOAD_KEY_PASSWORD` | its key password | play |
 | `PLAY_SERVICE_ACCOUNT_JSON` | the whole JSON file of part A, step 4 | play |
 
-Optional variable (not secret): `PLAY_TRACK` (see above; not set means `internal`). Never put any of these into a file of
+Optional variable (not secret): `PLAY_TRACK` (see above; not set means `alpha`). Never put any of these into a file of
 the repository, an issue or a log; the workflow only ever writes the keystores into the runner's
 temporary folder and removes them at the end of the step.
 
@@ -145,7 +145,7 @@ temporary folder and removes them at the end of the step.
 - [ ] Google Cloud project (one for all apps), Play Android Developer API enabled
 - [ ] Service account created (no Cloud roles), JSON key downloaded
 - [ ] Service account invited in the Play Console for Next Stop only, with the three permissions above
-- [ ] First bundle uploaded by hand, Wear OS form factor added (drafts go to the internal test until `PLAY_TRACK` says otherwise)
+- [ ] First bundle uploaded by hand, Wear OS form factor added (drafts go to the closed test until `PLAY_TRACK` says otherwise)
 - [ ] GitHub release key created outside the repository and backed up twice
 - [ ] Nine secrets set (or `tools/setup-release-secrets.command`)
 - [ ] The release `packs` (station packs) marked as **pre-release**: GitHub › Releases › `packs` ›

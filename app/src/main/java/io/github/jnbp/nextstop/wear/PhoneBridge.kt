@@ -227,6 +227,9 @@ object PhoneBridge {
     const val PATH_WAKE = "/nextstop/wake"
     const val MSG_WAKE_OK = "/nextstop/wake-ok"
 
+    /** "Schlummern" on the watch; offered there until "snoozeBy" (epoch ms) of [PATH_WAKE]. No payload. */
+    const val MSG_WAKE_SNOOZE = "/nextstop/wake-snooze"
+
     /** The test of the developer options: the watch opens its companion as for a trip started here. No payload. */
     const val MSG_COMPANION_TEST = "/nextstop/companion-test"
     private const val KEY_JSON = "json"
@@ -783,6 +786,8 @@ object PhoneBridge {
                 .put("stop", target.stop.plainStopName())
                 .put("arrival", target.arrival.toString())
                 .put("ring", ring)
+                // Until when "Schlummern" is offered (see wakeSnoozeUntil); older watches ignore it.
+                .put("snoozeBy", io.github.jnbp.nextstop.data.wakeSnoozeBy(target.arrival).toInstant().toEpochMilli())
             journey?.legs?.getOrNull(target.legIndex)?.line?.let { json.put("line", it) }
         }
         put(context.applicationContext, PATH_WAKE, json.toString())
@@ -1291,8 +1296,9 @@ object PhoneBridge {
             .put("time", next.departure.toInstant().toEpochMilli())
             .put("walkMinutes", walk)
             .apply { if (legs.subList(index + 1, nextIndex).any { it.cycling }) put("bike", true) }
-            // Both rides at one platform of one stop (a change across, no walk at all): only then true.
-            .put("samePlatform", nextIndex == index + 1 && !legs[index].walking && OsmStations.samePlatform(legs[index], next))
+            // Both rides at one platform of one stop (a change across, no walk at all), or the map
+            // proves it although the provider has a walk between them: only then true.
+            .put("samePlatform", !legs[index].walking && ((nextIndex == index + 1 && OsmStations.samePlatform(legs[index], next)) || OsmStations.sameIsland(legs[index], next)))
             .apply {
                 // How tight the change is, and the map of its way (for the change card of the watch).
                 changes.firstOrNull { it.nextIndex == nextIndex }?.let { putChangeVerdict(this, it, legs, detour) }
@@ -1375,6 +1381,7 @@ object PhoneBridge {
         val journey = source.refreshJourney(token, stopovers = true, polylines = true)?.copy(refreshToken = token) ?: return
         if (TripState.serviceRunning.value) {
             // The service runs (a trip of the phone): it follows the new journey at once.
+            io.github.jnbp.nextstop.ui.clearTripFreshnessFor(journey)
             TripState.journey.value = journey
             showStartedNotification(context, null)
             return
@@ -1383,6 +1390,7 @@ object PhoneBridge {
         // A new trip from the watch: the shortcut alert by the setting ("Abkürzungs-Alarm").
         if (previous == null) TripState.shortcutAlert.value = prefs.shortcutAlert
         // Set before the start: the service reads it in its first onStartCommand.
+        io.github.jnbp.nextstop.ui.clearTripFreshnessFor(journey)
         TripState.journey.value = journey
         if (startTripService(context)) {
             showStartedNotification(context, null)
@@ -1542,6 +1550,7 @@ class PhoneBridgeService : WearableListenerService() {
                         PhoneBridge.MSG_PLAN_B_TAKE -> watchPlanBTakeKey(event.data)?.let { PhoneBridge.takePlanBFromWatch(it) }
                         // "Ich bin wach" on the watch: the phone stops ringing as well.
                         PhoneBridge.MSG_WAKE_OK -> io.github.jnbp.nextstop.ui.WakeAlarm.confirm(applicationContext)
+                        PhoneBridge.MSG_WAKE_SNOOZE -> io.github.jnbp.nextstop.ui.WakeAlarm.snooze(applicationContext)
                         PhoneBridge.MSG_STOP_TRIP -> {
                             // The trip service and the companion of the app end with the journey;
                             // the watch learns it from the trip state written right away. As the app ends it.

@@ -5,8 +5,10 @@ package io.github.jnbp.nextstop.data
  * worked off one at a time on top of RegionPackStore. A job is queued, downloading, paused
  * (by the user, or because the rules of RegionPackPolicy do not allow it now: the app is in the
  * background (a download that runs may end there where its transfer is kept), there is no network) or failed with a
- * plain reason. A job the rules stopped goes on by itself once they allow it again; what was
- * loaded is kept by the store and continued. No Android and no threads of its own: [pump] works
+ * reason. A job the rules stopped goes on by itself once they allow it again; what was
+ * loaded is kept by the store and continued. A job that failed is tried again by itself, later
+ * and later (packRetryWaitMillis): one connection that broke off on a train was a failure for good
+ * before, and the user was sent to the settings for it. No Android and no threads of its own: [pump] works
  * on the thread that calls it, so the tests drive it step by step with a host of their own
  * (RegionPackQueueTest).
  */
@@ -35,7 +37,24 @@ data class PackJob(
     val total: Long = 0,
     val pause: PackPause? = null,
     val failure: PackFailure? = null,
+    /** How often it was tried by itself and failed since the user (or "Automatisch laden") asked for it. */
+    val attempts: Int = 0,
+    /** For a failed job: when it is tried again by itself (the clock of the queue, ms); null for none. */
+    val retryAt: Long? = null,
 )
+
+// The waits before the first, second, … try a failed download makes by itself; then always the last (ms).
+private val PACK_RETRY_WAITS_MILLIS = longArrayOf(15_000L, 60_000L, 5 * 60_000L, 30 * 60_000L, 2 * 60 * 60_000L)
+
+/**
+ * How long a download that failed [attempts] times in a row (1: once) because of [failure] waits
+ * before it is tried again: soon after a connection that broke off, then less and less often. A
+ * phone without room or that cannot write is no matter of seconds: at least half an hour.
+ */
+fun packRetryWaitMillis(attempts: Int, failure: PackFailure?): Long {
+    val wait = PACK_RETRY_WAITS_MILLIS[(attempts - 1).coerceIn(0, PACK_RETRY_WAITS_MILLIS.lastIndex)]
+    return if (failure == PackFailure.NoSpace || failure == PackFailure.Storage) maxOf(wait, 30 * 60_000L) else wait
+}
 
 /**
  * Why a job may not run under [conditions]; null where it may. Any network will do. Off screen
@@ -64,6 +83,8 @@ class RegionPackQueue(
     private val onChange: (List<PackJob>) -> Unit = {},
     /** Told a region that was installed, on the pumping thread, before the next job starts. */
     private val onInstalled: (id: String) -> Unit = {},
+    /** The clock of the retries, in milliseconds: one that only goes forward. */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
     private val lock = Any()
     private val list = ArrayList<PackJob>()
@@ -108,7 +129,7 @@ class RegionPackQueue(
                     if (stopCancel == id) stopCancel = null
                     job
                 } else {
-                    job.copy(state = PackJobState.Queued, total = if (total > 0) total else job.total, pause = null, failure = null)
+                    job.copy(state = PackJobState.Queued, total = if (total > 0) total else job.total, pause = null, failure = null, attempts = 0, retryAt = null)
                 }
             }
         }
@@ -159,11 +180,13 @@ class RegionPackQueue(
 
     /**
      * The phone says something new (the app came to the screen or left it, the network changed):
-     * jobs that may not run now wait with the reason, jobs that waited for this are queued again.
-     * Jobs the user paused and failed ones stay as they are. Call [pump] afterwards.
+     * jobs that may not run now wait with the reason, jobs that waited for this are queued again,
+     * and so are failed ones whose wait is over ([PackJob.retryAt]). Jobs the user paused stay as
+     * they are. Call [pump] afterwards.
      */
     fun conditionsChanged() {
         val now = conditions()
+        val time = clock()
         synchronized(lock) {
             for (index in list.indices) {
                 val job = list[index]
@@ -172,6 +195,8 @@ class RegionPackQueue(
                     job.state == PackJobState.Queued && waits != null -> job.copy(state = PackJobState.Paused, pause = waits)
                     job.state == PackJobState.Paused && job.pause != PackPause.ByUser ->
                         if (waits == null) job.copy(state = PackJobState.Queued, pause = null) else job.copy(pause = waits)
+                    job.state == PackJobState.Failed && waits == null && job.retryAt != null && job.retryAt <= time ->
+                        job.copy(state = PackJobState.Queued, failure = null, retryAt = null)
                     else -> job
                 }
             }
@@ -237,7 +262,11 @@ class RegionPackQueue(
                             // Stopped by the rules, or broken off because the network went: it waits and goes on by itself.
                             result is RegionInstallResult.Cancelled || (result is RegionInstallResult.NetworkFailed && waits != null) ->
                                 if (waits != null) current.copy(state = PackJobState.Paused, pause = waits) else current.copy(state = PackJobState.Queued)
-                            else -> current.copy(state = PackJobState.Failed, failure = packFailureOf(result), pause = null)
+                            else -> {
+                                val failure = packFailureOf(result)
+                                val attempts = current.attempts + 1
+                                current.copy(state = PackJobState.Failed, failure = failure, pause = null, attempts = attempts, retryAt = clock() + packRetryWaitMillis(attempts, failure))
+                            }
                         }
                     }
                 }
@@ -250,8 +279,14 @@ class RegionPackQueue(
         }
     }
 
-    /** The jobs to keep across a restart of the app ([encodePackJobs]); failed ones are not kept. */
-    fun kept(): List<PackJob> = jobs.filter { it.state != PackJobState.Failed }
+    /** The jobs to keep across a restart of the app ([encodePackJobs]); a failed one is simply tried again then. */
+    fun kept(): List<PackJob> = jobs
+
+    /** How long until a failed job may be tried again (ms, 0: now); null where none waits for that. */
+    fun millisToRetry(): Long? {
+        val at = jobs.mapNotNull { job -> job.retryAt?.takeIf { job.state == PackJobState.Failed } }.minOrNull() ?: return null
+        return (at - clock()).coerceAtLeast(0L)
+    }
 
     /** Jobs of an earlier run of the app: they wait until [conditionsChanged] and [pump] take them up. */
     fun restore(jobs: List<PackJob>) {

@@ -1,5 +1,11 @@
 package io.github.jnbp.nextstop.wear.ui
 
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,6 +82,43 @@ internal fun accentName(choice: AccentChoice): Int = when (choice) {
     AccentChoice.Phone -> R.string.r30wear_accent_phone
     AccentChoice.NextStop -> R.string.r30wear_accent_next_stop
     AccentChoice.Custom -> R.string.r30wear_accent_custom
+}
+
+/** "Design der Uhr": the new or the classic look, two buttons beside each other, the one of now in the accent. */
+@Composable
+internal fun LookChoice(onChoose: (Boolean) -> Unit) {
+    val classic by WatchStore.classicDesign.collectAsState()
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brand.Tint).padding(horizontal = 8.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(stringResource(R.string.look_setting), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (option in listOf(false, true)) {
+                val on = option == classic
+                val press = rememberWatchPress()
+                val name = stringResource(if (option) R.string.look_classic else R.string.look_new)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                        .then(press.modifier)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (on) Brand.Blue else MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(interactionSource = press.source, indication = LocalIndication.current) { onChoose(option) }
+                        .testTag(if (option) WatchUiTags.SETTINGS_LOOK_CLASSIC else WatchUiTags.SETTINGS_LOOK_NEW)
+                        .semantics(mergeDescendants = true) {
+                            role = Role.RadioButton
+                            selected = on
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FittingText(listOf(name), style = MaterialTheme.typography.labelMedium, color = if (on) Brand.OnBlue else MaterialTheme.colorScheme.onSurface, minScale = 0.75f, modifier = Modifier.padding(horizontal = 6.dp))
+                }
+            }
+        }
+    }
 }
 
 /** A small dot in [color]: the accent beside its setting. */

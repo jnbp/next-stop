@@ -10,7 +10,7 @@
     </plurals>
     <string name="rv144_age_now">jetzt</string>
     <string name="rv144_age_seconds">vor %1$d s</string>
-    <string name="rv144_age_minutes">vor %1$d min</string>
+    <string name="rv144_age_minutes">vor %1$d′</string>
     <string name="rv144_show">Plan B zeigen</string>
     <string name="rv144_hide">Plan B verbergen</string>
     <string name="rv144_own">Dein Plan</string>

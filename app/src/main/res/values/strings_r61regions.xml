@@ -21,6 +21,7 @@
     <string name="r61_job_paused">Paused · %1$s of %2$s MB</string>
     <string name="r61_job_wait_background">Continues when the app is open</string>
     <string name="r61_job_wait_offline">Waiting for a connection</string>
+    <string name="r61_job_wait_later">Continues later by itself</string>
     <string name="r61_job_failed_storage">The file could not be saved.</string>
     <string name="r61_pause">Pause</string>
     <string name="r61_resume">Resume</string>

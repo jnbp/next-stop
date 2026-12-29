@@ -19,6 +19,8 @@ concurrency:
 
 jobs:
   test:
+    # Only the public repository publishes the site (nextstop.bapo.me); the development one never does.
+    if: github.repository == 'jnbp/next-stop'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

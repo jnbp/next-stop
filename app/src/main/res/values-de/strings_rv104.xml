@@ -13,5 +13,7 @@
     <string name="rv104_rt_datasets">Echtzeit in %1$d von %2$d Datensätzen</string>
     <string name="rv104_rt_everywhere">Echtzeit bei allen Datenquellen</string>
     <string name="rv104_rt_some">Echtzeit bei einem Teil der Betreiber</string>
-    <string name="rv104_rt_timetable">Alle Verbindungen nach Fahrplan</string>
+    <string name="region_few_timetable">Fahrplan nur von: %1$s</string>
+    <string name="region_few_live">Mit Echtzeit, nur von: %1$s</string>
+    <string name="rv104_rt_timetable">Verbindungen nach Fahrplan, keine Echtzeit</string>
 </resources>

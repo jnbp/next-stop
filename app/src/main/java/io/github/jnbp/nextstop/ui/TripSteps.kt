@@ -139,11 +139,17 @@ internal fun TripStep.waited(now: OffsetDateTime): TripStep {
  * When to set off for a journey whose first ride, at [firstRide] in [legs], follows a walk: the
  * start of that walk (the provider's walk-start time). Null without a walk of its own before it,
  * and for walks of no distance only (a change of platform within a station, see [inStation]).
+ * Where one of those walks was re-routed on the way ([detour], see [WalkDetour]), its minutes as
+ * they are now count instead of the planned ones; the time kept between the end of the walk and
+ * the ride stays the same.
  */
-internal fun leaveTime(legs: List<Leg>, firstRide: Int): OffsetDateTime? {
+internal fun leaveTime(legs: List<Leg>, firstRide: Int, detour: WalkDetour? = null): OffsetDateTime? {
     if (firstRide <= 0) return null
     val walks = legs.subList(0, firstRide)
     if (walks.any { !it.walking } || walks.all { it.inStation }) return null
+    if (detour != null && detour.legIndex in walks.indices) {
+        return walks[detour.legIndex].arrival.minusMinutes(detour.minutes).takeIf { it.isBefore(legs[firstRide].departure) }
+    }
     return legs.first().departure.takeIf { it.isBefore(legs[firstRide].departure) }
 }
 
@@ -162,14 +168,16 @@ fun tripStep(journey: Journey, now: OffsetDateTime): TripStep =
 /**
  * The next step of [journey] at [now] with the position [fix] (null: by the times alone). With
  * a fix that places the traveller, the step follows the one ride state ([RideState], see
- * [rideStep]); else the times, corrected by [positionStep] as before.
+ * [rideStep]); else the times, corrected by [positionStep] as before. [detour] is the re-routed
+ * walk of the journey, which moves the time to set off (see [leaveTime]): the one of the live
+ * trip, so the box, the notification, the widget and the watch say the same time.
  */
-fun tripStep(journey: Journey, now: OffsetDateTime, fix: PositionFix?): TripStep {
-    if (fix == null) return timedStep(journey, now)
+fun tripStep(journey: Journey, now: OffsetDateTime, fix: PositionFix?, detour: WalkDetour? = LiveWalkDetour.of(journey.id)): TripStep {
+    if (fix == null) return timedStep(journey, now, detour)
     val state = rideState(journey, now, fix, RideTracker.etaFor(journey, now.toInstant().toEpochMilli()))
-    if (!state.byPosition) return positionStep(timedStep(journey, now), journey, fix, now)
+    if (!state.byPosition) return positionStep(timedStep(journey, now, detour), journey, fix, now)
     // What is shown: the provider's arrival unless there is a reason for the own estimate (variant A).
-    return rideStep(journey, state.shown(), now) ?: positionStep(timedStep(journey, now), journey, fix, now)
+    return rideStep(journey, state.shown(), now) ?: positionStep(timedStep(journey, now, detour), journey, fix, now)
 }
 
 /**
@@ -270,8 +278,8 @@ private const val ETA_SPEED = 8.0
 // "Board now" by position holds at most this long after the departure.
 private const val BOARD_GRACE_MINUTES = 6L
 
-/** The next step of [journey] at [now] by its times alone. */
-internal fun timedStep(journey: Journey, now: OffsetDateTime): TripStep {
+/** The next step of [journey] at [now] by its times alone; [detour] as in [leaveTime]. */
+internal fun timedStep(journey: Journey, now: OffsetDateTime, detour: WalkDetour? = null): TripStep {
     val shown = journey.plausible()
     val legs = shown.legs
     val rides = legs.indices.filter { !legs[it].walking }
@@ -286,7 +294,7 @@ internal fun timedStep(journey: Journey, now: OffsetDateTime): TripStep {
         }
         upcoming != null -> legs[upcoming].let {
             // Before the walk to the first ride: when to leave, not when the ride departs.
-            val leave = if (upcoming == rides.first()) leaveTime(legs, upcoming) else null
+            val leave = if (upcoming == rides.first()) leaveTime(legs, upcoming, detour) else null
             if (leave != null && now.isBefore(leave)) {
                 TripStep(StepKind.Board, leave, journey.legs[upcoming], it.from, leave = true)
             } else {

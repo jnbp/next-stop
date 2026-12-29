@@ -73,6 +73,7 @@ internal fun journeyTextWords(context: Context): JourneyTextWords = JourneyTextW
     arrives = context.getString(R.string.share_text_arrives),
     platform = context.getString(R.string.platform),
     bay = context.getString(R.string.platform_bay),
+    platformTrack = context.getString(R.string.platform_and_track),
     position = context.getString(R.string.walk_target_pos),
     walkToStop = context.getString(R.string.share_text_walk_to_stop),
     walkToLine = context.getString(R.string.share_text_walk_to_line),

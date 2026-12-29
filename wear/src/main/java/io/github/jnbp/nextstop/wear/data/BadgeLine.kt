@@ -105,7 +105,7 @@ private val OPERATOR_SHORT = mapOf(
 private val FLIX_BUS = Regex("^FlixBus(?: (\\S+))?$")
 
 // A name of FlixBus or FlixTrain: "FLX 040", "Flix 260", "FlixBus N1334", "FlixTrain 1234".
-private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?([A-Za-z]?[0-9]+[A-Za-z]?))?$", RegexOption.IGNORE_CASE)
+private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?(FLX(?= ?[0-9]))? ?([A-Za-z]?[0-9]+[A-Za-z]?))?$", RegexOption.IGNORE_CASE)
 
 /**
  * [name] of a FlixBus or FlixTrain ride in the app's one form: "FlixBus 260" or "FlixBus" for a
@@ -115,8 +115,10 @@ private val FLIX_NAME = Regex("^(FLX|Flix|FlixBus|FlixTrain)(?: ?([A-Za-z]?[0-9]
 fun flixLineName(name: String, product: String): String {
     val match = FLIX_NAME.matchEntire(name.trim()) ?: return name
     val word = match.groupValues[1].lowercase()
-    val code = match.groupValues[2].uppercase().ifEmpty { null }
+    val code = match.groupValues[3].uppercase().ifEmpty { null }
     return when {
+        // Said twice ("FlixTrain FLX30"): the code of the train says it all.
+        match.groupValues[2].isNotEmpty() && (word == "flixtrain" || (product != "coach" && product != "bus")) -> "FLX $code"
         product == "coach" || product == "bus" -> if (code != null) "FlixBus $code" else "FlixBus"
         product in setOf("express", "regional", "") && (word == "flx" || word == "flixtrain") ->
             if (code != null && code.all { it.isDigit() }) "FLX $code" else if (code == null) "FlixTrain" else name

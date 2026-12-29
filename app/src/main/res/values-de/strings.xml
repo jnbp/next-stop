@@ -21,6 +21,8 @@
     <string name="location_off">Der Standort ist am Gerät ausgeschaltet, zeige Alexanderplatz.</string>
     <string name="platform">Gleis %1$s</string>
     <string name="platform_bay">Steig %1$s</string>
+    <string name="platform_and_track">Bahnsteig %1$s, Gleis %2$s</string>
+    <string name="platform_track_of">%1$s (Bahnsteig %2$s)</string>
     <string name="direction">Richtung %1$s</string>
     <string name="direction_arrow">→ %1$s</string>
     <string name="delay_minutes">%1$+d′</string>
@@ -601,7 +603,7 @@
     <string name="wake_tile_on">Aufwach-Alarm an, klingelt um %1$s. Tippen schaltet ihn aus.</string>
     <string name="wake_tile_off">Aufwach-Alarm aus. Tippen: klingelt %1$d′ vor dem Aussteigen.</string>
     <string name="wake_tile_no_ring">keine lange Fahrt mehr</string>
-    <string name="faster_take_action">Übernehmen</string>
+    <string name="faster_take_action">Nehmen</string>
     <string name="faster_ignore_action">Ignorieren</string>
     <!-- Ein Ort auf dem Weg einer Suche. -->
     <string name="via_add">+ Über</string>
@@ -779,6 +781,7 @@
     <string name="walk_sum_stairs_up">Treppe hoch</string>
     <string name="walk_sum_stairs_down">Treppe runter</string>
     <string name="walk_sum_stairs">Treppe</string>
+    <string name="walk_sum_platform_across">gleicher Bahnsteig, gegenüber</string>
     <string name="walk_sum_lift_up">Aufzug hoch</string>
     <string name="walk_sum_lift_down">Aufzug runter</string>
     <string name="walk_sum_times">%1$d× %2$s</string>
@@ -941,6 +944,8 @@
     <string name="wake_title">Aufwachen – bald aussteigen</string>
     <string name="wake_text">In %1$s um %2$s aussteigen</string>
     <string name="wake_confirm">Ich bin wach</string>
+    <!-- The wake-up alarm: quiet for two minutes, then again. -->
+    <string name="wake_snooze">Schlummern</string>
     <string name="platform_changed_title">Gleiswechsel: jetzt %1$s</string>
     <string name="platform_changed_dep">%1$s fährt in %2$s jetzt von Gleis %3$s (statt %4$s)</string>
     <string name="platform_changed_arr">%1$s kommt in %2$s jetzt an Gleis %3$s an (statt %4$s)</string>

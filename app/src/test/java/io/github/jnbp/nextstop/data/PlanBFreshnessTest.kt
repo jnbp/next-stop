@@ -12,12 +12,19 @@ class PlanBFreshnessTest {
     private fun seconds(n: Long) = PlanBAge(n, PlanBAgeUnit.Seconds)
     private fun minutes(n: Long) = PlanBAge(n, PlanBAgeUnit.Minutes)
 
+    private val now = PlanBAge(0, PlanBAgeUnit.Now)
+
     @Test
-    fun ageInSecondsBelowAMinuteThenWholeMinutes() {
-        assertEquals(seconds(1), planBAge(0))
-        assertEquals(seconds(1), planBAge(999))
+    fun ageNowBelowFiveSecondsThenFiveSecondStepsThenWholeMinutes() {
+        assertEquals(now, planBAge(0))
+        assertEquals(now, planBAge(999))
+        assertEquals(now, planBAge(4_900))
+        assertEquals(now, planBAge(4_999))
+        assertEquals(seconds(5), planBAge(5_000))
+        assertEquals(seconds(5), planBAge(9_999))
         assertEquals(seconds(40), planBAge(40_400))
-        assertEquals(seconds(59), planBAge(59_999))
+        assertEquals(seconds(55), planBAge(59_000))
+        assertEquals(seconds(55), planBAge(59_999))
         assertEquals(minutes(1), planBAge(60_000))
         assertEquals(minutes(1), planBAge(119_999))
         assertEquals(minutes(3), planBAge(3 * 60_000L + 30_000L))
@@ -25,18 +32,75 @@ class PlanBFreshnessTest {
     }
 
     @Test
-    fun ageFromAClockAheadIsTheSmallest() {
-        assertEquals(seconds(1), planBAge(-5_000))
+    fun ageFromAClockAheadIsNow() {
+        assertEquals(now, planBAge(-5_000))
     }
 
     @Test
-    fun nextTickEachSecondThenEachMinute() {
-        assertEquals(1_000L, planBAgeNextTickMillis(0))
-        assertEquals(600L, planBAgeNextTickMillis(40_400))
+    fun nextTickOnTheFiveSecondGridThenEachMinute() {
+        assertEquals(5_000L, planBAgeNextTickMillis(0))
+        assertEquals(100L, planBAgeNextTickMillis(4_900))
+        assertEquals(5_000L, planBAgeNextTickMillis(5_000))
+        assertEquals(4_600L, planBAgeNextTickMillis(40_400))
+        assertEquals(1_000L, planBAgeNextTickMillis(59_000))
         assertEquals(1L, planBAgeNextTickMillis(59_999))
         assertEquals(60_000L, planBAgeNextTickMillis(60_000))
         assertEquals(30_000L, planBAgeNextTickMillis(90_000))
-        assertEquals(1_000L, planBAgeNextTickMillis(-3))
+        assertEquals(5_000L, planBAgeNextTickMillis(-3))
+    }
+
+    @Test
+    fun theLabelChangesExactlyAtEachTick() {
+        // Waking at each tick, the label moves one step each time and never waits on the same one.
+        var age = 0L
+        val seen = mutableListOf(planBAge(age))
+        while (age < 180_000L) {
+            age += planBAgeNextTickMillis(age)
+            val label = planBAge(age)
+            assertTrue(label != seen.last())
+            seen += label
+        }
+        assertEquals(listOf(now) + (5L..55L step 5).map { seconds(it) } + listOf(minutes(1), minutes(2), minutes(3)), seen)
+    }
+
+    @Test
+    fun autoReloadOnlyForTheFollowedTripInFrontAndInView() {
+        assertTrue(planBAutoReloadRuns(followed = true, appInFront = true, pageInFront = true, inView = true))
+        assertFalse(planBAutoReloadRuns(followed = false, appInFront = true, pageInFront = true, inView = true))
+        assertFalse(planBAutoReloadRuns(followed = true, appInFront = false, pageInFront = true, inView = true))
+        assertFalse(planBAutoReloadRuns(followed = true, appInFront = true, pageInFront = false, inView = true))
+        assertFalse(planBAutoReloadRuns(followed = true, appInFront = true, pageInFront = true, inView = false))
+    }
+
+    @Test
+    fun autoReloadOnceTheDataIsAMinuteOld() {
+        val t = 10_000_000L
+        assertEquals(60_000L, planBAutoReloadDelayMillis(t, standAt = t, lastAuto = null))
+        assertEquals(20_000L, planBAutoReloadDelayMillis(t, standAt = t - 40_000L, lastAuto = null))
+        assertEquals(0L, planBAutoReloadDelayMillis(t, standAt = t - 60_000L, lastAuto = null))
+        assertEquals(0L, planBAutoReloadDelayMillis(t, standAt = t - 300_000L, lastAuto = null))
+    }
+
+    @Test
+    fun autoReloadNeverSoonerThanAMinuteAfterTheLastOne() {
+        val t = 10_000_000L
+        // A part that stays old (its search failed) is not asked again at once.
+        assertEquals(50_000L, planBAutoReloadDelayMillis(t, standAt = t - 300_000L, lastAuto = t - 10_000L))
+        assertEquals(0L, planBAutoReloadDelayMillis(t, standAt = t - 300_000L, lastAuto = t - 60_000L))
+    }
+
+    @Test
+    fun autoReloadWaitsAMinuteWhileNothingIsInYet() {
+        val t = 10_000_000L
+        assertEquals(60_000L, planBAutoReloadDelayMillis(t, standAt = null, lastAuto = null))
+        assertEquals(60_000L, planBAutoReloadDelayMillis(t, standAt = null, lastAuto = t - 30_000L))
+    }
+
+    @Test
+    fun autoReloadWithAClockThatWentBackWaitsTheFullMinute() {
+        val t = 10_000_000L
+        assertEquals(60_000L, planBAutoReloadDelayMillis(t, standAt = t + 5_000L, lastAuto = null))
+        assertEquals(60_000L, planBAutoReloadDelayMillis(t, standAt = t - 120_000L, lastAuto = t + 5_000L))
     }
 
     @Test

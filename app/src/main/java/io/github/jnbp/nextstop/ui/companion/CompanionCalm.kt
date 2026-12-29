@@ -532,13 +532,15 @@ internal fun RideCard(
         }
         // A ride that leads to a change: where to board it (the carriage for a short change); the
         // last ride to a place: the way out. As in the detail of the connection, at the start of
-        // every ride still ahead or under way, not only the next one (#127): on board one can
-        // still move to the right part of the train. One row with occupancy, step-free, bicycles
+        // every ride still ahead, not only the next one (#127); on board it is over (see
+        // boardingSpotShown), only the chips stay. One row with occupancy, step-free, bicycles
         // and the sunny side as small chips (#220).
         if (rideHintShown(phase)) {
             val following = remember(journey, leg) { rideAfter(journey, leg) }
             io.github.jnbp.nextstop.ui.CompactRideHints(leg, modifier = Modifier.padding(start = 4.dp, top = 6.dp)) { hintModifier ->
-                if (following != null) {
+                if (!boardingSpotShown(phase)) {
+                    Unit
+                } else if (following != null) {
                     val followingStops = model.rides.firstOrNull { it.leg === following }?.stops ?: following.stopovers
                     CarriageHint(
                         arriving = leg,

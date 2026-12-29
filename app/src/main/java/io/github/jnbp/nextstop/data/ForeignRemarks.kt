@@ -30,6 +30,9 @@ enum class RemarkPhrase(val de: String, val en: String) {
     TrackClosure("Streckensperrung", "Line closed"),
     PoliceOperation("Polizeieinsatz", "Police operation"),
     EmergencyOperation("Notarzteinsatz", "Medical emergency"),
+    Accident("Unfall", "Accident"),
+    AccidentInterruption("Unfall, Verkehr unterbrochen", "Accident, service interrupted"),
+    Interruption("Verkehr unterbrochen", "Service interrupted"),
     LateConnection("Warten auf Anschlussreisende", "Waiting for connecting passengers"),
     ;
 
@@ -139,6 +142,12 @@ private val PHRASES: Map<String, Map<String, RemarkPhrase>> = mapOf(
         "roboty torowe" to RemarkPhrase.Construction,
         "zamkniecie toru" to RemarkPhrase.TrackClosure,
         "interwencja policji" to RemarkPhrase.PoliceOperation,
+        "wypadek" to RemarkPhrase.Accident,
+        "wypadek kolejowy" to RemarkPhrase.Accident,
+        "wypadek powodujacy przerwe w ruchu pociagow" to RemarkPhrase.AccidentInterruption,
+        "wypadek powodujacy przerwe w ruchu" to RemarkPhrase.AccidentInterruption,
+        "przerwa w ruchu pociagow" to RemarkPhrase.Interruption,
+        "przerwa w ruchu" to RemarkPhrase.Interruption,
     ),
     // German (as DB, the Austrian and Swiss railways write them) and English: translated across
     // only where the app shows the other language; text of either is never hidden.
@@ -258,6 +267,8 @@ private val WORDS: Map<String, Set<String>> = mapOf(
     "pl" to setOf(
         "opoznienie", "pociag", "pociagu", "peron", "peronu", "toru", "komunikacja", "zastepcza", "odwolany", "przez", "dla",
         "stacja", "minut", "podrozni", "przewoznika", "jest", "nie",
+        "pociagi", "pociagow", "ruchu", "przerwa", "przerwe", "wypadek", "awaria", "awarii", "utrudnienia", "opoznienia",
+        "odcinku", "miedzy", "powodu", "stacji", "podroznych",
     ),
     "fr" to setOf("retard", "train", "voie", "le", "la", "les", "du", "de", "en", "supprime", "travaux", "gare", "est"),
     "it" to setOf("ritardo", "treno", "binario", "il", "la", "del", "della", "soppresso", "lavori", "stazione", "per"),
@@ -340,14 +351,17 @@ fun shownRemark(text: String, language: String, foreignNote: (String) -> String,
 /**
  * [warning] with its summary and text in the app's language [language] (see [shownRemark]); the
  * words as they came in [Warning.original] where anything changed, the language of a foreign
- * one in [Warning.originalLanguage]. Unchanged where both were already fine.
+ * one in [Warning.originalLanguage]. Unchanged where both were already fine. [kind] is what the
+ * feed's codes say about the notice (see alertKindLine): it stands for a foreign text no phrase of
+ * the table knows, in place of the bare note that it is foreign.
  */
-fun inAppLanguage(warning: Warning, language: String, foreignNote: (String) -> String): Warning {
+fun inAppLanguage(warning: Warning, language: String, foreignNote: (String) -> String, kind: String? = null): Warning {
     if (warning.original != null) return warning
     // The language of the whole notice: its headline alone may be a few words of nothing typical.
     val whole = remarkLanguage(warning.summary + "\n" + warning.text)
-    val summary = shownRemark(warning.summary, language, foreignNote, whole)
-    val text = shownRemark(warning.text, language, foreignNote, whole)
+    val note: (String) -> String = { kind ?: foreignNote(it) }
+    val summary = shownRemark(warning.summary, language, note, whole)
+    val text = shownRemark(warning.text, language, note, whole)
     if (summary.original == null && text.original == null) return warning
     val original = listOf(warning.summary, warning.text).map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("\n")
     // A text that only said the summary again in the same foreign words goes with it.
@@ -358,6 +372,43 @@ fun inAppLanguage(warning: Warning, language: String, foreignNote: (String) -> S
         original = original,
         originalLanguage = summary.language ?: text.language,
     )
+}
+
+// GTFS-RT Alert.Cause and Alert.Effect in a few words, German and English; the codes that say
+// nothing (UNKNOWN_CAUSE, OTHER_EFFECT, NO_EFFECT, …) are left out.
+private val CAUSE_WORDS = mapOf(
+    "TECHNICAL_PROBLEM" to ("technische Störung" to "technical problem"),
+    "STRIKE" to ("Streik" to "strike"),
+    "DEMONSTRATION" to ("Demonstration" to "demonstration"),
+    "ACCIDENT" to ("Unfall" to "accident"),
+    "HOLIDAY" to ("Feiertag" to "holiday"),
+    "WEATHER" to ("Wetter" to "weather"),
+    "MAINTENANCE" to ("Wartungsarbeiten" to "maintenance"),
+    "CONSTRUCTION" to ("Bauarbeiten" to "construction work"),
+    "POLICE_ACTIVITY" to ("Polizeieinsatz" to "police operation"),
+    "MEDICAL_EMERGENCY" to ("Notarzteinsatz" to "medical emergency"),
+)
+private val EFFECT_WORDS = mapOf(
+    "NO_SERVICE" to ("Verkehr unterbrochen" to "service interrupted"),
+    "REDUCED_SERVICE" to ("weniger Fahrten" to "reduced service"),
+    "SIGNIFICANT_DELAYS" to ("große Verspätungen" to "significant delays"),
+    "DETOUR" to ("Umleitung" to "detour"),
+    "ADDITIONAL_SERVICE" to ("zusätzliche Fahrten" to "additional service"),
+    "MODIFIED_SERVICE" to ("geänderter Fahrplan" to "modified service"),
+    "STOP_MOVED" to ("Halt verlegt" to "stop moved"),
+    "ACCESSIBILITY_ISSUE" to ("eingeschränkt barrierefrei" to "limited step-free access"),
+)
+
+/**
+ * What an alert is about by its codes alone ([cause] and [effect], the names of GTFS-RT as MOTIS
+ * sends them): "Unfall, Verkehr unterbrochen", in [language] ("de" or "en"). For a notice whose
+ * words are neither German nor English; null where the codes say nothing.
+ */
+fun alertKindLine(cause: String?, effect: String?, language: String): String? {
+    val words = listOfNotNull(CAUSE_WORDS[cause?.trim()?.uppercase()], EFFECT_WORDS[effect?.trim()?.uppercase()])
+        .map { (de, en) -> if (language == "de") de else en }
+    if (words.isEmpty()) return null
+    return words.joinToString(", ").replaceFirstChar { it.uppercase() }
 }
 
 /** The name of the language [code] (ISO 639-1) in the language [inLanguage]: "hu" in German is "Ungarisch". */

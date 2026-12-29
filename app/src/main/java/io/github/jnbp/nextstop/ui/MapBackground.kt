@@ -56,7 +56,6 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.ui.theme.AppColors
-import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -261,7 +260,7 @@ private fun MapBackgroundView(
     // surface goes to the screen without the app's own drawing; the glass is frosted then.
     val textureMode = remember { PerfLab.textureMap(context) }
     val mapView = remember {
-        MapLibre.getInstance(context)
+        startMapLibre(context)
         PerfLab.textureMapInUse = textureMode
         val options = MapLibreMapOptions.createFromAttributes(context).textureMode(textureMode)
         MapView(context, options).apply {

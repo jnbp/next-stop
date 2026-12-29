@@ -144,4 +144,123 @@ class RideLiveTest {
         assertEquals(at("09:17"), journey.legs[0].arrival)
         RideKindFixes.clear()
     }
+
+    @Test
+    fun aPlatformChangedSinceTheBoardIsTakenFromTheCourseAndMarked() {
+        // IC 2179, Berlin Hbf: the board, read once in the morning, had 4; the course read every
+        // 40 s knew 1 later. The time was right, the platform stayed the morning's.
+        val board = RunLive(listOfNotNull(liveStopOf(boardRun(10, platform = "4"), suedkreuz.position)), false, 0)
+        val moved = course().toMutableList().also {
+            it[0] = it[0].copy(departurePlatform = "1", plannedDeparturePlatform = "4")
+            it[2] = it[2].copy(arrivalPlatform = "7", plannedArrivalPlatform = "2")
+        }
+        val merged = mergedLive(board, RunLive(liveStopsOf(moved), true, 5))
+        val leg = ride().copy(departurePlatform = "4").withRunLive(merged)
+        assertEquals("1", leg.departurePlatform)
+        assertEquals("4", leg.plannedDeparturePlatform)
+        assertEquals("7", leg.arrivalPlatform)
+        assertTrue(rowPlatformMoved(leg, departure = true))
+        assertTrue(rowPlatformMoved(leg, departure = false))
+        // Two sources that plan otherwise are no change of platform.
+        val same = course().toMutableList().also { it[0] = it[0].copy(departurePlatform = "4", plannedDeparturePlatform = "4") }
+        assertFalse(rowPlatformMoved(ride().withRunLive(RunLive(liveStopsOf(same), true, 5)), departure = true))
+    }
+
+    @Test
+    fun aChangedPlatformAloneIsLiveNews() {
+        val stops = course().map { it.copy(arrival = it.plannedArrival, departure = it.plannedDeparture, delaySeconds = null) }.toMutableList()
+        stops[0] = stops[0].copy(departurePlatform = "1", plannedDeparturePlatform = "4")
+        assertEquals("1", liveStopsOf(stops).single().platform)
+    }
+
+    @Test
+    fun aYoungHafasAnswerWinsOverTheLiveTimesOfTransitous() {
+        // The feed behind Transitous had the train on time, HAFAS knows it 22 minutes late.
+        val own = Journey(listOf(ride(realtime = true)))
+        val live = RunLive(liveStopsOf(course()), wholeRun = true, atMillis = 0)
+        val shown = withRunLives(own, nowMillis = 60_000) { live }.legs.single()
+        assertEquals(at("07:59"), shown.departure)
+        assertEquals(at("09:17"), shown.arrival)
+        assertTrue(shown.hafasLive)
+        assertSame(own, withRunLives(own, nowMillis = HAFAS_OVER_MILLIS + 1) { live })
+    }
+
+    @Test
+    fun aDelayFromAStopOnTheWayMovesTheArrivalToo() {
+        val live = RunLive(listOf(LiveStop(elsterwerda.position, "Elsterwerda", null, null, at("08:20"), at("08:35"))), false, 0)
+        val leg = ride().withRunLive(live)
+        assertEquals(at("08:35"), leg.stopovers[0].departure)
+        assertEquals(at("09:15"), leg.arrival)
+    }
+
+    @Test
+    fun aLongStopIsCarriedOnToTheStopsAfterIt() {
+        // On time into the station, 15 minutes late out of it; no prognosis behind it.
+        val stops = listOf(
+            course()[1].copy(arrival = at("08:19"), departure = at("08:35"), delaySeconds = 900),
+            course()[2].copy(arrival = at("09:00"), departure = null, plannedDeparture = null, delaySeconds = null),
+        )
+        assertEquals(at("09:15"), delayCarriedOn(stops)[1].arrival)
+        // A live arrival at the last stop without a delay named stays.
+        assertEquals(at("09:05"), delayCarriedOn(listOf(stops[0], stops[1].copy(arrival = at("09:05"))))[1].arrival)
+    }
+
+    // Transitous has the ride late: at the start, at Elsterwerda and where it is left.
+    private fun late(start: Long, way: Long, end: Long) = ride(realtime = true).let { leg ->
+        leg.copy(
+            departure = at("07:37").plusMinutes(start), arrival = at("09:00").plusMinutes(end),
+            stopovers = leg.stopovers.map { it.copy(arrival = at("08:19").plusMinutes(way), departure = at("08:20").plusMinutes(way), delaySeconds = (way * 60).toInt()) },
+        )
+    }
+
+    // HAFAS has a prognosis for the first stop only.
+    private fun startOnly(delayMinutes: Long) = RunLive(
+        courseLiveStops(
+            course().mapIndexed { index, stop ->
+                if (index == 0) {
+                    stop.copy(departure = at("07:37").plusMinutes(delayMinutes), delaySeconds = (delayMinutes * 60).toInt())
+                } else {
+                    stop.copy(arrival = stop.plannedArrival, departure = stop.plannedDeparture, delaySeconds = null)
+                }
+            },
+        ),
+        wholeRun = true, atMillis = 0,
+    )
+
+    @Test
+    fun aDelayOnlyCarriedOnNeverReplacesAPrognosis() {
+        assertEquals(listOf(false, true, true), startOnly(5).stops.map { it.carried })
+        val own = Journey(listOf(late(5, 30, 35)))
+        val shown = withRunLives(own, nowMillis = 60_000) { startOnly(5) }
+        assertEquals(at("07:42"), shown.legs[0].departure)
+        assertEquals(at("08:49"), shown.legs[0].stopovers[0].arrival)
+        assertEquals(at("09:35"), shown.legs[0].arrival)
+        // Taken in again, the same; a newer answer moves it by what it changed.
+        val again = withRunLives(shown, nowMillis = 60_000) { startOnly(5) }.legs[0]
+        assertEquals(at("09:35"), again.arrival)
+        assertEquals(at("09:37"), withRunLives(shown, nowMillis = 60_000) { startOnly(7) }.legs[0].arrival)
+    }
+
+    @Test
+    fun aFeedWithoutNewsIsMovedByWhatHafasKnowsAtTheStart() {
+        val shown = withRunLives(Journey(listOf(late(0, 0, 0))), nowMillis = 60_000) { startOnly(22) }.legs[0]
+        assertEquals(at("07:59"), shown.departure)
+        assertEquals(at("08:41"), shown.stopovers[0].arrival)
+        assertEquals(at("09:22"), shown.arrival)
+        assertTrue(shown.hafasLive)
+        // A ride without live times of its own takes the delay as before.
+        assertEquals(at("09:22"), withRunLives(Journey(listOf(ride()))) { startOnly(22) }.legs[0].arrival)
+    }
+
+    @Test
+    fun boardedBehindTheLastPrognosisTheRideKeepsADelayOfItsOwn() {
+        val behind = RunLive(startOnly(5).stops.map { it.copy(carried = true) }, wholeRun = true, atMillis = 0)
+        val shown = withRunLives(Journey(listOf(late(35, 35, 35))), nowMillis = 60_000) { behind }.legs[0]
+        assertEquals(at("08:12"), shown.departure)
+        assertEquals(at("09:35"), shown.arrival)
+        assertFalse(shown.hafasLive)
+        val onTime = withRunLives(Journey(listOf(late(0, 0, 0))), nowMillis = 60_000) { behind }.legs[0]
+        assertEquals(at("07:42"), onTime.departure)
+        assertEquals(at("09:05"), onTime.arrival)
+    }
 }

@@ -147,4 +147,11 @@ class StopNameTermsTest {
         assertEquals("Musterstadt Harbour", de("Musterstadt Harbour"))
         assertEquals("Musterstadt station", de("Musterstadt station"))
     }
+
+    @Test
+    fun theBrandOfAnOperatorInFrontGoes() {
+        assertEquals("Berlin Südkreuz", localStopTerms("FlixTrain Berlin Südkreuz", "de"))
+        assertEquals("Dresden-Neustadt", localStopTerms("FlixTrain Dresden-Neustadt", "en"))
+        assertEquals("FlixBus Haltestelle", localStopTerms("FlixBus Haltestelle", "de"))
+    }
 }

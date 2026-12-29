@@ -124,11 +124,70 @@ sealed class WakeAction {
     object Stop : WakeAction()
 }
 
+/** "Schlummern" keeps the wake-up alarm quiet for this long... */
+const val WAKE_SNOOZE_SECONDS = 120L
+
+/** ...but it rings again at the latest this long before the arrival. */
+const val WAKE_SNOOZE_LAST_SECONDS = 60L
+
+/** With less quiet than this left before that moment there is nothing to snooze: the action is gone. */
+const val WAKE_SNOOZE_LEAST_SECONDS = 15L
+
+/** The ring of [target] put off until [until]. */
+data class WakeSnooze(val target: WakeTarget, val until: OffsetDateTime)
+
+/**
+ * When a ring snoozed at [now] rings again: [WAKE_SNOOZE_SECONDS] later, at the latest
+ * [WAKE_SNOOZE_LAST_SECONDS] before the [arrival] (then at that moment). Null where less than
+ * [WAKE_SNOOZE_LEAST_SECONDS] are left until then: no snooze is offered any more.
+ */
+fun wakeSnoozeUntil(now: OffsetDateTime, arrival: OffsetDateTime): OffsetDateTime? {
+    val last = arrival.minusSeconds(WAKE_SNOOZE_LAST_SECONDS)
+    if (last.isBefore(now.plusSeconds(WAKE_SNOOZE_LEAST_SECONDS))) return null
+    val wanted = now.plusSeconds(WAKE_SNOOZE_SECONDS)
+    return if (wanted.isAfter(last)) last else wanted
+}
+
+/** The last moment a ring for the ride arriving at [arrival] can be snoozed (see [wakeSnoozeUntil]). */
+fun wakeSnoozeBy(arrival: OffsetDateTime): OffsetDateTime = arrival.minusSeconds(WAKE_SNOOZE_LAST_SECONDS + WAKE_SNOOZE_LEAST_SECONDS)
+
+/** When [snooze] ends for [target], whose arrival may have moved since: sooner where it comes sooner (see [wakeSnoozeUntil]). */
+fun wakeSnoozeEnd(snooze: WakeSnooze, target: WakeTarget): OffsetDateTime {
+    val last = target.arrival.minusSeconds(WAKE_SNOOZE_LAST_SECONDS)
+    return if (snooze.until.isAfter(last)) last else snooze.until
+}
+
+/** [snooze] as it is kept on the device (the process may end meanwhile), as JSON text. */
+fun wakeSnoozeJson(snooze: WakeSnooze): String = org.json.JSONObject()
+    .put("key", snooze.target.key)
+    .put("leg", snooze.target.legIndex)
+    .put("at", snooze.target.at.toString())
+    .put("arrival", snooze.target.arrival.toString())
+    .put("stop", snooze.target.stop)
+    .put("until", snooze.until.toString())
+    .toString()
+
+/** The snooze of [text]; null for none, one that cannot be read or one whose ride is long over at [now]. */
+fun wakeSnoozeOf(text: String?, now: OffsetDateTime): WakeSnooze? = try {
+    text?.let { org.json.JSONObject(it) }?.let { json ->
+        WakeSnooze(
+            WakeTarget(
+                json.getString("key"), json.getInt("leg"), OffsetDateTime.parse(json.getString("at")),
+                OffsetDateTime.parse(json.getString("arrival")), json.getString("stop"),
+            ),
+            OffsetDateTime.parse(json.getString("until")),
+        )
+    }?.takeIf { now.isBefore(it.target.arrival.plusSeconds(WAKE_AFTER_ARRIVAL_SECONDS)) }
+} catch (e: Exception) {
+    null
+}
+
 /**
  * What to do at [now] with [targets]: [confirmed] are the keys confirmed ("Ich bin wach"),
  * [ringing] the key that rings, if any, since its last ring at [lastRing]. A target rings from
  * its time until [WAKE_AFTER_ARRIVAL_SECONDS] after its arrival, again every
- * [WAKE_REPEAT_SECONDS]; one that is gone (another plan, the end of the trip) stops.
+ * [WAKE_REPEAT_SECONDS]; one that is gone (another plan, the end of the trip) stops. The
+ * target of [snooze] waits until that ends (see [wakeSnoozeEnd]).
  */
 fun wakeAction(
     targets: List<WakeTarget>,
@@ -136,19 +195,31 @@ fun wakeAction(
     ringing: String?,
     lastRing: OffsetDateTime?,
     now: OffsetDateTime,
+    snooze: WakeSnooze? = null,
 ): WakeAction {
     val due = targets.filter {
-        it.key !in confirmed && !it.at.isAfter(now) && now.isBefore(it.arrival.plusSeconds(WAKE_AFTER_ARRIVAL_SECONDS))
+        it.key !in confirmed && !wakeDueAt(it, snooze).isAfter(now) && now.isBefore(it.arrival.plusSeconds(WAKE_AFTER_ARRIVAL_SECONDS))
     }.maxByOrNull { it.at }
     if (due == null) return if (ringing != null) WakeAction.Stop else WakeAction.None
     if (due.key != ringing || lastRing == null) return WakeAction.Ring(due, first = due.key != ringing)
     return if (!now.isBefore(lastRing.plusSeconds(WAKE_REPEAT_SECONDS))) WakeAction.Ring(due, first = false) else WakeAction.None
 }
 
-/** When to look again: the next ring of what rings, else the next target's time; null when nothing is left. */
-fun nextWakeLook(targets: List<WakeTarget>, confirmed: Set<String>, ringing: String?, lastRing: OffsetDateTime?, now: OffsetDateTime): OffsetDateTime? {
+/** When [target] rings first: at its time, or once [snooze] ends where that is its own. */
+private fun wakeDueAt(target: WakeTarget, snooze: WakeSnooze?): OffsetDateTime =
+    if (snooze != null && snooze.target.key == target.key) wakeSnoozeEnd(snooze, target) else target.at
+
+/** When to look again: the next ring of what rings, else the next target's time or the end of [snooze]; null when nothing is left. */
+fun nextWakeLook(
+    targets: List<WakeTarget>,
+    confirmed: Set<String>,
+    ringing: String?,
+    lastRing: OffsetDateTime?,
+    now: OffsetDateTime,
+    snooze: WakeSnooze? = null,
+): OffsetDateTime? {
     if (ringing != null && lastRing != null) return lastRing.plusSeconds(WAKE_REPEAT_SECONDS)
-    return targets.filter { it.key !in confirmed && it.at.isAfter(now) }.minOfOrNull { it.at }
+    return targets.filter { it.key !in confirmed }.map { wakeDueAt(it, snooze) }.filter { it.isAfter(now) }.minOrNull()
 }
 
 /** The keys of rings started by hand ("Aufwach-Alarm testen" in the developer options) begin with this. */

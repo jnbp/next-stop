@@ -180,4 +180,12 @@ class RideKindsTest {
         assertNull(RideKindFixes.get(id, 25L * 60 * 60 * 1000))
         RideKindFixes.clear()
     }
+
+    @Test
+    fun aPolishTrainIsFoundUnderItsNumber() {
+        // "EIC 1234" from the Polish feed runs as "EC 1234" at HAFAS; it was never looked up there.
+        assertEquals("EC 1234", matchingRun("EIC 1234", planned, listOf(hafas("EC 1234")))?.line)
+        assertTrue(hafasNameWins("EIC 1234", "EC 1234"))
+        assertNull(kindCheckNumber("EIC"))
+    }
 }

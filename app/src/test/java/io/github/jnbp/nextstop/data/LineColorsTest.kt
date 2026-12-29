@@ -161,9 +161,9 @@ class LineColorsTest {
         val sent = LineColors.rideStyle("U9", "subway", pankow, provided = 0xFFF3791D.toInt(), providedText = black)
         assertEquals(0xFFF96815.toInt(), sent?.color)
         assertEquals(white, sent?.text)
-        // Only for the U-Bahn of Berlin: an S-Bahn of Berlin and a U1 elsewhere keep the feed's colour.
+        // An S-Bahn of Berlin takes the network map's colour; a U1 elsewhere keeps the feed's colour.
         val sBahn = LineColors.rideStyle("S41", "suburban", ruhleben, provided = 0xFF123456.toInt(), providedText = white)
-        assertEquals(0xFF123456.toInt(), sBahn?.color)
+        assertEquals(0xFFAD5937.toInt(), sBahn?.color)
         val hamburg = 53.55 to 10.0
         val elsewhere = LineColors.rideStyle("U1", "subway", hamburg, provided = 0xFF123456.toInt(), providedText = white)
         assertEquals(0xFF123456.toInt(), elsewhere?.color)
@@ -177,17 +177,19 @@ class LineColorsTest {
     }
 
     @Test
-    fun aProvidersColourInBerlinStaysInBerlin() {
-        // BVG's own colour of the N2, sent at Ruhleben: the same for the ride at Pankow.
-        LineColors.noteProvider("N2", "bus", "95276e", "ffffff", ruhleben)
-        assertEquals(0xFF95276E.toInt(), LineColors.rideStyle("N2", "bus", pankow)?.color)
+    fun aProvidersColourCountsOnlyOutsideBerlin() {
+        // Colours a provider noted in Berlin count for no ride there.
+        LineColors.noteProvider("N2", "bus", "00aeef", null, ruhleben)
+        assertNull(LineColors.rideStyle("N2", "bus", pankow))
+        assertNull(LineColors.rideStyle("N2", "bus", ruhleben, provided = 0xFF123456.toInt()))
         LineColors.clear()
-        // A provider's colour of the N2 of Brandenburg an der Havel is none of Berlin's N2.
+        // A provider's colour of the N2 of Brandenburg an der Havel counts there, and is none of Berlin's N2.
         LineColors.noteProvider("N2", "bus", "00aeef", null, brandenburgHavel)
         assertNull(LineColors.rideStyle("N2", "bus", ruhleben))
         assertEquals(0xFF00AEEF.toInt(), LineColors.rideStyle("N2", "bus", brandenburgHavel)?.color)
-        // A colour the ride itself carries comes first, everywhere.
-        assertEquals(0xFF123456.toInt(), LineColors.rideStyle("N2", "bus", ruhleben, provided = 0xFF123456.toInt())?.color)
+        assertEquals(0xFF123456.toInt(), LineColors.rideStyle("N2", "bus", brandenburgHavel, provided = 0xFF123456.toInt())?.color)
+        // Outside the VBB a colour the ride itself carries comes first.
+        assertEquals(0xFF123456.toInt(), LineColors.rideStyle("5", "tram", mannheim, provided = 0xFF123456.toInt())?.color)
     }
 
     @Test
@@ -272,5 +274,89 @@ class LineColorsTest {
         assertFalse(LineColors.berlinMetroLine("M46", "bus", mannheim))
         assertFalse(LineColors.berlinMetroLine("146", "bus", berlin))
         assertEquals(0xFF00A846.toInt(), LineColors.rideStyle("M46", "bus", mannheim, provided = 0xFF00A846.toInt())?.color)
+    }
+
+    // A Transitous feed's default blue, as it came for the bus 101 on the map of its course.
+    private val feedBlue = 0xFF0066CC.toInt()
+    private val zoo = 52.5069 to 13.3326
+    private val hamburg = 53.553 to 10.006
+
+    @Test
+    fun inBerlinEveryBusAndTramTakesTheColourOfItsProduct() {
+        val rides = listOf(
+            "101" to "bus", "N9" to "bus", "X9" to "bus", "X34" to "bus", "M46" to "bus",
+            "100" to "bus", "200" to "bus", "300" to "bus", "M4" to "tram", "12" to "tram",
+            "RE1" to "regional", "F10" to "ferry",
+        )
+        for ((line, product) in rides) {
+            // rideStyle null: lineColor gives the BVG/VBB colour of the product (bus #95276E, tram #BE1414).
+            assertNull("$line $product", LineColors.rideStyle(line, product, zoo, provided = feedBlue, providedText = white))
+            assertNull("$line $product", LineColors.rideStyle(line, product, zoo))
+        }
+    }
+
+    @Test
+    fun inBerlinColoursKnownFromProvidersCountForNothing() {
+        LineColors.noteProvider("101", "bus", "0066cc", "ffffff", zoo)
+        LineColors.addOsm(listOf(OsmLineColor("t", "12", "00aeef", zoo.first, zoo.second)))
+        assertNull(LineColors.rideStyle("101", "bus", zoo))
+        assertNull(LineColors.rideStyle("12", "tram", zoo))
+        // Placed nowhere, with the app looking at Berlin: the same.
+        LineColors.focus = zoo
+        assertNull(LineColors.rideStyle("101", "bus", null, provided = feedBlue))
+    }
+
+    @Test
+    fun berlinsRapidLinesKeepTheirTableWhateverIsSent() {
+        val u9 = LineColors.rideStyle("U9", "subway", zoo, provided = feedBlue, providedText = black)
+        assertEquals(0xFFF96815.toInt(), u9?.color)
+        assertEquals(white, u9?.text)
+        assertEquals(0xFFAD5937.toInt(), LineColors.rideStyle("S41", "suburban", zoo, provided = feedBlue)?.color)
+    }
+
+    @Test
+    fun outsideTheVbbTheProvidersColourStays() {
+        assertEquals(feedBlue, LineColors.rideStyle("101", "bus", hamburg, provided = feedBlue)?.color)
+        assertEquals(feedBlue, LineColors.rideStyle("M4", "tram", mannheim, provided = feedBlue)?.color)
+        LineColors.noteProvider("12", "tram", "00aeef", null, mannheim)
+        assertEquals(0xFF00AEEF.toInt(), LineColors.rideStyle("12", "tram", mannheim)?.color)
+    }
+
+    // Potsdam lies in the VBB area but outside Berlin: its provider's colours count there.
+    private val potsdam = 52.3906 to 13.0645
+    private val providerTram = 0xFFE30613.toInt()
+
+    @Test
+    fun inPotsdamTheProvidersColoursStay() {
+        assertEquals(feedBlue, LineColors.rideStyle("695", "bus", potsdam, provided = feedBlue)?.color)
+        assertEquals(providerTram, LineColors.rideStyle("91", "tram", potsdam, provided = providerTram)?.color)
+        LineColors.noteProvider("94", "tram", "00aeef", null, potsdam)
+        assertEquals(0xFF00AEEF.toInt(), LineColors.rideStyle("94", "tram", potsdam)?.color)
+        // With the app looking at Potsdam, a ride placed nowhere keeps its sent colour too.
+        LineColors.focus = potsdam
+        assertEquals(feedBlue, LineColors.rideStyle("695", "bus", null, provided = feedBlue)?.color)
+    }
+
+    @Test
+    fun berlinsSBahnKeepsItsColourBeyondTheCityLimits() {
+        assertEquals(0xFF816DA6.toInt(), LineColors.rideStyle("S7", "suburban", potsdam, provided = feedBlue)?.color)
+    }
+
+    @Test
+    fun inBerlinBus101AndTramM4TakeTheHouseColours() {
+        // Null: lineColor gives the BVG/VBB colour of the product (bus purple, tram red).
+        assertNull(LineColors.rideStyle("101", "bus", zoo, provided = feedBlue, providedText = white))
+        assertNull(LineColors.rideStyle("M4", "tram", zoo, provided = feedBlue))
+        assertEquals(feedBlue, LineColors.rideStyle("101", "bus", hamburg, provided = feedBlue)?.color)
+    }
+
+    @Test
+    fun withoutAnyPlaceASentColourCounts() {
+        assertFalse(LineColors.houseColours(null))
+        assertEquals(feedBlue, LineColors.rideStyle("101", "bus", null, provided = feedBlue)?.color)
+        assertTrue(LineColors.houseColours(zoo))
+        assertFalse(LineColors.houseColours(hamburg))
+        assertFalse(LineColors.houseColours(potsdam))
+        assertFalse(LineColors.houseColours(brandenburgHavel))
     }
 }

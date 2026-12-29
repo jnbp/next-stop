@@ -41,21 +41,28 @@ import androidx.wear.compose.foundation.AmbientMode
 import androidx.wear.compose.foundation.LocalAmbientModeManager
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.jnbp.nextstop.wear.R
 import io.github.jnbp.nextstop.wear.data.MAP_FADE_MILLIS
 import io.github.jnbp.nextstop.wear.data.MapImage
 import io.github.jnbp.nextstop.wear.data.MapImageRequest
+import io.github.jnbp.nextstop.wear.data.MapImageResult
 import io.github.jnbp.nextstop.wear.data.MapImageRetry
 import io.github.jnbp.nextstop.wear.data.MapImageStatus
 import io.github.jnbp.nextstop.wear.data.MapImages
 import io.github.jnbp.nextstop.wear.data.MapPictureSource
 import io.github.jnbp.nextstop.wear.data.WatchStore
+import io.github.jnbp.nextstop.wear.data.ahead
+import io.github.jnbp.nextstop.wear.data.hasRoomFor
 import io.github.jnbp.nextstop.wear.data.mapFadeWanted
+import io.github.jnbp.nextstop.wear.data.unlessEnded
 
 /**
  * The map picture of the phone to draw ([image], null: the sketch alone) and how the last
@@ -93,9 +100,12 @@ fun rememberMapDark(ambient: Boolean = false): Boolean {
  * The picture is the latest received, which may be one of an
  * earlier view: [drawMapImage] puts it at its own place and scale meanwhile. A picture of the
  * other style (light, dark) is dropped at once.
+ *
+ * With [ahead] (a map moved by hand) the pictures after the first are larger than the view and
+ * asked for before it leaves the last one, without a pause (see MapAhead.kt).
  */
 @Composable
-fun rememberMapImage(slot: String, view: MapImageRequest?): MapImageState {
+fun rememberMapImage(slot: String, view: MapImageRequest?, ahead: Boolean = false): MapImageState {
     val context = LocalContext.current
     var image by remember(slot) { mutableStateOf<MapImage?>(null) }
     var fresh by remember(slot) { mutableStateOf(false) }
@@ -108,52 +118,64 @@ fun rememberMapImage(slot: String, view: MapImageRequest?): MapImageState {
         // rv186: whether a phone is there, looked at once as the map opens (see MapPictureSource);
         // closed with the map, so nothing is asked or drawn after it.
         val source = MapPictureSource(WatchStore.phoneReachable(context))
+        var lastAsked: MapImageRequest? = null
         Log.i(MapImages.TAG, "watch: slot=$slot opened, phone ${if (source.usesPhone) "there" else "absent: the watch draws itself"}")
         try {
             snapshotFlow { viewState.value }.conflate().collect { first ->
                 if (first == null) return@collect
                 if (image?.frame?.dark != null && image?.frame?.dark != first.dark) image = null
-                if (image?.covers(first) == true) return@collect
+                fun enough(wanted: MapImageRequest): Boolean = image?.covers(wanted) == true && (!ahead || image?.frame?.hasRoomFor(wanted) == true)
+                if (enough(first)) return@collect
                 val asked = System.currentTimeMillis()
-                val kept = MapImages.cached(context, first)
+                val kept = if (image?.covers(first) == true) null else MapImages.cached(context, first)
                 if (kept != null) {
                     image = kept
                     fresh = false
                     status = MapImageStatus.Ready
                     Log.i(MapImages.TAG, "watch: slot=$slot picture from the cache in ${System.currentTimeMillis() - asked} ms")
-                    return@collect
+                    if (!ahead || enough(first)) return@collect
                 }
                 // Nothing kept covers the view: a kept one near it meanwhile, when it shows more than the one on screen.
-                val near = MapImages.nearest(context, first)
+                val near = if (image?.covers(first) == true) null else MapImages.nearest(context, first)
                 if (near != null && near.frame.overlap(first) > (image?.frame?.overlap(first) ?: 0.0)) {
                     image = near
                     fresh = false
                     Log.i(MapImages.TAG, "watch: slot=$slot near picture from the cache meanwhile in ${System.currentTimeMillis() - asked} ms")
                 }
-                if (image != null) delay(MAP_IMAGE_DEBOUNCE_MILLIS)
+                // A map moved ahead does not wait; one that is zoomed does, or every step of the crown would ask.
+                fun zoomed(wanted: MapImageRequest): Boolean = image?.let { abs(it.frame.zoom - wanted.zoom) > MapImageRequest.ZOOM_SLACK } == true
+                if (image != null && (!ahead || zoomed(first))) delay(MAP_IMAGE_DEBOUNCE_MILLIS)
                 while (true) {
                     // The newest view: it may have moved while resting or waiting.
                     val wanted = viewState.value ?: break
-                    if (image?.covers(wanted) == true) break
+                    if (enough(wanted)) break
+                    val covered = image?.covers(wanted) == true
                     // rv191: a kept picture covers the newest view (moved away and back while resting or
                     // waiting): shown at once, nothing asked again.
-                    val keptNow = MapImages.cached(context, wanted)
+                    val keptNow = if (covered) null else MapImages.cached(context, wanted)
                     if (keptNow != null) {
                         image = keptNow
                         fresh = false
                         status = MapImageStatus.Ready
                         failures = 0
                         Log.i(MapImages.TAG, "watch: slot=$slot newest view from the cache, not asked again")
-                        break
+                        if (!ahead || enough(wanted)) break
                     }
                     // A problem shown stays until a picture comes or the user asks again.
                     if (image == null && !MapImageRetry.showProblem(status, failures)) status = MapImageStatus.Waiting
                     // A quick picture first while little of the view is shown.
                     val withQuick = (image?.frame?.overlap(wanted) ?: 0.0) < QUICK_BELOW_OVERLAP
-                    val result = MapImages.fetch(
+                    suspend fun ask() = MapImages.fetch(
                         context,
                         slot,
-                        wanted.withMargin(),
+                        // The first picture small, so it is there soon; then the larger ones ahead of the view.
+                        if (ahead && image?.covers(wanted) == true) {
+                            wanted.ahead(lastAsked?.x, lastAsked?.y)
+                        } else if (ahead && image != null && !zoomed(wanted)) {
+                            wanted.ahead(null, null)
+                        } else {
+                            wanted.withMargin()
+                        }.also { lastAsked = wanted },
                         onQuick = if (withQuick) {
                             { quick ->
                                 image = quick
@@ -166,12 +188,31 @@ fun rememberMapImage(slot: String, view: MapImageRequest?): MapImageState {
                         // rv186: no phone picture: the watch draws it itself meanwhile ("Loading map…").
                         onDrawing = { if (image == null) status = MapImageStatus.Drawing },
                         source = source,
+                        extra = ahead && covered,
                     )
+                    // One ahead is given up once the view leaves what is there: then the missing one counts.
+                    val result = if (ahead && covered) {
+                        unlessEnded({ ask() }) { snapshotFlow { viewState.value }.first { it == null || image?.covers(it) != true } } ?: MapImageResult(null, MapImageStatus.Waiting)
+                    } else {
+                        ask()
+                    }
                     if (result.image != null) {
                         image = result.image
                         fresh = true
                         status = MapImageStatus.Ready
                         failures = 0
+                        // On with the larger one where the view rests on the small one; a picture that
+                        // does not do for the view it was asked for (smaller than asked) is not asked for again.
+                        val done = covered || image?.covers(wanted) != true
+                        if (!ahead || (done && viewState.value == wanted)) break
+                        // Still zooming: not a picture for every step of the crown.
+                        if (viewState.value?.let { zoomed(it) } == true) delay(MAP_IMAGE_DEBOUNCE_MILLIS)
+                        continue
+                    }
+                    if (covered) {
+                        // Only the one ahead is missing: nothing to say, a pause, then with the next move again.
+                        Log.i(MapImages.TAG, "watch: slot=$slot no picture ahead (${result.status})")
+                        withTimeoutOrNull(AHEAD_RETRY_MILLIS) { snapshotFlow { viewState.value }.first { it == null || image?.covers(it) != true } }
                         break
                     }
                     failures++
@@ -180,7 +221,12 @@ fun rememberMapImage(slot: String, view: MapImageRequest?): MapImageState {
                         // problem is shown at once and only the user's "Try again" asks again.
                         status = result.status
                         Log.i(MapImages.TAG, "watch: slot=$slot failure $failures (${result.status}) without the phone, waiting for the user")
-                        retries.receive()
+                        // With an older picture on screen there is no "Try again": moving the map on asks again, after a pause.
+                        unlessEnded({ retries.receive() }) {
+                            if (!ahead || image == null) awaitCancellation()
+                            delay(AHEAD_RETRY_MILLIS)
+                            snapshotFlow { viewState.value }.first { it != null && it != wanted }
+                        }
                         source.userAsked(WatchStore.phoneReachable(context))
                         Log.i(MapImages.TAG, "watch: slot=$slot asked again by the user, phone ${if (source.usesPhone) "there" else "absent"}")
                         failures = MapImageRetry.QUIET_RETRIES
@@ -342,6 +388,9 @@ private const val ATTRIBUTION_GROUND_ALPHA = 0.85f
 
 // The view rests this long before a new picture is asked for: a zoom or a drag ends first.
 const val MAP_IMAGE_DEBOUNCE_MILLIS = 400L
+
+// The pause after a picture ahead did not come, unless the view leaves what is there.
+private const val AHEAD_RETRY_MILLIS = 5_000L
 
 // The phone draws a quick picture first while less than this share of the view is shown.
 private const val QUICK_BELOW_OVERLAP = 0.9

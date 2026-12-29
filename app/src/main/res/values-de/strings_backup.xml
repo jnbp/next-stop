@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="backup_group">Sicherung</string>
+    <string name="backup_title">Google-Backup</string>
+    <string name="backup_text">Deine Einstellungen, Favoriten, gespeicherten Orte, Meine Wege, geplanten Fahrten und die Statistik kommen verschlüsselt ins Google-Backup deines Handys. Auf einem neuen Handy sind sie von selbst wieder da. Nicht dabei: Zugangsschlüssel und Stationsdaten, die neu geladen werden.</string>
+    <string name="backup_last">Letzter Backup-Lauf: %1$s</string>
+    <string name="backup_none_yet">Noch keine Sicherung gesehen. Android sichert meist einmal am Tag, im WLAN und wenn du das Handy nicht benutzt.</string>
+    <string name="backup_no_lock">Dein Handy hat keine Displaysperre. Ohne sie wird Next Stop nicht gesichert.</string>
+    <string name="backup_open">Backup-Einstellungen öffnen</string>
+</resources>

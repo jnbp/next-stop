@@ -308,6 +308,7 @@ class TripService : Service() {
         TripMark.clear(this)
         CompanionLocation.stop()
         WakeAlarm.reset(this)
+        LiveWalkDetour.clear()
         PlatformAlerts.update(this, null)
         ConnectionRescue.clear()
         AlightReminders.cancel(this)
@@ -375,6 +376,8 @@ class TripService : Service() {
     // at a change for example, keeps that change.
     private suspend fun keepFresh() {
         TripState.journey.map { it?.id }.distinctUntilChanged().collectLatest { id ->
+            // Another trip: the age of the one before is no age of this one.
+            TripFreshness.follows(id)
             if (id == null) return@collectLatest
             // Back to the preferred provider, should the trip run on a stand-in (#185).
             val probe = ReturnProbe(System.currentTimeMillis())
@@ -384,8 +387,13 @@ class TripService : Service() {
                 try {
                     // After a switch on the way each half is loaded by its own handle.
                     val fresh = source.followedFresh(known, probe)
-                    if (fresh != null && TripState.journey.compareAndSet(known, ReplacementRuns.applied(followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()), known))) {
-                        LiveFreshness.mark(LiveSource.Trip, io.github.jnbp.nextstop.data.journeysCarryRealtime(listOf(fresh)))
+                    if (fresh != null) {
+                        val refined = ReplacementRuns.applied(followedTripLive.steady(withKnownPlannedTimes(withKnownStops(withKnownSeating(keptKinds(fresh, known), known), known), known), known, OffsetDateTime.now()), known)
+                        // The overlays (names, tracks) may have replaced the journey meanwhile: see applyFresh.
+                        val applied = applyFresh(TripState.journey, known, refined, sameTrip = { a, b -> a.id == b.id }, overlay = ::withFollowedOverlays)
+                        if (freshCounts(applied)) {
+                            TripFreshness.marked(TripState.journey.value?.id, io.github.jnbp.nextstop.data.rideAtHandLive(TripState.journey.value ?: fresh, OffsetDateTime.now()))
+                        }
                     }
                 } catch (e: CancellationException) {
                     throw e

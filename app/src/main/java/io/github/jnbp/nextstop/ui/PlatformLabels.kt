@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.PlatformKind
+import io.github.jnbp.nextstop.data.platformAndTrack
 import io.github.jnbp.nextstop.data.shownPlatform
 
 /**
@@ -18,6 +19,7 @@ fun platformLabel(platform: String?, product: String? = null): String? {
     return when (shown.kind) {
         PlatformKind.Track -> stringResource(R.string.platform, shown.name)
         PlatformKind.Bay -> stringResource(R.string.platform_bay, shown.name)
+        PlatformKind.PlatformTrack -> stringResource(R.string.platform_and_track, shown.name, shown.track.orEmpty())
         PlatformKind.Text -> shown.name
     }.let(::platformWhole)
 }
@@ -28,9 +30,14 @@ fun platformLabel(context: Context, platform: String?, product: String? = null):
     return when (shown.kind) {
         PlatformKind.Track -> context.getString(R.string.platform, shown.name)
         PlatformKind.Bay -> context.getString(R.string.platform_bay, shown.name)
+        PlatformKind.PlatformTrack -> context.getString(R.string.platform_and_track, shown.name, shown.track.orEmpty())
         PlatformKind.Text -> shown.name
     }.let(::platformWhole)
 }
+
+/** [platform] behind the word "Gleis" of a sentence ("jetzt von Gleis %s"): as it came, or the track with its platform ("1 (Bahnsteig 2)"). */
+fun trackInSentence(context: Context, platform: String): String =
+    platformAndTrack(platform)?.let { (name, track) -> context.getString(R.string.platform_track_of, track, name) } ?: platform
 
 /**
  * rv132 (the walkthrough of 11.12.: "Fußweg 9′ zu S+U Spandau, Gleis" and a lone "2" on the next

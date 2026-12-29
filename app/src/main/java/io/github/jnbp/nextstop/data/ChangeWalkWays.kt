@@ -13,6 +13,24 @@ import java.time.Duration
  */
 
 /**
+ * The way of the change from [arriving] to [next] where both use one platform (see
+ * [OsmStations.sameIsland], [island]): straight across it, from where the one train is left to
+ * where the next one is boarded. Null for every other change, and where an end is not known.
+ */
+fun acrossPlatformWay(arriving: Leg, next: Leg, island: (Leg, Leg) -> Boolean = OsmStations::sameIsland): List<Pair<Double, Double>>? {
+    val start = arriving.path.lastOrNull() ?: return null
+    val end = next.path.firstOrNull() ?: return null
+    return if (island(arriving, next)) listOf(start, end) else null
+}
+
+/** True where the tracks of a change on one platform are known and differ: the next train is across, on its other edge. */
+fun otherEdge(arriving: Leg, next: Leg): Boolean {
+    val from = platformNumber(arriving.arrivalPlatform) ?: return false
+    val to = platformNumber(next.departurePlatform) ?: return false
+    return from != to
+}
+
+/**
  * The rides right before and right after the walk [walk] of [legs] (the same object, else an
  * equal one, else the walk whose times and places fit, see changeRidesAround); null where it is
  * no walk of a change.
@@ -66,6 +84,7 @@ fun measuredChangeSeconds(arriving: Leg, next: Leg): Int? {
  */
 fun hasMeasuredChangeWay(legs: List<Leg>, walk: Leg): Boolean {
     val (before, after) = changeRidesOf(legs, walk) ?: return false
+    if (acrossPlatformWay(before, after) != null) return true
     // Not before the change walks are read (they are not read here: this may run on the main thread).
     if (!OsmStations.loaded || OsmStations.walksPending()) return false
     return try {
@@ -84,6 +103,8 @@ fun walkPathFor(walk: Leg, legs: List<Leg>?): List<Pair<Double, Double>> {
     // A new way from where the traveller left the walk (see FootPaths.setDetour) wins.
     if (FootPaths.hasDetour(walk)) return FootPaths.pathFor(walk)
     val rides = legs?.let { changeRidesOf(it, walk) }
+    // One platform: straight across, no way through the station.
+    rides?.let { (before, after) -> acrossPlatformWay(before, after) }?.let { return it }
     rides?.let { (before, after) -> StationPaths.wayFor(before, after)?.points?.takeIf { it.size >= 2 } }?.let { return it }
     return FootPaths.pathFor(walk)
 }
@@ -92,19 +113,27 @@ fun walkPathFor(walk: Leg, legs: List<Leg>?): List<Pair<Double, Double>> {
 fun drawsStationWay(walk: Leg, legs: List<Leg>?): Boolean {
     if (FootPaths.hasDetour(walk)) return false
     val (before, after) = legs?.let { changeRidesOf(it, walk) } ?: return false
-    return StationPaths.wayFor(before, after) != null
+    return acrossPlatformWay(before, after) != null || StationPaths.wayFor(before, after) != null
 }
 
 /**
  * The whole minutes to show for the walk [walk] of [legs]: by the measured way of its change
  * where the bundled data has one (see [measuredWalkMinutes]), else as [shownWalkMinutes] has them.
+ * Across one platform (see [acrossPlatformWay]) the way itself, never more than planned: the
+ * minutes the provider allows there are for its way through the station.
  */
 fun shownWalkMinutes(walk: Leg, legs: List<Leg>?): Long {
     if (walk.cycling) return shownWalkMinutes(walk)
+    legs?.let { changeRidesOf(it, walk) }?.let { (before, after) -> acrossPlatformWay(before, after) }?.let { way ->
+        return acrossPlatformMinutes(way, Duration.between(walk.departure, walk.arrival).toMinutes().coerceAtLeast(0))
+    }
     val measured = legs?.let { changeRidesOf(it, walk) }?.let { (before, after) -> measuredChangeSeconds(before, after) }
     val planned = Duration.between(walk.departure, walk.arrival).toMinutes().coerceAtLeast(0)
     return measuredWalkMinutes(planned, measured) { shownWalkMinutes(walk) }
 }
+
+/** The minutes of [way] across a platform (see [acrossPlatformWay]), at most the [planned] ones. */
+internal fun acrossPlatformMinutes(way: List<Pair<Double, Double>>, planned: Long): Long = minOf(planned, walkMinutesFor(routeMeters(way)))
 
 /** As [walkMinutesAbout], but a walk timed by its measured station way is never "about". */
 fun walkMinutesAbout(walk: Leg, legs: List<Leg>?): Boolean =

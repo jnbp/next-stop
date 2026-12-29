@@ -37,6 +37,16 @@ object PlatformChange {
     }
 
     /**
+     * True where the map proves that both rides use the very same platform: each may use exactly
+     * one ([Ends.platforms], by its line and track) and it is the same one, as the island "4;5" for
+     * a train on track 5 and one on track 4. Stricter than [samePlatform]: a ride that may use
+     * several platforms proves nothing, and equal track numbers never do.
+     */
+    fun oneIsland(from: Ends?, to: Ends?): Boolean =
+        from != null && to != null && from.station === to.station &&
+            from.platforms.singleOrNull()?.let { it == to.platforms.singleOrNull() } == true
+
+    /**
      * The two nearest points of [from] and [to] (platform axes), the start and end of a walk
      * between them; null without platforms.
      */

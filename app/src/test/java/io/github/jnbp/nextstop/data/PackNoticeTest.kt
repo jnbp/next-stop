@@ -21,14 +21,17 @@ class PackNoticeTest {
     }
 
     @Test
-    fun theEndSaysLoadedOrNotLoaded() {
+    fun theEndSaysLoadedAndAFailureNothing() {
         val shown = PackNotice.Progress("berlin", 90)
         assertEquals(PackNotice.Done("berlin"), nextPackNotice(shown, emptyList(), installed = "berlin"))
         // What the next change of the jobs brings keeps the end on screen.
         assertEquals(PackNotice.Done("berlin"), nextPackNotice(PackNotice.Done("berlin"), emptyList()))
         val failed = PackJob("berlin", PackJobState.Failed, failure = PackFailure.Integrity)
-        assertEquals(PackNotice.Failed("berlin"), nextPackNotice(shown, listOf(failed)))
-        assertEquals(PackNotice.Failed("berlin"), nextPackNotice(PackNotice.Failed("berlin"), listOf(failed)))
+        assertNull(nextPackNotice(shown, listOf(failed)))
+        // Its next try, made by itself, says nothing either; one the user asked for does.
+        val again = loading("berlin", 100).copy(attempts = 1)
+        assertNull(nextPackNotice(null, listOf(again)))
+        assertEquals(PackNotice.Progress("berlin", 10), nextPackNotice(null, listOf(again.copy(attempts = 0))))
     }
 
     @Test

@@ -163,12 +163,16 @@ fun DepartureSpotScreen(stop: Place?, departure: Departure?) {
                 !spot.exact -> stringResource(R.string.r33wear_spot_stop_only)
                 else -> null
             }
+            if (Look.expressive && !ambient) {
+                val tones = rememberLineTones(departure.line, departure.product, departure.color)
+                MapPanel(tones, ambient = false) { SpotFacts(departure, foot, tones) }
+            }
             // The foot above the credit of the map data (r39wui; rv142: the credit at the bottom edge).
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CHIP_BOTTOM, start = 36.dp, end = 36.dp),
             ) {
-                if (foot != null && !ambient) {
+                if (foot != null && !ambient && !Look.expressive) {
                     PrimeText(
                         foot,
                         color = Color.White,
@@ -205,7 +209,7 @@ private fun SpotMap(
     val density = LocalDensity.current
     val pad = with(density) { FRAME_PAD.toPx() }
     val map = ChangeMap(from.first, from.second, spot.first, spot.second)
-    val framing = changeMapFit(map, null, canvasSize.width, canvasSize.height, pad)
+    val framing = changeMapFit(map, null, canvasSize.width, canvasSize.height, pad, if (Look.expressive) with(density) { MAP_PANEL.toPx() } else 0f)
     val fit = framing?.let { spotZoomed(it, zoom.shown.toDouble(), zoom.panX, zoom.panY) }
     val dark = rememberMapDark(ambient)
     val asked = framing?.let { spotZoomed(it, zoom.requestFactor, zoom.panX, zoom.panY) }

@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.data
 
+import java.time.Duration
 import java.time.OffsetDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -16,6 +17,10 @@ const val RETARGET_MAX_STOPS = 8
 private const val RETARGET_PARALLEL = 3
 private const val RETARGET_STAGGER_MILLIS = 250L
 
+// As many ways from each stop as a search of connections asks for: providers send them by
+// departure, so among only a few a quicker one that leaves a little later was missing.
+private const val RETARGET_RESULTS = 6
+
 // Getting off one vehicle to board another at the same stop needs at least this many minutes.
 private const val RETARGET_CHANGE_MINUTES = 2L
 
@@ -27,27 +32,43 @@ private const val EXTENDED = "+"
  * stops of the vehicle (up to [max]) that come late enough to get off, also beyond the stop
  * where the journey leaves it, as far as its whole run [course] is known; else the end of the
  * ride. Waiting or walking: where the next leg starts, from now on. Once all is done: the end.
+ *
+ * [timed] is [journey] with its times as the live trip shows them (see shownRideJourney): the
+ * points and their times go by it, the legs kept stay those of [journey] with the provider's
+ * times. Asked by the provider's arrival alone, a search on a train whose live times lagged
+ * minutes behind the position looked for ways only from that later minute on, and the way on
+ * the traveller could catch in fact was never among those found.
  */
-fun retargetPoints(journey: Journey, now: OffsetDateTime, course: TripCourse?, max: Int = RETARGET_MAX_STOPS): List<ReplanPoint> {
+fun retargetPoints(
+    journey: Journey,
+    now: OffsetDateTime,
+    course: TripCourse?,
+    max: Int = RETARGET_MAX_STOPS,
+    timed: Journey = journey,
+): List<ReplanPoint> {
     val legs = journey.legs
-    val index = legs.indexOfFirst { it.arrival.isAfter(now) }
+    val times = timed.takeIf { it.legs.size == legs.size } ?: journey
+    val index = times.legs.indexOfFirst { it.arrival.isAfter(now) }
     if (index < 0) {
         val end = legs.last().toPlace ?: return emptyList()
         return listOf(ReplanPoint(end.copy(distanceMeters = null), now, legs, false, "end"))
     }
     val leg = legs[index]
-    if (!leg.walking && !now.isBefore(leg.departure)) {
+    if (!leg.walking && !now.isBefore(times.legs[index].departure)) {
         val limit = now.plusSeconds(GET_OFF_MARGIN_SECONDS)
         val stops = vehicleStops(leg, course)
+        // How far the arrival shown is off the provider's: the vehicle's stops ahead move with it.
+        val off = Duration.between(leg.arrival, times.legs[index].arrival)
+        fun timeAt(position: Int): OffsetDateTime? = stops[position].time?.plus(off)
         val points = (1 until stops.size)
-            .filter { position -> stops[position].place != null && stops[position].time?.isAfter(limit) == true }
+            .filter { position -> stops[position].place != null && timeAt(position)?.isAfter(limit) == true }
             .take(max)
             .map { position ->
                 val stop = stops[position]
                 val own = position < leg.stopovers.size && leg.stopovers[position].name == stop.name
                 ReplanPoint(
                     place = stop.place!!.copy(distanceMeters = null),
-                    time = stop.time!!,
+                    time = timeAt(position)!!,
                     kept = legs.take(index) + if (own) cutLeg(leg, position) else rideUntil(leg, stops, position, course),
                     cut = true,
                     stage = "ride$index@$position" + if (own) "" else EXTENDED,
@@ -55,7 +76,7 @@ fun retargetPoints(journey: Journey, now: OffsetDateTime, course: TripCourse?, m
             }
         if (points.isNotEmpty()) return points
         val end = leg.toPlace ?: return emptyList()
-        return listOf(ReplanPoint(end.copy(distanceMeters = null), leg.arrival, legs.take(index + 1), false, "ride$index@end"))
+        return listOf(ReplanPoint(end.copy(distanceMeters = null), times.legs[index].arrival, legs.take(index + 1), false, "ride$index@end"))
     }
     val start = leg.fromPlace ?: legs.getOrNull(index - 1)?.toPlace ?: return emptyList()
     val stage = if (leg.walking) "walk$index" else "wait$index"
@@ -122,14 +143,32 @@ data class RetargetChoice(val point: ReplanPoint, val option: Journey)
  * then the one with fewer changes, then the one that leaves the followed journey sooner.
  * Journeys that leave before the traveller is there are left out; one that changes from the
  * vehicle on board to another one leaves room for the change.
+ *
+ * Before that the rules every list of connections goes by: ways whose changes keep the transfer
+ * level [comfort] of the search first, tighter ones only where there is no other; a way with a change that can no
+ * longer be made (see [reachableAt]) only where there is no other, and none that another one
+ * makes pointless (see [withoutClearlyWorse]: no later, no tighter, no more changes).
  */
-fun bestRetarget(found: List<Pair<ReplanPoint, List<Journey>>>): RetargetChoice? = found
-    .flatMap { (point, options) -> options.filter { usable(point, it) }.map { RetargetChoice(point, it) } }
-    .minWithOrNull(
-        compareBy<RetargetChoice> { it.option.arrival }
-            .thenBy { it.option.transfers }
-            .thenBy { it.point.time },
-    )
+fun bestRetarget(found: List<Pair<ReplanPoint, List<Journey>>>, comfort: TransferComfort = TransferComfort.VeryRisky): RetargetChoice? {
+    val usable = found.flatMap { (point, options) -> options.filter { usable(point, it) }.map { RetargetChoice(point, it) } }
+    val possible = usable.filter { reachableAt(it.point.asTimed(), it.option, comfort) }
+        .ifEmpty { usable.filter { reachableAt(it.point.asTimed(), it.option, TransferComfort.VeryRisky) } }
+        .ifEmpty { usable }
+    val whole = possible.map { joinedAtPoint(it.point.asTimed(), it.option) }
+    val left = withoutClearlyWorse(whole)
+    return possible.filterIndexed { index, _ -> left.any { it === whole[index] } }
+        .minWithOrNull(
+            compareBy<RetargetChoice> { it.option.arrival }
+                .thenBy { it.option.transfers }
+                .thenBy { it.point.time },
+        )
+}
+
+/** This point with the ride kept up to it arriving when the traveller is there ([ReplanPoint.time]), for rating the change there. */
+private fun ReplanPoint.asTimed(): ReplanPoint {
+    val last = kept.lastOrNull()?.takeIf { onBoard && !it.walking } ?: return this
+    return if (last.arrival == time) this else copy(kept = kept.dropLast(1) + last.copy(arrival = time))
+}
 
 private fun usable(point: ReplanPoint, option: Journey): Boolean {
     if (option.cancelled || option.legs.isEmpty()) return false
@@ -174,7 +213,7 @@ suspend fun searchRetarget(
                 delay(index * RETARGET_STAGGER_MILLIS)
                 gate.withPermit {
                     val journeys = try {
-                        source.journeys(from = point.place, to = target, options = options, results = 3, departure = point.time).journeys
+                        source.journeys(from = point.place, to = target, options = options, results = RETARGET_RESULTS, departure = point.time).journeys
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -185,5 +224,5 @@ suspend fun searchRetarget(
             }
         }.awaitAll()
     }
-    return bestRetarget(found)
+    return bestRetarget(found, options.comfort)
 }

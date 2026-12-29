@@ -834,22 +834,23 @@ fun AnnotatedString.Builder.appendDelayedTime(
     delayMinutes: Long,
     realtime: Boolean,
     plain: Color,
+    old: Boolean = false,
 ) {
     // One decision for every view (see shownTime): "Takt" style strikes the timetable time first.
-    val shown = shownTime(display, actual, planned, realtime, delayMinutes)
+    val shown = shownTime(display, actual, planned, realtime, delayMinutes, old = old)
     shown.struck?.let { struck ->
         withStyle(SpanStyle(color = AppColors.Muted, textDecoration = TextDecoration.LineThrough, fontSize = 0.8.em)) {
             append(struck.clock())
         }
         append("\u2009")
     }
-    withStyle(SpanStyle(color = timeToneColor(shown.tone, plain))) {
-        append(shown.clock.clock())
+    withStyle(SpanStyle(color = if (shown.old) AppColors.Muted else timeToneColor(shown.tone, plain))) {
+        append(shown.marked(shown.clock.clock()))
     }
     shown.delay?.let { delay ->
         withStyle(
             SpanStyle(
-                color = delayToneColor(if (delay > 0) DelayTone.Late else DelayTone.Early),
+                color = if (shown.old) AppColors.Muted else delayToneColor(if (delay > 0) DelayTone.Late else DelayTone.Early),
                 fontSize = 0.62.em,
                 fontWeight = FontWeight.Bold,
             ),
@@ -880,7 +881,7 @@ fun DelayedTime(
             // Passed: grey as every passed time, still marked as the estimate it was.
             time.estimated -> buildAnnotatedString { appendEstimatedTime(time.actual, AppColors.Muted) }
             passed -> AnnotatedString(display.clockOf(time.actual, time.planned).clock())
-            else -> buildAnnotatedString { appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain) }
+            else -> buildAnnotatedString { appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain, time.old) }
         }
     Text(
         text = text,
@@ -907,7 +908,7 @@ fun delayedTimeText(pattern: Int, time: StopTime, plain: Color, args: List<Strin
             when {
                 char != '\u0000' -> append(char)
                 time.estimated -> appendEstimatedTime(time.actual)
-                else -> appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain)
+                else -> appendDelayedTime(display, time.actual, time.planned, time.delayMinutes, time.realtime, plain, time.old)
             }
         }
     }
@@ -934,13 +935,15 @@ fun journeySpanText(journey: Journey, pattern: Int, plain: Color): AnnotatedStri
     // A walk at either end is live as the ride it is timed from (see journeyDepartureLive).
     val departureLive = io.github.jnbp.nextstop.data.journeyDepartureLive(journey)
     val arrivalLive = io.github.jnbp.nextstop.data.journeyArrivalLive(journey)
+    val departureOld = io.github.jnbp.nextstop.data.liveIsOld(journey.legs.firstOrNull { !it.walking })
+    val arrivalOld = io.github.jnbp.nextstop.data.liveIsOld(journey.legs.lastOrNull { !it.walking })
     return buildAnnotatedString {
         template.forEach { char ->
             when {
                 char == '\u0000' && journey.cancelled -> append(journey.departure.clock())
                 char == '\u0001' && journey.cancelled -> append(journey.arrival.clock())
-                char == '\u0000' -> appendDelayedTime(display, first.departure, first.plannedDeparture, first.departureDelayMinutes, departureLive, plain)
-                char == '\u0001' -> appendDelayedTime(display, last.arrival, last.plannedArrival, last.arrivalDelayMinutes, arrivalLive, plain)
+                char == '\u0000' -> appendDelayedTime(display, first.departure, first.plannedDeparture, first.departureDelayMinutes, departureLive, plain, departureOld)
+                char == '\u0001' -> appendDelayedTime(display, last.arrival, last.plannedArrival, last.arrivalDelayMinutes, arrivalLive, plain, arrivalOld)
                 else -> append(char)
             }
         }

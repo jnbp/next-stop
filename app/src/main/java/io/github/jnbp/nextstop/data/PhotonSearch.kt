@@ -67,11 +67,12 @@ class PhotonSearch(private val baseUrl: String = DEFAULT_URL) {
             connection.connectTimeout = 8_000
             connection.readTimeout = 10_000
             connection.setRequestProperty("Accept", "application/json")
+            connection.askPacked()
             // The app's own User-Agent (name, version, project page as contact) towards the public server.
             connection.setRequestProperty("User-Agent", AppUserAgent.value)
             val code = connection.responseCode
             if (code !in 200..299) throw HttpStatusException(code)
-            return connection.inputStream.bufferedReader().use { it.readText() }
+            return connection.countedInput(NetKind.Other).bufferedReader().use { it.readText() }
         } finally {
             connection.disconnect()
         }

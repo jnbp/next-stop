@@ -723,6 +723,8 @@ data class Departure(
      * where a fresher source than the provider won; null for the provider's own.
      */
     val liveSource: String? = null,
+    /** The platform of the timetable, where the provider sends it apart from the live [platform]. */
+    val plannedPlatform: String? = null,
 )
 
 /** A vehicle that reaches a stop: which run, which line, and when. */
@@ -783,6 +785,11 @@ data class Stopover(
     val estimated: Boolean = false,
     /** rv111: why the times are [estimated] (see EstimateBasis); null where they are not, or not known (a kept journey). */
     val basis: EstimateBasis? = null,
+    /** The platforms at this stop as known now (live where the provider has it) and those of the timetable; null where it sends none. Not stored. */
+    val arrivalPlatform: String? = null,
+    val departurePlatform: String? = null,
+    val plannedArrivalPlatform: String? = null,
+    val plannedDeparturePlatform: String? = null,
 ) {
     val time: OffsetDateTime? get() = arrival ?: departure
 }

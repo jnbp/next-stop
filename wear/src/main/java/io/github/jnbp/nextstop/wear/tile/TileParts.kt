@@ -94,6 +94,7 @@ internal fun tileMinutes(context: Context, time: Long, now: Long): String = coun
  * [compact] (r34tiles): line and direction in one row and a smaller disc, so three fit a tile.
  */
 internal fun departureCapsule(context: Context, departure: Departure, now: Long, pale: Boolean, compact: Boolean = false): LayoutElementBuilders.LayoutElement {
+    if (compact && tileExpressive) return expressiveDepartureRow(context, departure, now, pale)
     val line = lineArgb(departure.line, departure.product, departure.color)
     val ground = if (pale) mixArgb(line, BLACK, 0.55) else line
     val ink = onLineArgb(line)

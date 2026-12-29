@@ -1,9 +1,15 @@
 package io.github.jnbp.nextstop.ui
 
+import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.JourneyChange
 import io.github.jnbp.nextstop.data.Leg
 import io.github.jnbp.nextstop.data.Tightness
+import io.github.jnbp.nextstop.data.activeWalkIndex
 import io.github.jnbp.nextstop.data.changeMinutesShown
+import io.github.jnbp.nextstop.data.routeFix
+import io.github.jnbp.nextstop.data.walkMinutesFor
+import io.github.jnbp.nextstop.data.walkMissesRide
+import java.time.OffsetDateTime
 
 /*
  * rv78: the change of the watch reads the verdict of the phone's change card. The watch got the
@@ -34,9 +40,23 @@ fun watchChangeVerdict(change: JourneyChange, legs: List<Leg>, detour: WalkDetou
 }
 
 /**
- * The re-routed walk of the live trip the phone shows (see WalkDetour), for the trip state of the
- * watch, which is written outside the page: set by the live trip page, read for the journey of
- * the same id only.
+ * This re-routed walk of [journey] with the traveller at [position] at [now]: the minutes along
+ * the new way from there. As it is where the way is not known or [position] is farther than
+ * [WALK_OWN_NEAR_METRES] from it; null once the walk is over (the next leg is under way).
+ */
+fun WalkDetour.walkedOn(journey: Journey, position: Pair<Double, Double>, now: OffsetDateTime): WalkDetour? {
+    if (activeWalkIndex(journey, now) != legIndex) return null
+    val fix = routeFix(way, position)?.takeIf { it.offMeters <= WALK_OWN_NEAR_METRES } ?: return this
+    val left = walkMinutesFor(fix.remainingMeters)
+    val end = now.plusMinutes(left)
+    return copy(minutes = left, arrival = end, late = walkMissesRide(journey, legIndex, end))
+}
+
+/**
+ * The re-routed walk of the live trip the phone shows (see WalkDetour), for everything outside
+ * the page: the time to set off (see leaveTime) in the notification, the widgets and the trip
+ * state of the watch, and the verdict of its change. Set by the live trip page, moved on by the
+ * positions of the companion while the page is closed, read for the journey of the same id only.
  */
 object LiveWalkDetour {
     @Volatile
@@ -47,4 +67,15 @@ object LiveWalkDetour {
     }
 
     fun of(journeyId: String): WalkDetour? = held?.takeIf { it.first == journeyId }?.second
+
+    /** The traveller is at [position] on the followed [journey] now (see [walkedOn]). */
+    fun moved(journey: Journey, position: Pair<Double, Double>, now: OffsetDateTime) {
+        val detour = of(journey.id) ?: return
+        publish(journey.id, detour.walkedOn(journey, position, now))
+    }
+
+    /** The trip ended. */
+    fun clear() {
+        held = null
+    }
 }

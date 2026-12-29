@@ -17,6 +17,7 @@
     <string name="min_short">%d\'</string>
     <string name="platform">Pl. %s</string>
     <string name="platform_bay">Bay %s</string>
+    <string name="platform_and_track">Pl. %1$s, track %2$s</string>
     <string name="cancelled">cancelled</string>
     <string name="delay_plus">%+d</string>
     <string name="from_phone_position">Position of the phone</string>
@@ -221,6 +222,7 @@
     <string name="wake_title">Wake up!</string>
     <string name="wake_text">Get off at %1$s at %2$s</string>
     <string name="wake_confirm">I\'m awake</string>
+    <string name="wake_snooze">Snooze</string>
     <string name="companion_status_never">No trip state from the phone received yet</string>
     <string name="companion_status_running">Trip from the phone, last state %1$s</string>
     <string name="companion_status_none">No trip on the phone (last state %1$s)</string>

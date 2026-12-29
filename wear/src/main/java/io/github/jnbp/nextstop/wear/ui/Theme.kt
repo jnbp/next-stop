@@ -83,6 +83,9 @@ fun WatchTheme(content: @Composable () -> Unit) {
     val accent by WatchStore.accent.collectAsState()
     // Written before the content is composed, so the first frame already has the colour.
     if (Brand.accent != accent) Brand.accent = accent
+    // The look too (see Look.kt): the expressive one unless the classic one was chosen.
+    val classic by WatchStore.classicDesign.collectAsState()
+    if (Look.expressive == classic) Look.expressive = !classic
     val scheme = MaterialTheme.colorScheme.copy(primary = Brand.BlueOnDark)
     MaterialTheme(colorScheme = scheme, content = content)
 }

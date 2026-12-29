@@ -3335,15 +3335,30 @@ private fun WaysMap(
         // A spot of two routes, or of a route and a place, is one circle; touched when one of them is.
         (placeAreas + wayAreas).groupBy { it.position }.map { (position, same) -> WaysMapArea(position, radius, same.any { it.affected }) }
     }
+    val mapNotices = remember(notices, mapAreas) { noticeSpots(notices.all, mapAreas) }
+    // A tap on the small map opens the same map large, with the same pins and their taps.
+    var large by rememberSaveable { mutableStateOf(false) }
     WaysMapHeader(
         here = here,
         places = mapPlaces,
-        notices = remember(notices, mapAreas) { noticeSpots(notices.all, mapAreas) },
+        notices = mapNotices,
         routes = mapRoutes,
         areas = mapAreas,
         onNotice = onNotice,
-        onMap = { points -> onShowArea?.invoke(points) },
+        onMap = { large = true },
     )
+    if (large) {
+        WaysMapLarge(
+            here = here,
+            places = mapPlaces,
+            notices = mapNotices,
+            routes = mapRoutes,
+            areas = mapAreas,
+            onNotice = onNotice,
+            onMap = { points -> onShowArea?.invoke(points) },
+            onClose = { large = false },
+        )
+    }
 }
 
 /** The editor of the favourite places, under their grid: one row per place (with its bell), and "Add". */
@@ -3850,6 +3865,8 @@ fun SettingsScreen(
                 ) {
                     AboutSettings()
                 }
+                // What Android's backup takes, and when it last ran.
+                BackupSettingsGroup()
                 // Last of all: every setting back to its default, after a question (r36).
                 SettingsResetGroup()
                 }

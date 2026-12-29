@@ -33,7 +33,7 @@ on the phone and on the watch, wherever Transitous has timetables.
 </table>
 
 > [!NOTE]
-> **Version 0.4.1.** The phone and watch APKs are on [GitHub releases](https://github.com/jnbp/next-stop/releases); Google Play is in testing. More pictures under [Screenshots](#screenshots).
+> **Version 0.4.2.** The phone and watch APKs are on [GitHub releases](https://github.com/jnbp/next-stop/releases); Google Play is in testing. More pictures under [Screenshots](#screenshots).
 
 <details>
 <summary><b>Contents</b></summary>
@@ -544,7 +544,7 @@ its own. The watch asks none of them.
 
 | Source | Host the phone contacts | Default | When | What is sent | Licence |
 |---|---|---|---|---|---|
-| VBB GTFS-RT | `https://production.gtfsrt.vbb.de/data` | on | a ride of the VBB timetable is shown; at most every 45 s | nothing but a download of the whole feed (User-Agent `NextStop/<version> (io.github.jnbp.nextstop; +https://github.com/jnbp/next-stop)`, `If-None-Match`/`If-Modified-Since`); the trips shown are picked out on the device | CC BY 4.0, VBB Verkehrsverbund Berlin-Brandenburg GmbH |
+| VBB GTFS-RT | `https://production.gtfsrt.vbb.de/data` | on | a ride of the VBB timetable that is on or leaves within the hour is shown; at most every 45 s, over mobile data at most every 5 min and 20 MB a day | nothing but a download of the whole feed (User-Agent `NextStop/<version> (io.github.jnbp.nextstop; +https://github.com/jnbp/next-stop)`, `If-None-Match`/`If-Modified-Since`); the trips shown are picked out on the device | CC BY 4.0, VBB Verkehrsverbund Berlin-Brandenburg GmbH |
 | VBN GTFS-RT | `http://gtfsr.vbn.de/gtfsr_connect.bin` (**plain http**: the feed is only served that way; the one cleartext exception in `res/xml/network_security_config.xml`) | **off** | switched on, and a ride of the VBN timetable is shown; at most every 60 s | as for VBB | CC BY-SA 4.0, VBN / connect |
 | KVV SIRI-ET | `https://cdn.k118.de/siri-et/bw-kvv/latest.xml` | on | a ride boarded in the Karlsruhe area is shown; at most every 60 s | as for VBB | CC BY 4.0, KVV via Mobilithek |
 | gtfs.de ServiceAlerts | `https://realtime.gtfs.de/realtime-free.pb` | **off** | switched on, and only on unmetered Wi-Fi or Ethernet (the feed is tens of MB); a ride or board in Germany is shown; at most every 15 min | as for VBB | CC BY-SA 4.0, gtfs.de (beta, without warranty) |
@@ -584,7 +584,7 @@ user's own key is in the settings, but the app does not ask it yet.
   old one left off; cloud backup only where Android can encrypt it on the device (a screen lock is
   set). Keys, caches, downloaded OpenStreetMap data and the widgets' state are left out
   (`app/src/main/res/xml/data_extraction_rules.xml`; the watch app likewise keeps its settings and
-  leaves out cached departures). Turn it off in the system settings under Google › Backup.
+  leaves out cached departures). The settings show when the last backup ran. Turn it off in the system settings under Google › Backup.
 - **Update check of the GitHub build only:** once a day, while the app is open and unless you
   switch it off ("Nach Updates suchen"), the APK from GitHub asks GitHub's API for the latest
   release; GitHub sees your IP address and the app's name and version. The Play build leaves

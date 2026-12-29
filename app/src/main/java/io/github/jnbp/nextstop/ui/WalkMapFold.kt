@@ -450,7 +450,7 @@ internal fun WalkWayMiniMap(way: WalkWay?, onFocusWalk: (Leg) -> Unit, destinati
             segments = shape.segments,
         )
         val summary = remember(shape, broken) {
-            walkSummaryText(context, shape.details, shape.summaryPos, shape.minutes, broken, targetName = shape.targetName, wayParts = shape.wayParts)
+            walkShapeSummary(context, shape, shape.minutes, broken)
         }
         WalkSummaryLine(summary, modifier = Modifier.padding(start = 4.dp, top = 6.dp))
     }

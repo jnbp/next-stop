@@ -4,12 +4,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,13 +45,16 @@ import androidx.compose.ui.unit.sp
 import io.github.jnbp.nextstop.R
 import io.github.jnbp.nextstop.data.AppLanguage
 import io.github.jnbp.nextstop.data.plainStopName
+import io.github.jnbp.nextstop.data.wakeSnoozeUntil
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import io.github.jnbp.nextstop.ui.theme.Appearance
 import io.github.jnbp.nextstop.ui.theme.NextStopTheme
+import java.time.OffsetDateTime
+import kotlinx.coroutines.delay
 
 /**
  * The wake-up alarm over the lock screen ([WakeAlarm]): where to get off and when, and one big
- * button "Ich bin wach". It closes by itself once the alarm stops (confirmed here, in the
+ * button "Ich bin wach", below it "Schlummern" while there is time for it. It closes by itself once the alarm stops (confirmed here, in the
  * notification or on the watch, or over by itself).
  */
 class WakeAlarmActivity : ComponentActivity() {
@@ -65,6 +74,10 @@ class WakeAlarmActivity : ComponentActivity() {
                 WakeAlarmPage(
                     stop = target?.stop?.plainStopName().orEmpty(),
                     clock = target?.arrival?.clock().orEmpty(),
+                    arrival = target?.arrival,
+                    onSnooze = {
+                        WakeAlarm.snooze(this@WakeAlarmActivity)
+                    },
                     onConfirm = {
                         WakeAlarm.confirm(this@WakeAlarmActivity)
                         finish()
@@ -75,9 +88,23 @@ class WakeAlarmActivity : ComponentActivity() {
     }
 }
 
-/** The page of the ringing alarm: a pulsing ring, the stop and time, and "Ich bin wach". */
+/** Whether the ring for the ride arriving at [arrival] can be snoozed now (see wakeSnoozeUntil); false once no time is left. */
 @Composable
-private fun WakeAlarmPage(stop: String, clock: String, onConfirm: () -> Unit) {
+internal fun rememberSnoozable(arrival: OffsetDateTime?): Boolean {
+    val can by produceState(arrival != null && wakeSnoozeUntil(OffsetDateTime.now(), arrival) != null, arrival) {
+        value = arrival != null && wakeSnoozeUntil(OffsetDateTime.now(), arrival) != null
+        while (value && arrival != null) {
+            delay(1_000L)
+            value = wakeSnoozeUntil(OffsetDateTime.now(), arrival) != null
+        }
+    }
+    return can
+}
+
+/** The page of the ringing alarm: a pulsing ring, the stop and time, "Ich bin wach" and "Schlummern". */
+@Composable
+private fun WakeAlarmPage(stop: String, clock: String, arrival: OffsetDateTime?, onSnooze: () -> Unit, onConfirm: () -> Unit) {
+    val snoozable = rememberSnoozable(arrival)
     val animate = rememberAnimationsOn()
     // Read in the draw phase only (graphicsLayer): the pulse does not compose again per frame.
     val pulse = remember { Animatable(1f) }
@@ -145,6 +172,21 @@ private fun WakeAlarmPage(stop: String, clock: String, onConfirm: () -> Unit) {
                 ink = AppColors.OnLime,
                 minHeight = 72.dp,
             )
+            AnimatedVisibility(
+                visible = snoozable,
+                enter = if (animate) fadeIn() else EnterTransition.None,
+                exit = if (animate) fadeOut() else ExitTransition.None,
+            ) {
+                SecondaryButton(
+                    text = stringResource(R.string.wake_snooze),
+                    onClick = onSnooze,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(28.dp),
+                    ground = AppColors.OnBlue.copy(alpha = 0.16f),
+                    ink = AppColors.OnBlue,
+                    minHeight = 56.dp,
+                )
+            }
         }
     }
 }

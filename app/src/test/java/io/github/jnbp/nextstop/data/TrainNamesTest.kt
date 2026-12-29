@@ -83,6 +83,9 @@ class TrainNamesTest {
         assertEquals("FLX 30", flixLineName("FLX30", "express"))
         assertEquals("FLX 1234", flixLineName("FlixTrain 1234", "express"))
         assertEquals("FlixTrain", flixLineName("FlixTrain", "express"))
+        // The operator and the code of its train: the code alone ("Flix FLX30" stood on the badge).
+        for (product in listOf("express", "regional", "", "coach")) assertEquals("FLX 30", flixLineName("FlixTrain FLX30", product))
+        assertEquals("FLX 30", flixLineName("FlixTrain FLX 30", "express"))
         assertEquals("FLX 30", rapidLineName("flx 30", "express"))
         // Other names stay.
         assertEquals("ICE 29", flixLineName("ICE 29", "express"))

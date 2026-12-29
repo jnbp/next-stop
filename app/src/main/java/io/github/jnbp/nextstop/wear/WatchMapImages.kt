@@ -30,6 +30,7 @@ import io.github.jnbp.nextstop.data.OsmStations
 import io.github.jnbp.nextstop.ui.SnapshotGate
 import io.github.jnbp.nextstop.ui.mapStyleUrl
 import io.github.jnbp.nextstop.ui.mapZoom
+import io.github.jnbp.nextstop.ui.startMapLibre
 import io.github.jnbp.nextstop.ui.theme.MapStyleChoice
 import org.json.JSONObject
 import org.maplibre.android.MapLibre
@@ -253,7 +254,7 @@ internal object WatchMapImages {
                     // No place to draw: MapLibre is set up at least (its first start costs most).
                     main.post {
                         if (!mapLibreReady) {
-                            MapLibre.getInstance(app)
+                            startMapLibre(app)
                             mapLibreReady = true
                             DiagLog.i(TAG) { "phone: warm-up set up MapLibre in ${System.currentTimeMillis() - started} ms" }
                         }
@@ -443,7 +444,7 @@ internal object WatchMapImages {
                 // started it): MapLibre is otherwise only set up by the map of the app.
                 if (!mapLibreReady) {
                     val setUp = System.currentTimeMillis()
-                    MapLibre.getInstance(context)
+                    startMapLibre(context)
                     mapLibreReady = true
                     DiagLog.i(TAG) { "phone: MapLibre set up for key=$key in ${System.currentTimeMillis() - setUp} ms" }
                 }

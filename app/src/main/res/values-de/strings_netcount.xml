@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Developer options: what the app downloaded by kind of request (see NetCount). -->
+    <string name="net_count_title">Datenverbrauch</string>
+    <string name="net_count_text">Was die App in den letzten Tagen geladen hat, nach Art der Anfrage. Bleibt auf dem Handy; ein Tipp kopiert es.</string>
+    <string name="net_count_none">Noch nichts gezählt</string>
+</resources>

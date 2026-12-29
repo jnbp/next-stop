@@ -89,7 +89,7 @@ internal const val EXTRA_FASTER_PREVIEW = "io.github.jnbp.nextstop.FASTER_PREVIE
 private const val TICK_MILLIS = 10_000L
 
 // A search at least every round (see fasterRoundMillis: 75 s with a change near and the app in
-// front, else 2.5 min), at every stop passed while the short pace holds, never two closer than
+// front, else 2.5 min, 10 min in the background hours from any change), at every stop passed while the short pace holds, never two closer than
 // the pause; none with the battery saver.
 private const val PAUSE_MILLIS = 30_000L
 
@@ -235,8 +235,9 @@ object FasterWatch {
                 drop(context)
             } else {
                 val clock = SystemClock.elapsedRealtime()
-                val near = changeNear(journey, System.currentTimeMillis()) && AppVisibility.visible.value
-                val round = fasterRoundMillis(near, near)
+                val inFront = AppVisibility.visible.value
+                val near = changeNear(journey, System.currentTimeMillis()) && inFront
+                val round = fasterRoundMillis(near, inFront, far = changeFar(journey, System.currentTimeMillis()))
                 val due = !BatterySaver.active &&
                     ((near && point.stage != lastStage) || clock - lastSearch >= round) &&
                     clock - lastSearch >= PAUSE_MILLIS && clock >= nextAllowed

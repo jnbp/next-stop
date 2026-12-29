@@ -9,12 +9,14 @@ import java.time.OffsetDateTime
  * how late the run is. Where RideKindCheck has found the same run at HAFAS (see matchingRun),
  * its live times stand in: first the one of its board at the station looked at, then those of
  * its whole course (the trip of HAFAS, asked for with the refresh of a detail or a followed
- * trip). Live times of Transitous itself are never overwritten. Pure logic here.
+ * trip). Live times of Transitous itself give way only to a HAFAS answer of the last minutes
+ * (see [HAFAS_OVER_MILLIS]). Pure logic here.
  */
 
 /**
  * One stop of a run as HAFAS knows it live: where ([place], [name]), the times of the
- * timetable and the live ones, and from a board its [platform] and whether it is [cancelled].
+ * timetable and the live ones, its [platform] where it is left from (as known now, beside the
+ * timetable's [plannedPlatform]), the same where it is arrived at, and whether it is [cancelled].
  */
 data class LiveStop(
     val place: Pair<Double, Double>?,
@@ -25,6 +27,11 @@ data class LiveStop(
     val departure: OffsetDateTime?,
     val platform: String? = null,
     val cancelled: Boolean = false,
+    val plannedPlatform: String? = null,
+    val arrivalPlatform: String? = null,
+    val plannedArrivalPlatform: String? = null,
+    /** True where the times are no prognosis for this stop but the delay of an earlier one carried on (see [courseLiveStops]). */
+    val carried: Boolean = false,
 )
 
 /**
@@ -35,6 +42,16 @@ data class RunLive(val stops: List<LiveStop>, val wholeRun: Boolean, val atMilli
 
 // A stop of HAFAS lies this near to the same stop of Transitous.
 private const val LIVE_STOP_METERS = 1500.0
+
+/**
+ * A HAFAS answer this young replaces live times Transitous has of its own. Transitous passes on
+ * a feed without saying how old it is (an EIC from Warsaw stood as on time at its German stops,
+ * while the operator's app had it 5 minutes late), HAFAS is asked itself for the very run. The answers come every LIVE_REFRESH_MILLIS while a ride is looked at and
+ * every 2 minutes for a list, so this bridges a missed one of the list too: any shorter, the
+ * times would jump back to those of Transitous between two answers. After that the ride shows
+ * what Transitous has again.
+ */
+const val HAFAS_OVER_MILLIS = 5L * 60 * 1000
 
 private fun differs(a: OffsetDateTime?, b: OffsetDateTime?): Boolean = a != null && b != null && !a.isEqual(b)
 
@@ -56,21 +73,38 @@ fun liveStopOf(run: Departure, place: Pair<Double, Double>?): LiveStop? {
         departure = run.time ?: run.plannedTime,
         platform = run.platform,
         cancelled = run.cancelled,
+        plannedPlatform = run.plannedPlatform,
     )
 }
 
-/** The stops of a HAFAS course ([stopovers]) that carry live data. */
+private fun moved(now: String?, planned: String?): Boolean = now != null && planned != null && !samePlatform(now, planned)
+
+/** The stops of a HAFAS course ([stopovers]) that carry live data: a live time, or another platform than planned. */
 fun liveStopsOf(stopovers: List<Stopover>): List<LiveStop> = stopovers.mapNotNull { stop ->
-    val live = stop.delaySeconds != null || differs(stop.arrival, stop.plannedArrival) || differs(stop.departure, stop.plannedDeparture)
+    val live = stop.delaySeconds != null || differs(stop.arrival, stop.plannedArrival) || differs(stop.departure, stop.plannedDeparture) ||
+        moved(stop.departurePlatform, stop.plannedDeparturePlatform) || moved(stop.arrivalPlatform, stop.plannedArrivalPlatform)
     if (!live) return@mapNotNull null
-    LiveStop(stop.place?.position, stop.name, stop.plannedArrival, stop.arrival, stop.plannedDeparture, stop.departure)
+    LiveStop(
+        stop.place?.position, stop.name, stop.plannedArrival, stop.arrival, stop.plannedDeparture, stop.departure,
+        platform = stop.departurePlatform, plannedPlatform = stop.plannedDeparturePlatform,
+        arrivalPlatform = stop.arrivalPlatform, plannedArrivalPlatform = stop.plannedArrivalPlatform,
+    )
 }
+
+/**
+ * The live stops of a HAFAS course (see [liveStopsOf]), those without a prognosis behind one with
+ * it with its delay carried on (see [delayCarriedOn]) and marked as [LiveStop.carried].
+ */
+internal fun courseLiveStops(stopovers: List<Stopover>): List<LiveStop> =
+    delayCarriedOn(stopovers).zip(stopovers).mapNotNull { (stop, own) ->
+        liveStopsOf(listOf(stop)).singleOrNull()?.copy(carried = stop !== own)
+    }
 
 /**
  * True when [stop] is the stop at [place] (or named [name] where either has no place) whose
  * planned time is [planned], within KIND_MATCH_MINUTES; [plannedOf] picks the time of [stop] to compare.
  */
-private fun sameStop(
+internal fun sameLiveStop(
     stop: LiveStop,
     place: Pair<Double, Double>?,
     name: String,
@@ -88,32 +122,64 @@ private fun sameStop(
 /**
  * [this] ride of Transitous with the live times of [run] where it has none of its own: where
  * it is boarded (with the platform and a cancellation from the board), its stops on the way and
- * where it is left. From a board alone the delay at boarding is carried on to the later stops,
- * as a delay rarely goes on the way. The timetable stays in the planned times; [Leg.realtime]
+ * where it is left. From boards alone the delay at the last stop known (where it is boarded, or
+ * one on the way) is carried on to the later stops, as a delay rarely goes on the way. A
+ * platform of [run] is newer than the ride's and wins; the timetable's stays beside it, so a
+ * changed one is marked. The timetable stays in the planned times; [Leg.realtime]
  * and [Leg.hafasLive] are set. The same leg where nothing applies.
  *
  * With an [origin] (a realtime overlay that won as the freshest source, see RealtimeOverlay)
- * the live times of the provider are replaced too, and [Leg.liveSource] names the overlay.
+ * the live times of the provider are replaced too, and [Leg.liveSource] names the overlay. With
+ * [over] those of the provider are replaced by HAFAS's (see [HAFAS_OVER_MILLIS]).
+ *
+ * A delay HAFAS only carried on ([LiveStop.carried]) is no prognosis and never replaces one: where
+ * the ride has live times of its own, they move there by as much as HAFAS corrected them at the
+ * last stop it has a prognosis for. A train 5 minutes late in Berlin and 35 in Fulda stays 35 late.
  */
-fun Leg.withRunLive(run: RunLive, origin: String? = null): Leg {
+fun Leg.withRunLive(run: RunLive, origin: String? = null, over: Boolean = false): Leg {
     if (walking || run.stops.isEmpty()) return this
-    if (origin == null && realtime && !hafasLive) return this
+    if (origin == null && realtime && !hafasLive && !over) return this
     val plannedDep = plannedDeparture ?: departure
     val plannedArr = plannedArrival ?: arrival
-    val board = run.stops.firstOrNull { it.departure != null && sameStop(it, fromPlace?.position, from, plannedDep) { s -> s.plannedDeparture } }
-    val alight = run.stops.firstOrNull { it.arrival != null && sameStop(it, toPlace?.position, to, plannedArr) { s -> s.plannedArrival } }
-    val carried = if (!run.wholeRun && board != null) Duration.between(plannedDep, board.departure!!).seconds else null
+    val board = run.stops.firstOrNull { it.departure != null && sameLiveStop(it, fromPlace?.position, from, plannedDep) { s -> s.plannedDeparture } }
+    val alight = run.stops.firstOrNull { it.arrival != null && sameLiveStop(it, toPlace?.position, to, plannedArr) { s -> s.plannedArrival } }
+    // The delay carried on from the last stop known; a whole course has its own times everywhere.
+    var carried = if (!run.wholeRun && board != null) Duration.between(plannedDep, board.departure!!).seconds else null
     var touched = board != null || alight != null || carried != null
+    // Live times of the ride's own beside stops HAFAS only carried a delay on to: where it is boarded
+    // at one, a delay of its own stays, and "on time" (a feed without news) takes the one carried on.
+    val ownLive = realtime && origin == null
+    val boardStays = ownLive && !hafasLive && board?.carried == true && !departure.isEqual(plannedDep)
+    val shownDeparture = if (board == null || boardStays) departure else board.departure!!
+    // How far HAFAS moved the ride's own times at the last stop with a prognosis, in seconds.
+    var shift = Duration.between(departure, shownDeparture).seconds
+    var prognosis = board != null && !boardStays
     val stops = stopovers.map { stop ->
         val arrivalPlan = stop.plannedArrival ?: if (realtime) null else stop.arrival
         val departurePlan = stop.plannedDeparture ?: if (realtime) null else stop.departure
         val match = run.stops.firstOrNull { live ->
-            sameStop(live, stop.place?.position, stop.name, departurePlan) { it.plannedDeparture } ||
-                sameStop(live, stop.place?.position, stop.name, arrivalPlan) { it.plannedArrival }
+            sameLiveStop(live, stop.place?.position, stop.name, departurePlan) { it.plannedDeparture } ||
+                sameLiveStop(live, stop.place?.position, stop.name, arrivalPlan) { it.plannedArrival }
         }
         when {
+            match != null && match.carried && ownLive -> {
+                val newArrival = stop.arrival?.plusSeconds(shift)
+                val newDeparture = stop.departure?.plusSeconds(shift)
+                stop.copy(
+                    arrival = newArrival, departure = newDeparture,
+                    plannedArrival = arrivalPlan, plannedDeparture = departurePlan,
+                    delaySeconds = seconds(departurePlan, newDeparture) ?: seconds(arrivalPlan, newArrival) ?: stop.delaySeconds,
+                )
+            }
             match != null -> {
+                prognosis = prognosis || !match.carried
+                if (match.departure != null && stop.departure != null) {
+                    shift = Duration.between(stop.departure, match.departure).seconds
+                } else if (match.arrival != null && stop.arrival != null) {
+                    shift = Duration.between(stop.arrival, match.arrival).seconds
+                }
                 touched = true
+                if (!run.wholeRun) (seconds(departurePlan, match.departure) ?: seconds(arrivalPlan, match.arrival))?.let { carried = it.toLong() }
                 val newArrival = match.arrival ?: stop.arrival
                 val newDeparture = match.departure ?: stop.departure
                 stop.copy(
@@ -122,26 +188,42 @@ fun Leg.withRunLive(run: RunLive, origin: String? = null): Leg {
                     delaySeconds = seconds(departurePlan, match.departure) ?: seconds(arrivalPlan, match.arrival),
                 )
             }
-            carried != null -> stop.copy(
-                arrival = arrivalPlan?.plusSeconds(carried) ?: stop.arrival,
-                departure = departurePlan?.plusSeconds(carried) ?: stop.departure,
-                plannedArrival = arrivalPlan, plannedDeparture = departurePlan,
-                delaySeconds = carried.toInt(),
-            )
+            carried != null -> carried!!.let { delay ->
+                stop.copy(
+                    arrival = arrivalPlan?.plusSeconds(delay) ?: stop.arrival,
+                    departure = departurePlan?.plusSeconds(delay) ?: stop.departure,
+                    plannedArrival = arrivalPlan, plannedDeparture = departurePlan,
+                    delaySeconds = delay.toInt(),
+                )
+            }
             else -> stop
         }
     }
     if (!touched) return this
+    if (alight != null && !alight.carried) prognosis = true
+    val shownArrival = when {
+        alight == null -> carried?.let { plannedArr.plusSeconds(it) } ?: arrival
+        alight.carried && ownLive -> arrival.plusSeconds(shift)
+        else -> alight.arrival!!
+    }
+    val boardPlatform = plausiblePlatform(board?.platform, product)
+    val alightPlatform = plausiblePlatform(alight?.arrivalPlatform, product)
     return copy(
-        departure = board?.departure ?: departure,
-        arrival = alight?.arrival ?: carried?.let { plannedArr.plusSeconds(it) } ?: arrival,
+        departure = shownDeparture,
+        arrival = shownArrival,
         plannedDeparture = plannedDep,
         plannedArrival = plannedArr,
-        departurePlatform = board?.platform?.takeIf { it.isNotBlank() } ?: departurePlatform,
+        departurePlatform = boardPlatform ?: departurePlatform,
+        arrivalPlatform = alightPlatform ?: arrivalPlatform,
+        // Beside a live platform the timetable's of the same source, so two sources that plan
+        // otherwise make no change of platform; else the ride's own before.
+        plannedDeparturePlatform = if (boardPlatform == null) plannedDeparturePlatform else plausiblePlatform(board?.plannedPlatform, product) ?: plannedDeparturePlatform ?: departurePlatform,
+        plannedArrivalPlatform = if (alightPlatform == null) plannedArrivalPlatform else plausiblePlatform(alight?.plannedArrivalPlatform, product) ?: plannedArrivalPlatform ?: arrivalPlatform,
         cancelled = cancelled || board?.cancelled == true,
         stopovers = stops,
         realtime = true,
-        hafasLive = origin == null,
+        // Where the ride's own times stayed they are still its source's.
+        hafasLive = if (ownLive && !prognosis) hafasLive else origin == null,
         liveSource = origin,
     )
 }
@@ -154,7 +236,7 @@ fun Leg.withRunLive(run: RunLive, origin: String? = null): Leg {
 fun Departure.withRunLive(run: RunLive, origin: String? = null): Departure {
     if (delaySeconds != null && origin == null) return this
     val planned = plannedTime ?: time
-    val match = run.stops.firstOrNull { it.departure != null && sameStop(it, at ?: stop?.position, stop?.name.orEmpty(), planned) { s -> s.plannedDeparture } }
+    val match = run.stops.firstOrNull { it.departure != null && sameLiveStop(it, at ?: stop?.position, stop?.name.orEmpty(), planned) { s -> s.plannedDeparture } }
         ?: return this
     return copy(
         time = match.departure,
@@ -166,14 +248,62 @@ fun Departure.withRunLive(run: RunLive, origin: String? = null): Departure {
     )
 }
 
-/** [journey] with the live times [liveOf] knows for its rides, by their handles (see [withRunLive]); the same journey where none applies. */
-fun withRunLives(journey: Journey, liveOf: (String) -> RunLive?): Journey {
+/**
+ * [journey] with the live times [liveOf] knows for its rides, by their handles (see
+ * [withRunLive]), at [nowMillis]: where a ride has none of its own, or where the answer is young
+ * enough to win over them (see [HAFAS_OVER_MILLIS]). A ride without an answer and without live
+ * times takes what [trainOf] knows of the same train from another copy or an earlier answer
+ * (see KnownTrains). Its walks move with the rides. The same journey where none applies.
+ */
+fun withRunLives(
+    journey: Journey,
+    nowMillis: Long = System.currentTimeMillis(),
+    trainOf: (Leg) -> KnownTrains.Known? = { null },
+    liveOf: (String) -> RunLive?,
+): Journey {
     var changed = false
     val legs = journey.legs.map { leg ->
-        val live = leg.tripId?.takeIf { !leg.walking }?.let(liveOf) ?: return@map leg
-        leg.withRunLive(live).also { if (it !== leg) changed = true }
+        if (leg.walking) return@map leg
+        val live = leg.tripId?.let(liveOf)
+        val shown = if (live != null) {
+            // An overlay that won already is compared by its age (see Leg.withFreshest), not replaced here.
+            leg.withRunLive(live, over = live.wholeRun && leg.liveSource == null && !leg.cancelled && nowMillis - live.atMillis <= HAFAS_OVER_MILLIS)
+        } else if (!leg.realtime && !leg.cancelled) {
+            trainOf(leg)?.let { known -> leg.withRunLive(known.run).let { if (it === leg) it else it.copy(hafasLive = known.hafas) } } ?: leg
+        } else {
+            leg
+        }
+        shown.also { if (it !== leg) changed = true }
     }
-    return if (changed) journey.copy(legs = legs) else journey
+    return if (changed) withWalksMoved(journey, journey.copy(legs = legs)).withLeadWalkOnTime() else journey
+}
+
+/**
+ * [after] (the same legs as [before] with newer live times on its rides) with the walks behind a
+ * ride moved by as much as its arrival moved: a train an hour late has its walk to the
+ * destination, and so the arrival there, an hour later too. The planned times stay (or are the
+ * times before), so the journey keeps its id. Itself where nothing moved.
+ */
+fun withWalksMoved(before: Journey, after: Journey): Journey {
+    if (before.legs.size != after.legs.size) return after
+    var by = Duration.ZERO
+    var changed = false
+    val legs = after.legs.mapIndexed { index, leg ->
+        if (!leg.walking) {
+            by = Duration.between(before.legs[index].arrival, leg.arrival)
+            return@mapIndexed leg
+        }
+        // Only a walk that still stands where it stood before.
+        if (by.isZero || leg.departure != before.legs[index].departure) return@mapIndexed leg
+        changed = true
+        leg.copy(
+            departure = leg.departure.plus(by),
+            arrival = leg.arrival.plus(by),
+            plannedDeparture = leg.plannedDeparture ?: leg.departure,
+            plannedArrival = leg.plannedArrival ?: leg.arrival,
+        )
+    }
+    return if (changed) after.copy(legs = legs) else after
 }
 
 /** [departures] with the live times [liveOf] knows (see [withRunLive]); the same list where none applies. */
@@ -189,7 +319,7 @@ fun withDepartureLives(departures: List<Departure>, liveOf: (String) -> RunLive?
 /**
  * [fresh] (what HAFAS knows now of a run) joined with [old]: the stops of [old] that [fresh]
  * does not have stay (the board's platform beside a course without it, a course beside a newer
- * board), and the platform and cancellation of a board stay with the same stop of a course.
+ * board; a platform [fresh] names wins), and the platform and cancellation of a board stay with the same stop of a course.
  */
 fun mergedLive(old: RunLive?, fresh: RunLive): RunLive {
     if (old == null) return fresh
@@ -201,6 +331,9 @@ fun mergedLive(old: RunLive?, fresh: RunLive): RunLive {
         stop.copy(
             place = stop.place ?: before.place,
             platform = stop.platform ?: before.platform,
+            plannedPlatform = stop.plannedPlatform ?: before.plannedPlatform,
+            arrivalPlatform = stop.arrivalPlatform ?: before.arrivalPlatform,
+            plannedArrivalPlatform = stop.plannedArrivalPlatform ?: before.plannedArrivalPlatform,
             cancelled = stop.cancelled || (!fresh.wholeRun && before.cancelled),
         )
     } + old.stops.filter { before -> fresh.stops.none { same(it, before) } }
@@ -213,7 +346,7 @@ fun mergedLive(old: RunLive?, fresh: RunLive): RunLive {
  */
 fun withKnownRuns(journey: Journey, nowMillis: Long = System.currentTimeMillis()): Journey =
     RealtimeOverlays.journey(
-        withRunLives(withKnownKinds(journey, nowMillis)) { RideKindFixes.live(it, nowMillis) },
+        withRunLives(withKnownKinds(journey, nowMillis), nowMillis, trainOf = { KnownTrains.of(it, nowMillis) }) { RideKindFixes.live(it, nowMillis) },
         fetched = false,
         now = nowMillis,
     )
@@ -262,7 +395,8 @@ fun withKnownCourseLive(
 internal fun delayCarriedOn(stops: List<Stopover>): List<Stopover> {
     var carried: Int? = null
     return stops.map { stop ->
-        val own = stop.delaySeconds
+        // The last stop may have a live arrival and no delay named.
+        val own = stop.delaySeconds ?: seconds(stop.plannedArrival, stop.arrival)?.takeIf { it != 0 && stop.departure == null }
         when {
             own != null -> stop.also { carried = own }
             carried == null -> stop

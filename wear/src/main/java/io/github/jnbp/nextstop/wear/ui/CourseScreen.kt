@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -47,6 +48,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -72,6 +74,7 @@ import io.github.jnbp.nextstop.wear.data.RunCourse
 import io.github.jnbp.nextstop.wear.data.courseStopIndex
 import io.github.jnbp.nextstop.wear.data.courseStopPast
 import io.github.jnbp.nextstop.wear.data.lineArgb
+import io.github.jnbp.nextstop.wear.data.lineTones
 import io.github.jnbp.nextstop.wear.data.listedStopName
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
@@ -128,7 +131,7 @@ fun CourseScreen(
         courseStopIndex(stops, stop?.id, stop?.name, departure?.plannedTime ?: departure?.time)
     }
     val now by rememberCountdownClock(remember(course) { stops.mapNotNull { it.time } }, resumed)
-    val lineColor = departure?.let { Color(lineArgb(it.line, it.product, it.color)) } ?: Brand.Blue
+    val lineColor = departure?.let { railColor(lineArgb(it.line, it.product, it.color)) } ?: Brand.Blue
     val keys = remember(course) { stops.indices.map { "stop|$it" } }
     val folded = rememberFoldedRows(tripId, keys, ambient)
     val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
@@ -238,7 +241,10 @@ private fun CourseStopRow(
     val toggleLabel = stringResource(if (expanded) R.string.r33wear_hide_actions else R.string.r33wear_show_actions)
     val name = listedStopName(stop.name)
     val rail = if (ambient) Color.White else lineColor
-    val shape = RoundedCornerShape(14.dp)
+    // The stop of the board as a full capsule in the expressive look, with dark ink on it.
+    val filled = here && !ambient && Look.expressive
+    val onFilled = if (filled) Color(lineTones(lineColor.toArgb().toLong() and 0xFFFFFFFFL).onMain) else Color.Unspecified
+    val shape = RoundedCornerShape(if (Look.expressive) 20.dp else 14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -265,7 +271,7 @@ private fun CourseStopRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
-                    .then(if (here && !ambient) Modifier.background(lineColor.copy(alpha = HERE_GROUND_ALPHA)) else Modifier)
+                    .then(if (here && !ambient) Modifier.background(if (filled) lineColor else lineColor.copy(alpha = HERE_GROUND_ALPHA)) else Modifier)
                     .then(
                         if (ambient) {
                             Modifier
@@ -284,15 +290,18 @@ private fun CourseStopRow(
                     )
                     .semantics(mergeDescendants = true) { if (!ambient) stateDescription = state }
                     .watchAlpha(if (past && !here) PAST_ALPHA else 1f, ambient)
-                    .padding(start = 6.dp, end = 8.dp, top = 3.dp, bottom = 4.dp),
+                    .padding(start = if (filled) 12.dp else 6.dp, end = 8.dp, top = if (filled) 6.dp else 3.dp, bottom = if (filled) 7.dp else 4.dp),
             ) {
                 stop.time?.let { time ->
                     WatchSwap(target = timelineTime(time, stop.delayMinutes), ambient = ambient, contentAlignment = Alignment.CenterStart) { shown ->
-                        Text(shown, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface)
+                        // On the full capsule in its one ink: the red of a delay would not read there; the planned time stays struck through.
+                        val plainInk = if (filled) shown.inOneInk(onFilled) else shown
+                        Text(plainInk, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (ambient) Color.White else if (filled) onFilled else MaterialTheme.colorScheme.onSurface)
                     }
                 }
                 Text(
                     name,
+                    color = onFilled,
                     fontSize = 14.sp,
                     lineHeight = 16.sp,
                     fontWeight = if (here) FontWeight.ExtraBold else FontWeight.Bold,
@@ -301,10 +310,10 @@ private fun CourseStopRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (stop.cancelled) {
-                    Text(stringResource(R.string.r33wear_stop_skipped), fontSize = 11.sp, color = if (ambient) Color.White else MaterialTheme.colorScheme.error, maxLines = 1)
+                    Text(stringResource(R.string.r33wear_stop_skipped), fontSize = 11.sp, color = if (ambient) Color.White else if (filled) onFilled else MaterialTheme.colorScheme.error, maxLines = 1)
                 }
                 if (here) {
-                    Text(hereLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (ambient) Color.White else Brand.BlueOnDark, maxLines = 1)
+                    Text(hereLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (ambient) Color.White else if (filled) onFilled else Brand.BlueOnDark, maxLines = 1)
                 }
             }
             // Unfolds and folds softly as a departure of the board; at once with animations off, never in always-on.
@@ -317,7 +326,12 @@ private fun CourseStopRow(
             ) {
                 Column(Modifier.fillMaxWidth().padding(top = 3.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     val place = coursePlace(stop)
-                    if (place != null) {
+                    if (place != null && Look.expressive) {
+                        ExpressiveStopActions(
+                            tonesOf(lineColor.toArgb().toLong() and 0xFFFFFFFFL), onFrom = { onRouteFrom(place) }, onTo = { onRouteTo(place) },
+                            onDepartures = if (place.kind == PlaceKind.Stop) ({ onDepartures(place) }) else null,
+                        )
+                    } else if (place != null) {
                         CourseAction(R.string.route_from_here, R.drawable.ic_route) { onRouteFrom(place) }
                         CourseAction(R.string.route_to_here, R.drawable.ic_place) { onRouteTo(place) }
                         if (place.kind == PlaceKind.Stop) CourseAction(R.string.r33wear_stop_departures, R.drawable.ic_schedule) { onDepartures(place) }
@@ -327,6 +341,10 @@ private fun CourseStopRow(
         }
     }
 }
+
+/** This text with every colour of its own replaced by [ink]; sizes and strikes stay. */
+private fun AnnotatedString.inOneInk(ink: Color): AnnotatedString =
+    AnnotatedString(text, spanStyles = spanStyles.map { it.copy(item = it.item.copy(color = ink)) }, paragraphStyles = paragraphStyles)
 
 /** One action of an unfolded stop: a slim tonal pill of the app, as in an unfolded departure. */
 @Composable

@@ -132,7 +132,13 @@ fun localStopTerms(
     latitude: Double? = null,
     longitude: Double? = null,
 ): String {
-    if (language != "de") return name
+    // The brand an operator puts in front of its stops goes in every language (see OperatorStopNames.kt).
+    val plain = withoutOperatorPrefix(name)
+    if (language != "de") return plain
+    return germanStopTerms(if (plain == name) name else OwnStationNames.at(plain, latitude, longitude), latitude, longitude)
+}
+
+private fun germanStopTerms(name: String, latitude: Double?, longitude: Double?): String {
     val german = if (latitude != null && longitude != null) insideGermany(latitude, longitude) else null
     // A stop known to lie elsewhere keeps its name.
     if (german == false) return name

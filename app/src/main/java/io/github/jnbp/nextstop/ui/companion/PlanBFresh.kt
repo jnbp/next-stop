@@ -1,17 +1,26 @@
 package io.github.jnbp.nextstop.ui.companion
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.pluralStringResource
@@ -27,28 +36,43 @@ import io.github.jnbp.nextstop.data.PlanBAgeForm
 import io.github.jnbp.nextstop.data.PlanBAgeUnit
 import io.github.jnbp.nextstop.data.planBAge
 import io.github.jnbp.nextstop.data.planBAgeNextTickMillis
+import io.github.jnbp.nextstop.ui.SecondTicker
 import io.github.jnbp.nextstop.ui.UiTags
 import io.github.jnbp.nextstop.ui.rememberAnimationsOn
+import io.github.jnbp.nextstop.ui.rememberIdleAnimationsOn
 import io.github.jnbp.nextstop.ui.theme.AppColors
 import kotlinx.coroutines.delay
 
 /**
  * rv112: the age of the shown ways at [standAt] (wall clock, ms; null: nothing in yet), going on
- * each second (from a minute on each minute) only while [onScreen]. The ticks are read where this
- * is called, so only that small composable recomposes with them.
+ * on a 5-s grid ("jetzt", 5 s, 10 s, ..., from a minute on each minute, see planBAgeNextTickMillis)
+ * only while [onScreen]. Driven by the shared SecondTicker, so it moves in step with the other ages
+ * on the page and never stays behind a delay that missed its wake. The ticks are read where this is
+ * called, so only that small composable recomposes with them.
  */
 @Composable
 private fun planBAgeNow(standAt: Long?, onScreen: Boolean): PlanBAge? {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(onScreen, standAt) {
-        now = System.currentTimeMillis()
+    val owner = remember { Any() }
+    LaunchedEffect(owner, standAt, onScreen) {
         if (!onScreen || standAt == null) return@LaunchedEffect
-        while (true) {
-            delay(planBAgeNextTickMillis(now - standAt))
-            now = System.currentTimeMillis()
+        SecondTicker.attend(owner) { now -> now + planBAgeNextTickMillis(now - standAt) }
+    }
+    // Off screen the age is taken once (when it went off or the data changed) and holds.
+    val held = remember(standAt, onScreen) { System.currentTimeMillis() }
+    val age by remember(standAt, onScreen) {
+        derivedStateOf {
+            if (standAt == null) {
+                null
+            } else if (onScreen) {
+                // The ticker holds whole seconds; the age goes by the time read now.
+                SecondTicker.seconds.longValue
+                planBAge(System.currentTimeMillis() - standAt)
+            } else {
+                planBAge(held - standAt)
+            }
         }
     }
-    return standAt?.let { planBAge(now - it) }
+    return age
 }
 
 /**
@@ -89,6 +113,7 @@ internal fun PlanBAgeText(
     if (standAt == null) return
     val age = planBAgeNow(standAt, onScreen) ?: return
     val spokenAge = when (age.unit) {
+        PlanBAgeUnit.Now -> stringResource(R.string.planb_age_head_now)
         PlanBAgeUnit.Seconds -> pluralStringResource(R.plurals.rv112_fresh_head_seconds, age.value.toInt(), age.value.toInt())
         PlanBAgeUnit.Minutes -> pluralStringResource(R.plurals.rv112_fresh_head_minutes, age.value.toInt(), age.value.toInt())
     }
@@ -96,10 +121,12 @@ internal fun PlanBAgeText(
     val spoken = if (searching) "$spokenAge, $loading" else spokenAge
     val short = when (form) {
         PlanBAgeForm.Full -> when (age.unit) {
+            PlanBAgeUnit.Now -> stringResource(R.string.planb_age_short_now)
             PlanBAgeUnit.Seconds -> stringResource(R.string.rv112_fresh_short_seconds, age.value.toInt())
             PlanBAgeUnit.Minutes -> stringResource(R.string.rv112_fresh_short_minutes, age.value.toInt())
         }
         PlanBAgeForm.Short -> when (age.unit) {
+            PlanBAgeUnit.Now -> stringResource(R.string.planb_age_short_now)
             PlanBAgeUnit.Seconds -> stringResource(R.string.rv124_age_short_seconds, age.value.toInt())
             PlanBAgeUnit.Minutes -> stringResource(R.string.rv124_age_short_minutes, age.value.toInt())
         }
@@ -121,15 +148,36 @@ internal fun PlanBAgeText(
         animationSpec = if (animate) tween(durationMillis = 250) else snap(),
         label = "planBAgeDim",
     )
-    Text(
-        text = short,
-        color = AppColors.Muted,
-        fontSize = PLAN_B_AGE_SIZE,
-        maxLines = 1,
-        softWrap = false,
+    // Each step of the age slides in softly from below while the old one fades up and out; at once
+    // where idle animations are off (system setting, battery saver).
+    val glide = rememberIdleAnimationsOn()
+    AnimatedContent(
+        targetState = short,
+        transitionSpec = {
+            if (glide) {
+                (slideInVertically(tween(PLAN_B_AGE_STEP_ANIM_MILLIS)) { it / 2 } + fadeIn(tween(PLAN_B_AGE_STEP_ANIM_MILLIS)))
+                    .togetherWith(slideOutVertically(tween(PLAN_B_AGE_STEP_ANIM_MILLIS)) { -it / 2 } + fadeOut(tween(PLAN_B_AGE_STEP_ANIM_MILLIS)))
+                    .using(SizeTransform(clip = false))
+            } else {
+                EnterTransition.None togetherWith ExitTransition.None
+            }
+        },
+        contentAlignment = Alignment.CenterEnd,
+        label = "planBAgeStep",
         modifier = said.graphicsLayer { alpha = dim },
-    )
+    ) { text ->
+        Text(
+            text = text,
+            color = AppColors.Muted,
+            fontSize = PLAN_B_AGE_SIZE,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
 }
+
+/** How long one step of the age (5 s, a minute) takes to slide in. */
+private const val PLAN_B_AGE_STEP_ANIM_MILLIS = 250
 
 /** rv132: how far the age dims while Plan B searches (a reload by a long press on the head too). */
 private const val PLAN_B_AGE_LOADING_ALPHA = 0.45f

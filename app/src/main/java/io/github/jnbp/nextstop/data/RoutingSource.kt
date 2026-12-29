@@ -9,12 +9,15 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.TimeoutCancellationException
@@ -185,7 +188,7 @@ class RoutingSource(
     }, SourceChain(health), standIn = { choice().active.size > 1 })
 
     // The names of long-distance trains of Transitous checked against the regional HAFAS (#271, see RideKinds).
-    private val kindCheck = RideKindCheck(vbbFamily) { kindLookups && DataSource.Bvg in choice().active }
+    private val kindCheck = RideKindCheck(clients?.invoke(DataSource.Bvg) ?: vbbFamily) { kindLookups && DataSource.Bvg in choice().active }
 
     /**
      * [page] with the kinds of its long-distance trains as HAFAS knows them, where it came from
@@ -660,6 +663,7 @@ class RoutingSource(
      * the prefetch of the page before, see [pagePrefetch]); the page itself uses cache hits only.
      */
     private fun withTracks(source: DataSource, page: JourneyPage): JourneyPage {
+        KnownTrains.noteJourneys(page.journeys, hafas = source == DataSource.Bvg)
         // Outside the Berlin overview their notices fill the region's (see AlertHarvest); off this thread.
         if (source == DataSource.Transitous) AlertHarvest.noteJourneys(page.journeys)
         val wanting = page.journeys.associateWith { journey -> journey.legs.filter { needsTrack(source, it) } }
@@ -828,6 +832,7 @@ class RoutingSource(
             .map { marked(source, it) }
             // Outside the Berlin overview their notices fill the region's (see AlertHarvest).
             .also { if (source == DataSource.Transitous) AlertHarvest.noteDepartures(it) }
+            .also { KnownTrains.noteDepartures(it, hafas = source == DataSource.Bvg) }
             // Long-distance trains under the names HAFAS gives them (#271, see RideKindCheck),
             // and the freshest live times of the realtime overlays (see RealtimeOverlays).
             .let { if (source == DataSource.Transitous) kindCheck.departures(RealtimeOverlays.departures(it, stopId, fetched = true)) else it }
@@ -950,8 +955,11 @@ class RoutingSource(
             it != source && covers(it, from) && covers(it, to) &&
                 from.position != null && to.position != null
         }
+        // The late trains of the start are looked for beside the search (see lateTrains).
+        val late = lateTrains(source, from, start, end, options, departure, arrival)
         return try {
-            withTracks(source, reached(source) { marked(source, briefWhileFailing(source, standInFor() != null) { client(source).journeys(start, end, options, results, departure, arrival) }) })
+            val page = withTracks(source, reached(source) { marked(source, briefWhileFailing(source, standInFor() != null) { client(source).journeys(start, end, options, results, departure, arrival) }) })
+            if (late == null) page else withLateJourneys(page, late.await().filter { withinLevel(it, options.comfort) })
         } catch (e: SourceUnreachableException) {
             // Another family in use that covers both places stands in for one whose backends all
             // failed (Transitous for Berlin, say); the places pass by their positions.
@@ -962,6 +970,67 @@ class RoutingSource(
             noteStandIn(standIn)
             withKinds(standIn, marked(standIn, page))
         }
+    }
+
+    /** The late trains looked for beside a search from [asked] on (see [lateTrains]): what [work] has once the search has its own answer. */
+    private inner class LateSearch(val question: String, val asked: OffsetDateTime, val work: Deferred<LateAnswer>) {
+        // Not in by the grace: the answer of the round before, while it is young, for what can still be made.
+        suspend fun await(): List<Journey> {
+            val answer = try {
+                withTimeoutOrNull(SourcePolicy.EXTRA_GRACE_MILLIS) { work.await() }
+            } catch (e: CancellationException) {
+                // The search itself was given up, or only the lookup was.
+                currentCoroutineContext().ensureActive()
+                null
+            } catch (e: Exception) {
+                null
+            }
+            val young = answer ?: lateAnswers[question]?.takeIf { System.currentTimeMillis() - it.atMillis < EXTRA_KEEP_MILLIS }
+                ?: return emptyList()
+            return lateTrainJourneys(young.journeys, young.runs, asked)
+        }
+    }
+
+    private class LateAnswer(val atMillis: Long, val runs: List<KnownTrains.LateRun>, val journeys: List<Journey>)
+
+    // The lookups of late trains under way or just done, by question and minute (the levels of one
+    // search ask the same), and the last answer to each question.
+    private val lateWork = java.util.concurrent.ConcurrentHashMap<String, Deferred<LateAnswer>>()
+    private val lateAnswers = java.util.concurrent.ConcurrentHashMap<String, LateAnswer>()
+
+    /**
+     * Looks for the trains that should have left [from] before the start of this search and leave
+     * only after it (see lateTrainJourneys): Transitous knows many long-distance trains by the
+     * timetable alone and finds none of them. Only for a search by departure from about now on,
+     * from a station or a position at one, with long-distance trains, for someone looking at it (see [kindLookups]);
+     * in [extraScope], so the search never waits long and a late answer serves the next round.
+     * Null where there is nothing to look for.
+     */
+    private fun lateTrains(source: DataSource, from: Stop, start: Stop, end: Stop, options: SearchOptions, departure: OffsetDateTime?, arrival: OffsetDateTime?): LateSearch? {
+        if (!kindLookups || source != DataSource.Transitous || arrival != null || options.bikeCombo || "express" !in options.products) return null
+        // The own position counts as the station it is at (see KnownTrains.lateAt); a place of interest or a stop without such trains does not.
+        if (from.kind == PlaceKind.Poi || (from.kind == PlaceKind.Stop && from.products.isNotEmpty() && "express" !in from.products)) return null
+        val place = from.position ?: return null
+        val now = OffsetDateTime.now()
+        val asked = departure ?: now
+        if (asked.isBefore(now.minusMinutes(LATE_ASK_BACK_MINUTES)) || asked.isAfter(now.plusMinutes(LATE_ASK_AHEAD_MINUTES))) return null
+        // The level is left to the caller: one search for all of them.
+        val plain = options.copy(comfort = TransferComfort.Normal)
+        val question = "${start.id}|${end.id}|${end.position}|${plain.hashCode()}"
+        if (lateWork.size > EXTRA_ANSWERS_KEPT) lateWork.clear()
+        if (lateAnswers.size > EXTRA_ANSWERS_KEPT) lateAnswers.clear()
+        val work = lateWork.computeIfAbsent(question + "|" + asked.toEpochSecond() / 60) {
+            extraScope.async {
+                val runs = attempt { kindCheck.lateRuns(place, asked) }.getOrDefault(emptyList())
+                val walk = if (from.kind == PlaceKind.Stop) 0L else LATE_WALK_MINUTES
+                val found = lateSearchStarts(runs).map { time ->
+                    async { attempt { marked(source, client(source).journeys(start, end, plain, if (walk == 0L) LATE_RESULTS else 2 * LATE_RESULTS, time.minusMinutes(1 + walk), null)).journeys }.getOrDefault(emptyList()) }
+                }.flatMap { it.await() }
+                val shown = withKinds(source, JourneyPage(found, null, null)).journeys
+                LateAnswer(System.currentTimeMillis(), runs, shown).also { lateAnswers[question] = it }
+            }
+        }
+        return LateSearch(question, asked, work)
     }
 
     /**
@@ -1006,6 +1075,7 @@ class RoutingSource(
         val fresh = client(source).refreshJourney(plain(source, refreshToken), stopovers, polylines)?.let { marked(source, it) }
             ?: return null
         if (source == DataSource.Transitous) AlertHarvest.noteJourneys(listOf(fresh))
+        KnownTrains.noteJourneys(listOf(fresh), hafas = source == DataSource.Bvg)
         // Loaded with its ways (the detail, a followed trip): the tracks of its trains are waited for.
         // A Transitous trip does not wait for the track of another copy of its run (#280).
         val tracked = withTracks(source, fresh, wait = polylines && source != DataSource.Transitous)
@@ -1576,6 +1646,17 @@ private const val TWINS_KEY = "twins"
 // How long the answer of an extra of a board stands in for one that misses its grace (see departuresNow), and how many are kept.
 private const val EXTRA_KEEP_MILLIS = 90_000L
 private const val EXTRA_ANSWERS_KEPT = 200
+
+// Late trains are looked for where a search starts from this long before now until this long after
+// (see RoutingSource.lateTrains): a delay known now says little about later.
+private const val LATE_ASK_BACK_MINUTES = 10L
+private const val LATE_ASK_AHEAD_MINUTES = 60L
+
+// Journeys asked for at the planned time of a late train: the first few, the train itself among them.
+private const val LATE_RESULTS = 4
+
+// From a position at the station the way to its trains (400 m at most) takes up to this long.
+private const val LATE_WALK_MINUTES = 8L
 
 // A search for the followed journey on the preferred provider (#185) asks for this many journeys.
 private const val RETURN_SEARCH_RESULTS = 4

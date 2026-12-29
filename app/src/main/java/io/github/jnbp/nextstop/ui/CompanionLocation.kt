@@ -19,8 +19,10 @@ import io.github.jnbp.nextstop.data.FixKind
 import io.github.jnbp.nextstop.data.Journey
 import io.github.jnbp.nextstop.data.PositionSample
 import io.github.jnbp.nextstop.data.RideTracker
+import io.github.jnbp.nextstop.data.fixRideOf
 import io.github.jnbp.nextstop.data.matchPosition
 import io.github.jnbp.nextstop.data.noEvidence
+import io.github.jnbp.nextstop.data.withImpliedSpeed
 
 /**
  * The position of the device for the trip companion ("Standort im Begleiter nutzen"): asked for
@@ -38,6 +40,9 @@ object CompanionLocation {
     // A position at most this often; and no more often than this.
     private const val INTERVAL_MILLIS = 15_000L
     private const val MIN_INTERVAL_MILLIS = 10_000L
+
+    // A position less accurate than this (m) moves no re-routed walk on (as OffRouteWatch).
+    private const val WALK_FIX_ACCURACY_METERS = 30f
 
     // Within this distance of the end of a ride precise positions are asked for.
     private const val PRECISE_METERS = 2_500.0
@@ -148,8 +153,14 @@ object CompanionLocation {
             // A cached position (underground) comes old: it is no evidence then (#224).
             ageMillis = ((SystemClock.elapsedRealtimeNanos() - location.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L),
         )
-        take(context, sample, started, real = true)
+        // Without a speed of the device: the one the way since the last position tells.
+        val told = sample.withImpliedSpeed(lastSample)
+        lastSample = sample
+        take(context, told, started, real = true)
     }
+
+    // The last position of the device as it came, for the speed of the next; worker thread only.
+    private var lastSample: PositionSample? = null
 
     /**
      * rv116: a position of the simulated live trip (see TripSimulation), matched like a fix of the
@@ -167,7 +178,10 @@ object CompanionLocation {
         val journey = TripState.journey.value ?: return
         val now = OffsetDateTime.now()
         val before = tripStep(journey, now)
-        val fix = matchPosition(journey, sample, now, CompanionPosition.fix.value)
+        // After a change of plan the fix before goes along with its ride (see carriedFix), so what
+        // was known of that ride (ahead of its live times, a diversion) is not learnt anew.
+        val fix = matchPosition(journey, sample, now, CompanionPosition.carried(journey)).copy(ride = null)
+            .let { made -> journey.legs.getOrNull(made.legIndex)?.takeIf { !it.walking }?.let { made.copy(ride = fixRideOf(it)) } ?: made }
         synchronized(lock) {
             // Stopped meanwhile: the fix is not kept.
             if (started != round) return
@@ -177,9 +191,12 @@ object CompanionLocation {
             // rv81: where the traveller is, for the walk under way on the map (only a position that says so).
             if (!noEvidence(sample)) CompanionPosition.spot = sample
         }
+        // A re-routed walk goes on with the position, also while the page of the trip is closed.
+        if (!noEvidence(sample) && sample.accuracy <= WALK_FIX_ACCURACY_METERS) LiveWalkDetour.moved(journey, sample.spot, now)
         val after = tripStep(journey, now)
         // A new step, or the time of getting off moved by the position: notification and watch follow at once.
-        val moved = after.kind == StepKind.GetOff && before.kind == StepKind.GetOff &&
+        // So does the time to set off, which moves with a re-routed walk.
+        val moved = (after.kind == StepKind.GetOff && before.kind == StepKind.GetOff || after.leave && before.leave) &&
             kotlin.math.abs(java.time.Duration.between(before.time, after.time).seconds) >= 60
         val stepChanged = before.kind != after.kind || before.leg !== after.leg || before.waiting != after.waiting || moved
         // Precise positions only close to where to get off.

@@ -113,6 +113,8 @@ data class PositionFix(
     val pinStamp: Int = 0,
     /** rv81: on board ([FixKind.OnRide]) by the times alone: near the ride's way, not moving with it, not seen on it before. */
     val timesOnly: Boolean = false,
+    /** Which ride [legIndex] is and where it is left, so the fix goes along to another plan with it (see [carriedFix]); null for none. */
+    val ride: FixRide? = null,
 ) {
     /** On board a ride that left its planned way (a diversion): its times are uncertain. */
     val diverted: Boolean get() = diversion?.diverted == true && legIndex == diversion.legIndex
@@ -146,10 +148,12 @@ object CompanionPosition {
         return pinnedFix(journey, pin, real, nowMillis)
     }
 
+    /** The latest fix, whatever its age, where it is of [journey] or goes along to it with its ride (see [carriedFix]). */
+    fun carried(journey: Journey): PositionFix? = fix.value?.let { carriedFix(it, journey) }
+
     /** The fix for [journey] by detection alone, without the traveller's pin (see [fixFor]). */
     private fun detectedFor(journey: Journey, nowMillis: Long): PositionFix? {
-        val current = fix.value ?: return null
-        if (current.journeyId != journey.id) return null
+        val current = carried(journey) ?: return null
         if (current.atMillis - nowMillis > FIX_MAX_AGE_MILLIS) return null
         boardedByTimes(journey, current, nowMillis)?.let { return it }
         // On board, a fix holds longer: a tunnel or a train standing before the station leaves
@@ -175,6 +179,57 @@ object CompanionPosition {
         fix.value = null
         spot = null
     }
+}
+
+/** The ride of a fix, as the traveller's own word keeps it ([PinRide]), and the stop it is left at ([end], by [stationNameKey]). */
+data class FixRide(val ride: PinRide, val end: String)
+
+/** The [FixRide] of [leg]. */
+fun fixRideOf(leg: Leg): FixRide = FixRide(pinRideOf(leg), stationNameKey(leg.toPlace?.name ?: leg.to))
+
+/**
+ * [fix] for [journey]: as it is on its own journey. On another one (another way on was taken, a
+ * new destination) the traveller still sits in the same vehicle, or stands at the same stop:
+ * the same fix on the leg of [journey] that is that ride, boarded at the same stop; the way
+ * left and the next stop by that leg, which may end elsewhere. Null where [journey] does not
+ * ride it. Without this every change of plan threw the position away until the next one came,
+ * and what the row of positions before had shown (live times lagging behind) for good.
+ */
+fun carriedFix(fix: PositionFix, journey: Journey): PositionFix? {
+    if (fix.journeyId == journey.id) return fix
+    val known = fix.ride ?: return null
+    if (fix.kind == FixKind.Off) return null
+    val index = journey.legs.indices.firstOrNull { rideMatches(known.ride, journey.legs[it]) } ?: return null
+    val leg = journey.legs[index]
+    if (leg.cancelled || stationNameKey(leg.fromPlace?.name ?: leg.from) != known.ride.from) return null
+    val moved = PositionFix(
+        journeyId = journey.id,
+        legIndex = index,
+        kind = fix.kind,
+        alongMeters = fix.alongMeters,
+        metersToEnd = fix.metersToEnd,
+        nextStop = fix.nextStop,
+        atMillis = fix.atMillis,
+        speed = fix.speed,
+        aheadOfLive = fix.aheadOfLive,
+        byTimes = fix.byTimes,
+        diversion = fix.diversion?.takeIf { it.legIndex == fix.legIndex }?.copy(legIndex = index),
+        pinStamp = fix.pinStamp,
+        timesOnly = fix.timesOnly,
+        ride = fixRideOf(leg),
+    )
+    if (moved.ride?.end == known.end) return moved.copy(boardMeters = if (fix.kind == FixKind.OnBoardEarly) fix.boardMeters else null)
+    // Left at another stop: the way is measured anew. Off that ride already, it would be another ride altogether.
+    if (fix.kind == FixKind.Alighted) return null
+    val way = rideWay(leg)
+    if (way.size < 2) return null
+    val toEnd = wayMeters(way) - fix.alongMeters
+    if (toEnd < -AT_END_METERS) return null
+    return moved.copy(
+        kind = if (fix.kind == FixKind.AtEnd && toEnd > AT_END_METERS) FixKind.OnRide else fix.kind,
+        metersToEnd = toEnd.coerceAtLeast(0.0),
+        nextStop = nextStopIndex(leg, way, fix.alongMeters),
+    )
 }
 
 // A position less accurate than this (m) is no evidence of where the traveller is (#224) ...
@@ -464,6 +519,50 @@ fun alongPath(path: List<Pair<Double, Double>>, spot: Pair<Double, Double>): Pai
     return along to hit.meters
 }
 
+// A stretch between two points of a way at least this long (m) is a straight line for a real way ...
+private const val COARSE_STRETCH_METERS = 1_000.0
+
+// ... that bows out from it by up to this share of its length, and this far (m) at most.
+private const val COARSE_BOW_SHARE = 0.25
+private const val COARSE_MAX_METERS = 1_500.0
+
+/**
+ * How far (m) the real way may run beside [way] at [spot]: 0 where its points lie close
+ * together, a share of the stretch between two of them where that is long.
+ */
+internal fun coarseWayReach(way: List<Pair<Double, Double>>, spot: Pair<Double, Double>): Double {
+    if (way.size < 2) return 0.0
+    val index = PathJoin.nearest(way, spot).index.coerceAtMost(way.size - 2)
+    val stretch = PathJoin.meters(way[index], way[index + 1])
+    return if (stretch < COARSE_STRETCH_METERS) 0.0 else minOf(stretch * COARSE_BOW_SHARE, COARSE_MAX_METERS)
+}
+
+// Two positions this far apart in time (ms) tell a speed ...
+private val IMPLIED_SPEED_GAP_MILLIS = 5_000L..90_000L
+
+// ... where each is this accurate (m) at least and the way between them more than twice what both may be off ...
+private const val IMPLIED_SPEED_ACCURACY = 150f
+
+// ... and no faster than any train (m/s): a position that jumped is no ride.
+private const val IMPLIED_SPEED_MAX = 95.0
+
+/**
+ * [this] position with the speed the way from [before] tells, where the device gave none: a fix
+ * from Wi-Fi and cells comes without a speed, and a traveller on a train whose every position
+ * said nothing of moving was never seen boarding it. Itself where it has a speed or the two
+ * positions do not tell one.
+ */
+fun PositionSample.withImpliedSpeed(before: PositionSample?): PositionSample {
+    if (speed != null || before == null) return this
+    val millis = (atMillis - ageMillis) - (before.atMillis - before.ageMillis)
+    if (millis !in IMPLIED_SPEED_GAP_MILLIS || ageMillis > POOR_AGE_MILLIS || before.ageMillis > POOR_AGE_MILLIS) return this
+    if (accuracy !in 1f..IMPLIED_SPEED_ACCURACY || before.accuracy !in 1f..IMPLIED_SPEED_ACCURACY) return this
+    val meters = PathJoin.meters(before.spot, spot)
+    if (meters <= 2.0 * (accuracy + before.accuracy)) return this
+    val implied = meters / (millis / 1000.0)
+    return if (implied > IMPLIED_SPEED_MAX) this else copy(speed = implied.toFloat())
+}
+
 /** The way of [leg] to match a position to: its path, else the line through the stops it calls at. */
 fun rideWay(leg: Leg): List<Pair<Double, Double>> {
     if (leg.path.size >= 2) return leg.path
@@ -571,7 +670,13 @@ internal fun matchOnWays(journey: Journey, sample: PositionSample, now: OffsetDa
         val way = rideWay(leg)
         if (way.size < 2) continue
         val (along, off) = alongPath(way, sample.spot)
-        if (off > near) continue
+        if (off > near) {
+            // A way of few, far points (a feed without exact shapes) runs beside the rails by more
+            // than any position is off: riding as the times say, the vehicle counts as on it.
+            val fast = speed != null && speed >= VEHICLE_SPEED && sample.accuracy <= POOR_ACCURACY_METERS
+            val onIt = prev != null && prev.legIndex == index && prev.kind == FixKind.OnRide
+            if (index != riding || !(fast || onIt) || off > coarseWayReach(way, sample.spot)) continue
+        }
         val total = wayMeters(way)
         val toEnd = (total - along).coerceAtLeast(0.0)
         val onBefore = prev != null && prev.legIndex == index && (prev.kind == FixKind.OnRide || prev.kind == FixKind.OnBoardEarly)

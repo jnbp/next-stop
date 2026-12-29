@@ -40,3 +40,26 @@ fun plannedStackEdges(count: Int): Int = (count - 1).coerceIn(0, PLANNED_STACK_M
 
 /** Most planned trips listed on "Meine Wege" (a long list stays usable). */
 const val MAX_PLANNED_LISTED = 30
+
+/** Up to this many planned trips "Geplant" on "My routes" shows all of them, folded or not. */
+const val PLANNED_FOLD_ALL_UP_TO = 3
+
+/** With more than [PLANNED_FOLD_ALL_UP_TO], the folded list shows the soonest this many. */
+const val PLANNED_FOLD_SHOWN = 2
+
+/**
+ * What "Geplant" shows: the [shown] trips (soonest first) and how many are [hidden] behind the
+ * row "N weitere geplant". [foldable] is whether that row is there at all (folded or open).
+ */
+data class PlannedFold(val shown: List<PlannedTrip>, val hidden: Int, val foldable: Boolean)
+
+/**
+ * Folds a long list of planned trips: up to [PLANNED_FOLD_ALL_UP_TO] all show; beyond that the
+ * soonest [PLANNED_FOLD_SHOWN] while [open] is false, all of them once it is true.
+ */
+fun plannedFold(trips: List<PlannedTrip>, open: Boolean): PlannedFold {
+    val sorted = trips.sortedBy { it.leaveAt }
+    if (sorted.size <= PLANNED_FOLD_ALL_UP_TO) return PlannedFold(sorted, 0, foldable = false)
+    if (open) return PlannedFold(sorted, 0, foldable = true)
+    return PlannedFold(sorted.take(PLANNED_FOLD_SHOWN), sorted.size - PLANNED_FOLD_SHOWN, foldable = true)
+}

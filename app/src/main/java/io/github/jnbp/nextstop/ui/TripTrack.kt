@@ -528,7 +528,7 @@ fun TrackMarkers(
                             }
                             // On board by position past the end of its timetable (late, standing before the
                             // station, #170): the vehicle is still where the traveller is.
-                            val carriesOwn = own != null && RideTracker.onBoardTripId == track.tripId && own.shown(ownSpot)
+                            val carriesOwn = own != null && MapRide.rides(track.tripId, millis) && own.shown(ownSpot)
                             if (found || carriesOwn) {
                                 // On board by position (see RideTracker): the traveller's own position is
                                 // where this vehicle is. Its badge goes with the blue dot instead of
@@ -547,7 +547,7 @@ fun TrackMarkers(
                                 // rv81: near a vehicle is not in it. With the companion's positions only the vehicle the
                                 // traveller rides by position, or waits for at its stop, takes their dot; on foot to the
                                 // station the dot stays the device's own (the marker sat on the train coming in).
-                                val near = mayCarryNear(track.tripId, CompanionPosition.fix.value != null, RideTracker.onBoardTripId, RideTracker.waitingTripId)
+                                val near = carriesOwn || mayCarryNear(track.tripId, CompanionPosition.fix.value != null, RideTracker.onBoardTripId, RideTracker.waitingTripId)
                                 val carried = own != null && own.shown(ownSpot) && (track.tripId == ridesIn || (near && carries(spot, ownSpot, stop, carrying)))
                                 if (own != null) {
                                     if (carried) {

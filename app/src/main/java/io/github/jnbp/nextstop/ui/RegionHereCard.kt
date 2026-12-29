@@ -133,7 +133,8 @@ fun RegionHereCard(onSettings: () -> Unit) {
 /** The plain sentence of a region: what journeys are like there, and what changes are like. */
 @Composable
 internal fun hereSentence(row: RegionRow, loadable: Boolean): String {
-    val journeys = stringResource(
+    val few = io.github.jnbp.nextstop.data.fewSources(row.coverage).takeIf { hereJourneys(row.quality) == HereJourneys.TimetableOnly }
+    val journeys = if (few != null) stringResource(R.string.region_few_timetable, few.joinToString(", ")) else stringResource(
         when (hereJourneys(row.quality)) {
             HereJourneys.Live -> R.string.r61_here_live
             HereJourneys.PartlyLive -> R.string.r61_here_partly

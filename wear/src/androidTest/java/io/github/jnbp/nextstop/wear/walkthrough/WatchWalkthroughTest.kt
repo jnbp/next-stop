@@ -12,9 +12,12 @@ import io.github.jnbp.nextstop.wear.complication.tripState
 import io.github.jnbp.nextstop.wear.data.CompanionAutoOpen
 import io.github.jnbp.nextstop.wear.data.PhoneItems
 import io.github.jnbp.nextstop.wear.data.PhoneLink
+import io.github.jnbp.nextstop.wear.data.WakeInfo
+import io.github.jnbp.nextstop.wear.data.WakeRing
 import io.github.jnbp.nextstop.wear.data.WatchStore
 import io.github.jnbp.nextstop.wear.ui.OpenRequest
 import io.github.jnbp.nextstop.wear.ui.Routes
+import io.github.jnbp.nextstop.wear.ui.WakeAlarmActivity
 import io.github.jnbp.nextstop.wear.ui.WatchUiTags
 import io.github.jnbp.nextstop.wear.walkthrough.WatchScenarios.Live
 import java.io.File
@@ -33,6 +36,9 @@ private const val OVERALL_MILLIS = 6 * 60_000L
 
 // JUnit's own limit, a little later: reached only if a call into the system itself never returns.
 private const val HARD_MILLIS = 8 * 60_000L
+
+// The pictures of both looks (looks): the walkthrough's pages twice, and the pages of the network.
+private const val LOOKS_MILLIS = 13 * 60_000L
 
 private const val LOG_TAG = "WatchWalkthrough"
 
@@ -87,7 +93,7 @@ class WatchWalkthroughTest {
      * same as tools/store-shots.command gives the emulators), so the map finds its position at
      * once; the walkthrough keeps sending none.
      */
-    private fun storePosition(): Pair<Double, Double>? = if (mode() == "store") STORE_LATITUDE to STORE_LONGITUDE else null
+    private fun storePosition(): Pair<Double, Double>? = if (mode() == "store" || mode() == "looks") STORE_LATITUDE to STORE_LONGITUDE else null
 
     /** rv185: the store pictures asked for (nextstopStoreOnly, the keys of WATCH_STORE_SHOT_KEYS), all when empty. */
     private fun storeWants(label: String): Boolean {
@@ -100,6 +106,7 @@ class WatchWalkthroughTest {
     fun walkthrough() {
         assumeFalse("the paired walkthrough runs instead (-Pnextstop.wear.paired=on)", mode() == "paired")
         assumeFalse("the store pictures run instead (:wear:storeShots)", mode() == "store")
+        assumeFalse("the pictures of both looks run instead (-Pnextstop.wear.looks=on)", mode() == "looks")
         // rv128 review: without the phone. Its data items reached the watch anyway (a paired phone
         // with Next Stop answered every refresh of the app with its own places and trip state) and
         // replaced the made-up favourites; only the paired walkthrough below takes the phone's data.
@@ -146,6 +153,100 @@ class WatchWalkthroughTest {
         }
     }
 
+    // "new-" or "classic-" before the names of the pictures while [looks] runs.
+    private var lookPrefix = ""
+
+    /**
+     * Every page in both looks of the app (ui/Look.kt), the same made-up data, to compare them:
+     * "NN-new-label.png" and "NN-classic-label.png". Also the pages the walkthrough leaves out
+     * because they need the network (a board, the connections) or ring (the wake-up alarm).
+     */
+    @Test(timeout = STORE_HARD_MILLIS)
+    fun looks() {
+        assumeTrue("only with -Pnextstop.wear.looks=on", mode() == "looks")
+        WatchStore.phoneIsolated = true
+        WatchStore.phoneShownConnected = true
+        WatchStore.phone.value = PhoneLink.Connected
+        try {
+            run("Watch looks") {
+                step("language") { step.facts["locale"] = setWatchAppLanguage(context, "de-DE") }
+                step("prepare") { prepare(feed = true) }
+                for (classic in listOf(false, true)) {
+                    lookPrefix = if (classic) "classic-" else "new-"
+                    val name = if (classic) "classic" else "new"
+                    step("$name: chosen") {
+                        instrumentation.runOnMainSync { WatchStore.chooseClassicDesign(context, classic) }
+                        if (WatchStore.classicDesign.value != classic) throw StepFailure("the look was not chosen")
+                    }
+                    step("$name: start page") { launch() }
+                    step("$name: the station nearby") { startStation() }
+                    step("$name: planned trip") { planned() }
+                    step("$name: settings") { settings() }
+                    step("$name: settings, swipe back") { swipeBackTo(Routes.START, "settings-back") }
+                    step("$name: map") { mapPage() }
+                    step("$name: departures") { opened(OpenRequest.Departures(WatchScenarios.alexanderplatz), Routes.DEPARTURES, "board") }
+                    step("$name: where to") { opened(OpenRequest.Search, Routes.ROUTE, "where-to") }
+                    step("$name: connections") { opened(OpenRequest.Results(WatchScenarios.adlershof), Routes.RESULTS, "results") }
+                    step("$name: to the start") { live(Live.ToStart, "trip-to-start", opensTrip = true) }
+                    step("$name: boarding") { live(Live.Boarding, "trip-boarding") }
+                    step("$name: on board") { live(Live.OnBoard, "trip-on-board") }
+                    step("$name: get off") { live(Live.GetOff, "trip-get-off") }
+                    step("$name: overview") { overview() }
+                    step("$name: Plan B folded") { planBFolded(feed = true) }
+                    step("$name: Plan B open") { planBUnfold() }
+                    step("$name: Plan B detail") { planBDetail() }
+                    step("$name: back to the step") { backToAction() }
+                    step("$name: change") { live(Live.Change, "trip-change") }
+                    step("$name: delayed") { delayed() }
+                    step("$name: rescue") { rescue() }
+                    step("$name: walk to the end") { live(Live.WalkToEnd, "trip-walk-to-end") }
+                    step("$name: arrived") { live(Live.Arrived, "trip-arrived") }
+                    step("$name: always-on") { ambient() }
+                    step("$name: tiles") { tiles() }
+                    step("$name: trip ended") { ended() }
+                    step("$name: wake-up alarm") { wakeAlarm() }
+                }
+            }
+        } finally {
+            lookPrefix = ""
+            instrumentation.runOnMainSync { WatchStore.chooseClassicDesign(context, false) }
+            setWatchAppLanguage(context, null)
+            WatchStore.phoneShownConnected = false
+            WatchStore.phoneIsolated = false
+        }
+    }
+
+    /** Opens [request] as a tile does and shoots its page once it has loaded (the network's part), and scrolled on. */
+    private fun opened(request: OpenRequest, route: String, label: String) {
+        instrumentation.runOnMainSync { OpenRequest.pending.value = request }
+        waitPage(route)
+        val loaded = ui.poll(25_000) {
+            if (ui.first(WatchUiTags.DEPARTURES_LOADING) == null && DEPARTURES_LOADING_TEXTS.none { ui.textsContaining(it).isNotEmpty() }) true else null
+        }
+        step.facts["loaded"] = loaded == true
+        ui.pause(2_500)
+        shot(label)
+        step.facts["crown"] = ui.rotary(4)
+        ui.pause(600)
+        shot("$label-crown")
+        instrumentation.runOnMainSync { OpenRequest.pending.value = OpenRequest.StartPage }
+        waitPage(Routes.START)
+    }
+
+    /** The page of the wake-up alarm with a made-up ring, quieted again afterwards. */
+    private fun wakeAlarm() {
+        val now = System.currentTimeMillis()
+        instrumentation.runOnMainSync {
+            WakeRing.ringing.value = WakeInfo("walk:wake", WatchScenarios.ostkreuz.name, "13:17", 1, now + 10 * 60_000L)
+        }
+        context.startActivity(Intent(context, WakeAlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ui.pause(2_500)
+        shot("wake-alarm")
+        // The page closes by itself once nothing rings.
+        instrumentation.runOnMainSync { WakeRing.ringing.value = null }
+        ui.pause(1_000)
+    }
+
     @Test(timeout = HARD_MILLIS)
     fun paired() {
         assumeTrue("only with -Pnextstop.wear.paired=on", mode() == "paired")
@@ -170,7 +271,7 @@ class WatchWalkthroughTest {
         startedAt = System.currentTimeMillis()
         dir = outputDir()
         ui = WatchDriver(instrumentation)
-        ui.deadline = started + OVERALL_MILLIS
+        ui.deadline = started + if (mode() == "looks") LOOKS_MILLIS else OVERALL_MILLIS
         report = WalkReport(dir, title)
         report.info["started"] = OffsetDateTime.now().toString()
         report.info["device"] = Build.MANUFACTURER + " " + Build.MODEL + ", API " + Build.VERSION.SDK_INT
@@ -256,7 +357,7 @@ class WatchWalkthroughTest {
     /** A screenshot "NN-label.png" and, next to it, the screen as text ("NN-label.txt"). */
     private fun shot(label: String) {
         pictures++
-        val name = String.format(Locale.ROOT, "%02d-%s", pictures, label)
+        val name = String.format(Locale.ROOT, "%02d-%s", pictures, lookPrefix + label)
         // rv164: the store pictures (storeShots): the settled screen of this label, as the listing's picture.
         store?.take(label)?.let { step.facts["storeShot"] = it }
         if (ui.screenshot(File(dir, "$name.png"))) step.screenshots += "$name.png"

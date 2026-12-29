@@ -50,6 +50,7 @@ import io.github.jnbp.nextstop.wear.data.ChangeRating
 import io.github.jnbp.nextstop.wear.data.PlanRide
 import io.github.jnbp.nextstop.wear.data.badgeLine
 import io.github.jnbp.nextstop.wear.data.lineArgb
+import io.github.jnbp.nextstop.wear.data.lineTones
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingParams
@@ -80,6 +81,9 @@ private val RAIL_WIDTH = 18.dp
  */
 internal fun railScalingParams(): ScalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 1f)
 private val RAIL_X = 8.dp
+
+/** The colour of the rail of a line: its own, in the expressive look light enough to stand out on black (see LineTones). */
+internal fun railColor(argb: Long): Color = if (Look.expressive) Color(lineTones(argb).main) else Color(argb)
 
 // The colour of the dotted rail of a walk.
 private val WALK_RAIL = Color(0xFF8A90A0)
@@ -167,7 +171,10 @@ internal fun TimelineStop(
             .semantics(mergeDescendants = true) {},
     ) {
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight().rail(above, below, node, ambient, accent, walkAbove, walkBelow))
-        Column(Modifier.weight(1f).padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        // Time and name beside each other in the expressive look; a struck and a live time need the line for themselves.
+        val besides = Look.expressive && ' ' !in time.text
+        if (besides) Box(Modifier.weight(1f).padding(bottom = 3.dp)) { ExpressiveStopLines(time, name, node == TimelineNode.End, platform, changedFrom, ambient) }
+        if (!besides) Column(Modifier.weight(1f).padding(bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             // A new live time fades in (r32wear) instead of jumping.
             WatchSwap(target = time, ambient = ambient) { shown ->
                 Text(shown, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, color = if (ambient) Color.White else MaterialTheme.colorScheme.onSurface)
@@ -205,7 +212,7 @@ internal fun TimelineStop(
 @Composable
 internal fun TimelineRide(ride: PlanRide, current: Boolean, past: Boolean, ambient: Boolean, stops: Int? = null, here: Boolean = current) {
     val argb = lineArgb(ride.line, ride.product, ride.color)
-    val line = Color(argb)
+    val line = railColor(argb)
     val ink = if (ambient) Color.White else Color(onLineArgb(argb))
     val shape = RoundedCornerShape(14.dp)
     val minutes = ((ride.arrival - ride.departure) / 60_000L).coerceAtLeast(0L).toInt()
@@ -222,6 +229,13 @@ internal fun TimelineRide(ride: PlanRide, current: Boolean, past: Boolean, ambie
             .watchAlpha(if (past) PAST_ALPHA else 1f, ambient),
     ) {
         Box(Modifier.width(RAIL_WIDTH).fillMaxHeight().rail(line, line, null, ambient, line))
+        if (Look.expressive) {
+            ExpressiveRideCapsule(
+                ride, tonesOf(argb), title = listOfNotNull(badgeLine(ride.line), towards).joinToString(" "), facts = facts, here = here, current = current,
+                spoken = listOf(spoken, facts).joinToString(", "), ambient = ambient, modifier = Modifier.weight(1f).padding(vertical = 2.dp),
+            )
+            return@Row
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -451,7 +465,7 @@ internal fun ScalingLazyListScope.timelineItems(
     walkClick: ((Int) -> (() -> Unit)?)? = null,
     changeWalk: (Int) -> ChangeWalkChip? = { planChangeWalkChip(plan[it]) },
 ) {
-    fun lineOf(index: Int): Color? = plan.getOrNull(index)?.let { Color(lineArgb(it.line, it.product, it.color)) }
+    fun lineOf(index: Int): Color? = plan.getOrNull(index)?.let { railColor(lineArgb(it.line, it.product, it.color)) }
     rows.forEachIndexed { position, row ->
         val index = row.ride
         when (row.kind) {

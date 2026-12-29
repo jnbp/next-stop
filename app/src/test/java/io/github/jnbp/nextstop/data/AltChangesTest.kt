@@ -1,5 +1,6 @@
 package io.github.jnbp.nextstop.data
 
+import io.github.jnbp.nextstop.ui.withTighterJourneys
 import java.time.OffsetDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,5 +77,69 @@ class AltChangesTest {
         // Without anything shown the better change leads.
         assertEquals(listOf(journeyKey(atThree)), withAltChanges(listOf(atTwo, atThree), emptySet()).map { journeyKey(it) })
         assertEquals(listOf(journeyKey(atTwo)), withAltChanges(listOf(atTwo, atThree), setOf(journeyKey(atTwo))).map { journeyKey(it) })
+    }
+
+    // As the app makes a tighter change (see TightJourneys.kt): the bus of the search, then a train found from its stop.
+    private fun appMade(journey: Journey, line: String = "U5", product: String = "subway") = spliceJourney(Journey(listOf(journey.legs[0], ride(line, product, "4", "4", 60, 70, "later"))), 1, Journey(listOf(journey.legs[1])))
+
+    @Test
+    fun aTwinTheAppMadeIsTheSameTrip() {
+        val made = appMade(atTwo)
+        assertTrue(made.split != null)
+        assertTrue(sameRidesOtherChange(made, atThree))
+        // Joined as the chart does it: one column, the easier change (stop 3) on it, the other on offer.
+        for (list in listOf(withTighterJourneys(listOf(atThree), listOf(made)), withTighterJourneys(listOf(made), listOf(atThree)), withTighterJourneys(emptyList(), listOf(made, appMade(atThree))))) {
+            assertEquals(listOf(journeyKey(atThree)), list.map { journeyKey(it) })
+            assertEquals(listOf("Stop 2"), list.single().altChanges.map { it.at })
+            // Found once more it is no new journey.
+            assertTrue(withTighterJourneys(list, listOf(made)) === list)
+        }
+        // The rest the user swapped is a choice of its own.
+        assertFalse(sameRidesOtherChange(made.copy(userSwap = true), atThree))
+    }
+
+    @Test
+    fun anotherRunOfTheSameLinesIsAnotherTrip() {
+        val laterTrain = Journey(listOf(ride("X1", "bus", "1", "3", 0, 11, "bus"), ride("U5", "subway", "3", "4", 21, 30, "train2")))
+        assertEquals(2, withTighterJourneys(listOf(laterTrain), listOf(appMade(atTwo))).size)
+        val laterBus = Journey(listOf(ride("X1", "bus", "1", "3", 3, 14, "bus2"), ride("U5", "subway", "3", "4", 16, 25, "train")))
+        assertEquals(2, withTighterJourneys(listOf(laterBus), listOf(appMade(atTwo))).size)
+    }
+
+    @Test
+    fun aPickedOrShownTwinNeverTakesAMoreRelaxedOneOffTheChart() {
+        // No minute at stop 2, nine at stop 3: another level.
+        val tight = appMade(Journey(listOf(ride("X1", "bus", "1", "2", 0, 10, "bus"), ride("U5", "subway", "2", "4", 10, 25, "train"))))
+        val easy = Journey(listOf(ride("X1", "bus", "1", "3", 0, 11, "bus"), ride("U5", "subway", "3", "4", 20, 25, "train")))
+        assertEquals(listOf(journeyKey(easy)), withTighterJourneys(listOf(tight), listOf(easy)).map { journeyKey(it) })
+        assertEquals(2, withTighterJourneys(listOf(tight), listOf(easy), keep = setOf(tight.id)).size)
+        assertEquals(2, mergeSearchPages(listOf(tight), listOf(easy)).size)
+        // Picked and no worse: it stays the shown one.
+        assertEquals(listOf(journeyKey(easy)), withTighterJourneys(listOf(easy), listOf(tight), keep = setOf(easy.id)).map { journeyKey(it) })
+    }
+
+    @Test
+    fun theSecondsOfOneSourceDoNotMakeAnotherTrip() {
+        val otherSource = Journey(
+            atTwo.legs.map { leg ->
+                leg.copy(tripId = "x" + leg.tripId, plannedDeparture = leg.plannedDeparture!!.plusSeconds(30), plannedArrival = leg.plannedArrival!!.plusSeconds(30))
+            },
+        )
+        assertTrue(sameRidesOtherChange(otherSource, atThree))
+        assertEquals(1, withAltChanges(listOf(otherSource, atThree)).size)
+    }
+
+    @Test
+    fun theUBahnAndTheTramWithTwoLevelsAreOneJourney() {
+        // One U9 and one M13: changed at one stop with four minutes ("Normal"), at another with none ("Sprint").
+        val easy = Journey(listOf(ride("U9", "subway", "1", "2", 0, 10, "u9"), ride("M13", "tram", "2", "4", 14, 30, "m13")))
+        val none = Journey(listOf(ride("U9", "subway", "1", "3", 0, 12, "u9"), ride("M13", "tram", "3", "4", 12, 30, "m13")))
+        // Whether the search or the app found either of them, and whichever came first.
+        for (tight in listOf(none, appMade(none, "M13", "tram"))) {
+            for (list in listOf(withTighterJourneys(listOf(easy), listOf(tight)), withTighterJourneys(listOf(tight), listOf(easy)), withAltChanges(listOf(tight, easy)))) {
+                assertEquals(listOf(journeyKey(easy)), list.map { journeyKey(it) })
+                assertEquals(listOf("Stop 3"), list.single().altChanges.map { it.at })
+            }
+        }
     }
 }

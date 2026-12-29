@@ -74,7 +74,8 @@ internal fun CompanionExtrasStrip(journey: Journey, now: OffsetDateTime, modifie
     val shifts by PlatformAlerts.shifts.collectAsState()
     val ringing by WakeAlarm.ringing.collectAsState()
     // Fresh and of this journey only (a position that stopped coming hands back to the times).
-    val fix = fixState?.takeIf { CompanionPosition.fixFor(journey, now.toInstant().toEpochMilli()) === it }
+    // (Carried to another plan with its ride it is a copy of the fix, told by its time.)
+    val fix = CompanionPosition.fixFor(journey, now.toInstant().toEpochMilli())?.takeIf { it === fixState || it.pinned == null && it.journeyId != fixState?.journeyId && it.atMillis == fixState?.atMillis }
     val positionText = fix?.let { found ->
         val leg = journey.legs.getOrNull(found.legIndex)
         when {
@@ -115,7 +116,7 @@ internal fun CompanionExtrasStrip(journey: Journey, now: OffsetDateTime, modifie
             if (shown != null) {
                 ExtraRow(
                     glyph = Glyph.Station,
-                    title = stringResource(R.string.platform_changed_short, shown.now),
+                    title = stringResource(R.string.platform_changed_short, trackInSentence(context, shown.now)),
                     caption = PlatformAlerts.text(context, journey, shown),
                     ground = AppColors.AmberContainer,
                     ink = AppColors.AmberInk,
@@ -128,6 +129,14 @@ internal fun CompanionExtrasStrip(journey: Journey, now: OffsetDateTime, modifie
                 onClick = { WakeAlarm.confirm(context) },
                 modifier = Modifier.fillMaxWidth(),
                 minHeight = 64.dp,
+            )
+        }
+        SettingReveal(visible = rememberSnoozable(ringing?.arrival)) {
+            SecondaryButton(
+                text = stringResource(R.string.wake_snooze),
+                onClick = { WakeAlarm.snooze(context) },
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 48.dp,
             )
         }
         // Switching the alarm for this trip is the alarm tile of the bottom row (see WakeAlarmTile).

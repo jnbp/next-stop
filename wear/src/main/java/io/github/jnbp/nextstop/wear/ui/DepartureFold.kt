@@ -67,6 +67,10 @@ fun rememberFoldedRows(scope: Any?, keys: Collection<String>, ambient: Boolean):
  */
 @Composable
 fun ColumnScope.DepartureFoldActions(departure: Departure, onPosition: () -> Unit, onCourse: (() -> Unit)?) {
+    if (Look.expressive) {
+        ExpressiveFoldActions(departure, onPosition, onCourse)
+        return
+    }
     FoldActionButton(R.string.r33wear_departure_position, R.drawable.ic_place, brandButtonColors(), onPosition)
     if (onCourse != null) {
         // On a grey capsule (a cancelled run, a rail replacement) the tonal button of the app.

@@ -1,0 +1,8 @@
+• Fehler behoben: Die App hat viel zu viele mobile Daten verbraucht
+• Abgebrochene Stationsdaten laden von selbst weiter
+• Verspätete Fernzüge bleiben meist in der Suche, Verspätung und Gleis zuverlässiger
+• Plan B übersichtlicher, Fahrzeuge auf der Karte schneller da
+• Uhr: neues Design, das bisherige bleibt wählbar
+• Uhr: neue Startseite und Suche
+• Uhr: Karte lädt voraus, auch ohne Standort
+• Einstellungen zeigen, was im Google-Backup ist

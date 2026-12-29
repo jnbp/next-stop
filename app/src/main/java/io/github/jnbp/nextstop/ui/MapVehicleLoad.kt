@@ -39,6 +39,40 @@ private const val KNOWN_KEEP_MILLIS = 60_000L
 // The products of the trains: shown as dots first.
 private val TRAIN_PRODUCTS = setOf("suburban", "subway", "regional", "express")
 
+/** The view the map last got its vehicles for, and when it asked. */
+internal class VehicleLoads {
+    private var tier: MapTier? = null
+    private var view: VehicleView? = null
+    private var at = 0L
+
+    /** Notes that the vehicles of [view] at [tier], asked for at [at], have come: only an answer counts, not a request given up. */
+    fun note(tier: MapTier, view: VehicleView?, at: Long) {
+        this.tier = tier
+        this.view = view
+        this.at = at
+    }
+
+    /** [vehicleWaitMillis] for the view [now] at [tier]. */
+    fun wait(tier: MapTier, now: VehicleView?, metered: Boolean, nowMillis: Long): Long {
+        val loaded = view?.takeIf { this.tier == tier }
+        val steps = if (loaded == null || now == null) null else vehicleSteps(loaded, now)
+        return vehicleWaitMillis(steps, nowMillis - at, metered)
+    }
+}
+
+/** The view of [map] as it is now; null while it has none. */
+internal fun vehicleViewOf(map: MapLibreMap): VehicleView? {
+    if (!MapAlive.alive(map) || map.width <= 0f) return null
+    val target = map.cameraPosition.target ?: return null
+    val corners = viewCorners(map)
+    return VehicleView(
+        target.latitude,
+        target.longitude,
+        (corners.maxOf { it.latitude } - corners.minOf { it.latitude }).coerceAtLeast(1e-6),
+        (corners.maxOf { it.longitude } - corners.minOf { it.longitude }).coerceAtLeast(1e-6),
+    )
+}
+
 /** The places at the four corners of the view of [map]. */
 private fun viewCorners(map: MapLibreMap): List<LatLng> = listOf(
     map.projection.fromScreenLocation(PointF(0f, 0f)),
@@ -50,6 +84,9 @@ private fun viewCorners(map: MapLibreMap): List<LatLng> = listOf(
 /** When each vehicle the map shows was last seen in an answer, by trip id (see loadMapVehicles). */
 internal class SeenVehicles {
     val at = HashMap<String, Long>()
+
+    /** What the map last loaded (see [VehicleLoads.wait]). */
+    val loads = VehicleLoads()
 }
 
 /**

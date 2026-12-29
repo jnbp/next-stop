@@ -24,6 +24,8 @@ companion.
 | Faster way (shortcut) | - | `FasterCard` (now with preview too) | `CompanionModern.kt:301`, with preview (#120) | ok |
 | Broken change, best way that works | - | `RescueOffer` | `CompanionModern.kt:310` | ok |
 | Wake-up alarm | - | alarm tile | hero chip `CompanionModern.kt:177`, more menu (#116) | ok |
+| Wake-up alarm while it rings | - | "Ich bin wach", "Schlummern" | the same (`CompanionExtrasStrip`), the notification, `WakeAlarmActivity` and the watch; "Schlummern" rings again after 2 min, at the latest 1 min before the arrival (`wakeSnoozeUntil`), and is gone once no time is left | added |
+| Time to set off with a re-routed walk | - | hero, notification, widgets, watch | all by `leaveTime` with the re-routed walk (`LiveWalkDetour`), the time kept before the ride unchanged | added |
 | Stay at a place on the way (via with minutes) | `BetweenRow` (stay) | - | stay row in `CompanionTimeline` `CompanionCalm.kt:198` | added |
 
 ## Ride

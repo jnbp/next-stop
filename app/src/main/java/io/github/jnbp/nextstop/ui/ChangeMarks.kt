@@ -174,6 +174,12 @@ internal fun clearOfThinBar(place: SeamChip, block: ChipBlock, air: Float = SEAM
     return if (!overlaps || centred) place else SeamChip(barBottom + air, place.height)
 }
 
+/**
+ * How far a chip may reach below the top of the arrival time under a column (dp at a font scale of
+ * 1): the empty edge of both lines of text, so their letters do not touch yet.
+ */
+internal const val CHIP_OVER_ARRIVAL = 5f
+
 /** The chip of the line of a low block: its [form] and where it lies ([place]; for a shared chip the one chip of both). */
 internal data class LineChip(val form: LineChipForm, val place: SeamChip?)
 
@@ -196,6 +202,10 @@ private fun chipsTouch(a: SeamChip, b: SeamChip, air: Float): Boolean = a.top < 
  *    its departure time and, in Plan B, the line of now), and a chip lies on a thin bar (a block lower
  *    than CHIP_THIN_BLOCK, drawn CHIP_THIN_BAR high at least) only centred on it, else wholly below
  *    it: half on it, the bar along its upper edge, it looked cut (the walkthrough of 11.12., "S2 · 5′").
+ *  - A chip moved down until it has no room is left out: the colour of the block still says there is
+ *    a ride, while a name over the minutes of the next change or over the arrival time ([bottom], the
+ *    lowest a chip may reach) makes both unreadable (four short rides at the end of a column). The
+ *    minutes of a change come before the name of a line: a chip with them moves up instead.
  */
 internal fun columnLineChips(
     blocks: List<ChipBlock>,
@@ -203,6 +213,7 @@ internal fun columnLineChips(
     chip: Float = SEAM_CHIP_HEIGHT,
     air: Float = SEAM_CHIP_AIR,
     ceiling: Float = Float.NEGATIVE_INFINITY,
+    bottom: Float = Float.POSITIVE_INFINITY,
 ): List<LineChip> {
     val out = ArrayList<LineChip>(blocks.size)
     // The marks already shared with a block, and the lowest edge of what was placed so far.
@@ -244,8 +255,27 @@ internal fun columnLineChips(
         val place = placed.place!!
         val lifted = if (place.top < floor) SeamChip(floor, place.height) else place
         val moved = clearOfThinBar(lifted, block, air)
+        val onNext = placed.form == LineChipForm.Own && below != null && moved != own && chipsTouch(moved, below, air)
+        if (onNext) {
+            out.add(LineChip(LineChipForm.None, null))
+            continue
+        }
         floor = moved.bottom + air
         out.add(placed.copy(place = moved))
+    }
+    // From the bottom up: what reaches too low goes (a name) or moves up (a change), and what that
+    // would then lie on does the same.
+    var limit = bottom
+    for (index in out.indices.reversed()) {
+        val chipHere = out[index]
+        val place = chipHere.place ?: continue
+        val fitting = when {
+            place.bottom <= limit -> place
+            chipHere.form == LineChipForm.Own -> null
+            else -> SeamChip(maxOf(limit - place.height, ceiling), place.height)
+        }
+        if (fitting !== place) out[index] = if (fitting == null) LineChip(LineChipForm.None, null) else chipHere.copy(place = fitting)
+        if (fitting != null) limit = fitting.top - air
     }
     return out
 }

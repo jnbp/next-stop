@@ -120,6 +120,13 @@ object UiTags {
     /** rv153: one trip in that line. */
     const val PLANNED_TIMELINE_ROW = "ns_planned_timeline_row"
 
+    /** My routes: the row "N weitere geplant" / "Weniger anzeigen" under the folded planned trips. */
+    const val PLANNED_FOLD = "ns_planned_fold"
+
+    /** My routes: the map opened large over the page, and its close button. */
+    const val WAYS_MAP_LARGE = "ns_ways_map_large"
+    const val WAYS_MAP_LARGE_CLOSE = "ns_ways_map_large_close"
+
     /** rv88plan: "Wiederholen" of a saved route, its sheet, and the sheet's buttons. */
     const val ROUTE_REPEAT = "ns_route_repeat"
     const val REPEAT_SHEET = "ns_repeat_sheet"
